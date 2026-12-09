@@ -32,5 +32,7 @@
     "whistles",
     "timeLeft",
     "length"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "Pausing and resetting feels fair; 10 tiles is a good default (keep the setting). The reset happens quietly, with no notice."
 }

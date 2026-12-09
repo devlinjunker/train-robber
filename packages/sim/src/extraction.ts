@@ -194,6 +194,33 @@ function horseSide(cars: ReturnType<typeof carPosesOf>, h: HorseState): TrainSid
   return side;
 }
 
+/** How far ahead a peel-off away from the track must be clear, tiles. */
+const PEEL_TILES = 6;
+
+/**
+ * Where a horse with no rider to reach goes (after boarding, or after the pace window): out from
+ * the track and back from the train when that way is clear for PEEL_TILES; else out and forward;
+ * else on along the track beside the train, a little slower, until an opening comes (issue #82
+ * playtest: it used to turn straight into rocks and trees); with nothing clear it slows and drops
+ * behind the train.
+ */
+function runOff(map: WorldMap, cars: CarPose[], h: HorseState, speed: number, trainV: number): HorseIntent {
+  const near = nearestCar(cars, h);
+  const s = sideOf(near, h.x, h.y) === 'left' ? 1 : -1;
+  const nx = near.uy * s, ny = -near.ux * s;
+  const boxes = [...cars, ...couplingBoxes(cars)];
+  const dirs: [number, number, number][] = [
+    [nx * 0.93 - near.ux * 0.37, ny * 0.93 - near.uy * 0.37, speed],
+    [nx * 0.8 + near.ux * 0.6, ny * 0.8 + near.uy * 0.6, speed],
+  ];
+  for (const [dx, dy, v] of dirs) {
+    if (feelerClear(map, boxes, h.x, h.y, dx, dy, PEEL_TILES)) return { tx: h.x + dx * 10, ty: h.y + dy * 10, speed: v };
+  }
+  // Keep on beside the train, dropping back slowly, until a way out opens.
+  if (feelerClear(map, boxes, h.x, h.y, near.ux, near.uy, FEEL_TILES)) return { tx: h.x + near.ux * 10, ty: h.y + near.uy * 10, speed: trainV * 0.85 };
+  return { tx: h.x + near.ux * 10, ty: h.y + near.uy * 10, speed: trainV * 0.3 };
+}
+
 /** The steering AI for the riderless horse, for the riding system (U4). Null when it has nothing to do. */
 export function horseIntent(ctx: RunCtx): (p: PlayerState, h: HorseState) => HorseIntent | null {
   return (p, h) => {
@@ -207,12 +234,7 @@ export function horseIntent(ctx: RunCtx): (p: PlayerState, h: HorseState) => Hor
     const trainV = trainSpeed(config, train.type);
     const max = config.values.horse.maxSpeed;
     if (call.state === 'leaving' || call.state === 'away') {
-      // Run off away from the track: out from the nearest car, and back from it. After the pace
-      // window it drops back slowly; after boarding it gallops off.
-      const near = nearestCar(cars, h);
-      const s = sideOf(near, h.x, h.y) === 'left' ? 1 : -1;
-      const nx = near.uy * s, ny = -near.ux * s;
-      return { tx: h.x + nx * 10 - near.ux * 4, ty: h.y + ny * 10 - near.uy * 4, speed: call.cooldownTicks > 0 ? trainV * 0.6 : max };
+      return runOff(map, cars, h, call.cooldownTicks > 0 ? trainV * 0.6 : max, trainV);
     }
     const lane = laneTarget(state, map, config, p, call.side);
     if (!lane) return null;

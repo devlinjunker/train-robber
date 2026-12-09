@@ -406,7 +406,6 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     else if (e.type === 'HorseArrived') show(`Your horse is alongside on the ${sideName(e.side)}: get to a door and Space to jump`, 'good', 2500);
     else if (e.type === 'HorseDeparted') show(`Your horse drops back. F whistles again in ${e.cooldownSec.toFixed(0)} s`, 'warn', 2500);
     else if (e.type === 'HorseBlocked') show(`${e.reason === 'no path' ? 'Your horse cannot find a way to you' : 'Your horse is stuck'}: cross to the other side of the car and whistle (F)`, 'bad', 4000);
-    else if (e.type === 'HorseFellBehind') show('Your horse fell behind: it gets a fresh pace window when it catches up', 'warn', 2500);
     else if (e.type === 'MountAttempt' && e.result === 'fail') show(`mount ${e.attempt}: fail - you slip back aboard`, 'bad', 2000);
     else if (e.type === 'MountAttempt' && e.result !== 'fail') {
       landing = { result: e.result, at: performance.now() };

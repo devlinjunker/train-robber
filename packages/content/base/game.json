@@ -59,7 +59,7 @@
     "meter": { "sweepPeriodSec": 1.85, "zoneWidths": [0.03, 0.15] },
     "mountSpill": "random", "spillShare": 0.3, "stuckSec": 3,
     "passThroughBeyondTiles": 30, "goodMountStunSec": 1,
-    "paceClockRangeTiles": 5, "paceResetTiles": 10, "mudSpeedScale": 1, "unstick": "reroute"
+    "paceClockRangeTiles": 5, "paceResetTiles": 10, "mudSpeedScale": 0.75, "unstick": "off"
   },
   "countdown": { "enabled": true, "startsAt": "commit", "scale": 1, "graceSec": 3 },
   "heat": {

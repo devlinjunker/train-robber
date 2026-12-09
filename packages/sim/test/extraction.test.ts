@@ -107,6 +107,20 @@ describe('whistle', () => {
 });
 
 describe('the riderless horse', () => {
+  it('after boarding it does not turn into rocks beside the track: it keeps on beside the train until there is an opening (issue #82 playtest)', () => {
+    // A rock band from 2 tiles beside the horse outward, on the left of the top straight.
+    const band: Paint = (x, y) => (y >= 12 && y <= 22 ? 'blocked' : 'open');
+    const sim = aboard(config, testMap(band, SPAWN));
+    let inRock = 0;
+    for (let i = 0; i < 60 * 3 && call(sim).state === 'leaving'; i++) {
+      step(sim);
+      // Pressed against the rock: blocked ground within its radius.
+      if (band(Math.floor(horse(sim).x), Math.floor(horse(sim).y - 0.55)) === 'blocked') inRock++;
+    }
+    expect(horse(sim).y).toBeGreaterThan(22.5);
+    expect(inRock).toBe(0);
+  });
+
   it('rides up to the lane beside the player\'s car and paces there; HorseArrived starts the pace window', () => {
     const sim = aboard();
     const ev = untilAlongside(sim);
@@ -201,7 +215,7 @@ describe('the riderless horse', () => {
   });
 
   it('stuck against rock, it backs off and plans again (unstick reroute)', () => {
-    const sim = aboard(withExtraction({ passThroughBeyondTiles: 0 }, 'ext-backoff'));
+    const sim = aboard(withExtraction({ passThroughBeyondTiles: 0, unstick: 'reroute' }, 'ext-backoff'));
     step(sim, { type: 'whistle' });
     const c = call(sim);
     c.stuckTicks = config.values.extraction.stuckTicks - 1;

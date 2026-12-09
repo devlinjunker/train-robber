@@ -170,7 +170,7 @@ export const GameSchema = z.object({
     paceResetTiles: positive,
     /** The called horse's top speed on mud, as a share (the ridden horse uses `horse.slowZoneSpeedScale`): 1 keeps it up with the train along a muddy road (issue #82). */
     mudSpeedScale: z.number().gt(0).max(1),
-    /** What a stuck horse does on screen (issue #82): `reroute` backs off a few tiles and plans a new way round; `off` keeps pushing where it is. Either way the HUD asks you to whistle from the other side. */
+    /** What a stuck horse does on screen (issue #82): `off` (default, Devlin's PR #62 playtest) keeps pushing and replanning where it is; `reroute` backs off a few tiles first. Either way the HUD asks you to whistle from the other side. */
     unstick: z.enum(['reroute', 'off']),
   }).strict(),
   /**
