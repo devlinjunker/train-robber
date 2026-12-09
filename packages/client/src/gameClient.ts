@@ -13,7 +13,7 @@ import { Interpolator } from './interp';
 import { follow, FOLLOW_RATE, lookAheadTarget } from './camera';
 import { clampRunZoom, clampZoom, DEFAULT_ZOOM, depthOf, isoX, isoY, keyDirToWorld, RUN_ZOOM_RANGE, screenToWorld, stepRunZoom, stepZoom, worldToScreen, type Camera } from './projection';
 import { createWorldScene } from './iso/worldScene';
-import { AutoResolution, GRAPHICS_LABELS, GRAPHICS_PRESETS, graphicsLevel, nextGraphicsLevel, saveGraphicsLevel, urlRenderScale } from './graphics';
+import { AutoResolution, FRAME_CAP_FPS, frameCap, GRAPHICS_LABELS, GRAPHICS_PRESETS, graphicsLevel, nextGraphicsLevel, saveFrameCap, saveGraphicsLevel, urlRenderScale } from './graphics';
 import { LowResPass } from './lowResPass';
 import { nearestOnCar } from './iso/occlusion';
 import { createScreenOverlay, type DistanceCue, type MeterView, type TownPointer, type TrainPointer } from './screenOverlay';
@@ -259,12 +259,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
   const groundPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.ground, WORLD_BACKGROUND);
   const landPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.land, null);
-  // Medium and Low cap the frame rate at 30 from FAR_FPS_ZOOM (0.7x) out, riding included (Devlin,
-  // PR #83: the cap helped where lowering the trains did not); `?farFps=` sets that cap for any
-  // level (0 turns it off).
-  const farFpsParam = new URLSearchParams(location.search).get('farFps');
-  const farFpsOverride = farFpsParam === null ? null : Math.max(0, Number(farFpsParam) || 0);
-  const farFpsCap = () => farFpsOverride ?? GRAPHICS_PRESETS[graphics].farFpsCap;
+  // The frame cap (Shift+G, separate from the level; Devlin, PR #83): 30 fps from FAR_FPS_ZOOM
+  // (0.7x) out, riding included. Auto keeps working under it, aiming for a steady 30.
+  let capFps = frameCap();
+  let capped = false;
   // Top-down debug view.
   const topdown = new Container();
   // Drawn the first time the top-down view shows: on a long map it is hundreds of thousands of shapes.
@@ -314,6 +312,11 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       autoRes = graphics === 'auto' && fixedScale === null ? new AutoResolution(preset.resolution) : null;
       if (fixedScale === null) setResolution(preset.resolution);
       show(`Graphics: ${GRAPHICS_LABELS[graphics]}${fixedScale !== null ? ' · ground resolution fixed by ?renderScale=' : ''}`, 'info', 2500);
+    }
+    else if (a === 'toggleFrameCap') {
+      capFps = capFps ? 0 : FRAME_CAP_FPS;
+      saveFrameCap(capFps > 0);
+      show(capFps ? `Frame cap: ${capFps} fps when zoomed out` : 'Frame cap: off', 'info', 2500);
     }
     else if (a === 'addNote') { if (opts.onAddNote) { opts.onAddNote(); keyboard.release(); } }
     else if (opts.onExportLogs) { opts.onExportLogs(); keyboard.release(); }
@@ -525,7 +528,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
     'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders', 'Space jump on roofs'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),
-    'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics',
+    'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics', 'Shift+G frame cap',
   ].join('  ·  ');
 
   /** What holding E on this loot will do. */
@@ -756,10 +759,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         const aa = GRAPHICS_PRESETS[graphics].antialias;
         groundPass.update(groundRes, aa, W, H);
         landPass.update(groundRes, aa, W, H);
-        const cap = farFpsCap();
+        const cap = capFps && shownZoom <= FAR_FPS_ZOOM + 1e-3 ? capFps : 0;
+        // Auto judges frames against the display's period, which the cap changes: start afresh.
+        if ((cap > 0) !== capped) { capped = cap > 0; autoRes?.reset(); }
         // A little over the cap: Pixi skips a frame whose whole milliseconds fall short of 1000/maxFPS, so
         // exactly 30 on a 60 Hz screen (33 ms < 33.3 ms) gave 20 fps.
-        app.ticker.maxFPS = cap && shownZoom <= FAR_FPS_ZOOM + 1e-3 ? cap * 1.06 : 0;
+        app.ticker.maxFPS = cap ? cap * 1.06 : 0;
         project = (x, y, z) => worldToScreen(x, y, z, camera);
       } else {
         // Top-down keeps the world's orientation; aboard, it follows the player's place on the car.
@@ -984,7 +989,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
           // While capped at 30 fps every frame takes about 33 ms, so count frames that missed the cap instead.
           frameTimes.text(app.ticker.maxFPS > 0 && app.ticker.maxFPS <= 40 ? 50 : 33),
-          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}${farFpsCap() ? `  far ${farFpsCap()} fps` : ''}`,
+          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}${capFps ? `  cap ${capFps} (⇧G)` : ''}`,
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
           `map ${map.id} ${map.size.cols}x${map.size.rows}${/^(gen|line):/.test(map.source.file) ? `  (${map.source.file})` : ''}  route ${routeText}`,

@@ -7,7 +7,7 @@ import type { Command, Steering } from '@train-robber/sim';
 /** 1 to 9 drop that item from the open inventory (I). */
 export type SlotAction = `slot${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 export type GameAction = 'commit' | 'jump' | 'cancel' | 'retry' | 'switch' | 'drop' | 'heat' | 'alarm' | 'boost' | 'crouch' | 'cashOut' | SlotAction;
-export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute' | 'cycleGraphics';
+export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute' | 'cycleGraphics' | 'toggleFrameCap';
 export type Action = GameAction | ViewAction;
 
 /** Bindings live in the client, not sim config. */
@@ -27,8 +27,9 @@ export const BINDINGS: Readonly<Record<string, Action>> = {
 const SLOT_ACTIONS = Array.from({ length: 9 }, (_, i) => `slot${i + 1}` as SlotAction);
 const GAME_ACTIONS = new Set<Action>(['commit', 'jump', 'cancel', 'retry', 'switch', 'drop', 'heat', 'alarm', 'boost', 'crouch', 'cashOut', ...SLOT_ACTIONS]);
 
-/** The action a key press means; Shift+H is the alarm debug key. */
+/** The action a key press means; Shift+H is the alarm debug key, Shift+G the frame cap. */
 export function actionFor(code: string, shift: boolean): Action | undefined {
+  if (shift && code === 'KeyG') return 'toggleFrameCap';
   return code === 'KeyH' && shift ? 'alarm' : BINDINGS[code];
 }
 // Tab would move focus off the canvas.

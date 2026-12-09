@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AutoResolution, graphicsLevel, nextGraphicsLevel, urlRenderScale } from '../src/graphics';
+import { AutoResolution, frameCap, graphicsLevel, nextGraphicsLevel, urlRenderScale } from '../src/graphics';
+import { actionFor } from '../src/input';
 
 /** Feed `n` frames of `ms` each; the resolutions it changed to, in order. */
 function feed(a: AutoResolution, n: number, ms: number | ((i: number) => number)): number[] {
@@ -23,6 +24,16 @@ describe('graphics level', () => {
     expect(urlRenderScale('?renderScale=0.5')).toBe(0.5);
     expect(urlRenderScale('?renderScale=9')).toBe(2);
     expect(urlRenderScale('')).toBeNull();
+  });
+});
+
+describe('frame cap', () => {
+  it('is its own setting: off by default, ?farFps= for one visit, Shift+G toggles it', () => {
+    expect(frameCap('')).toBe(0);
+    expect(frameCap('?farFps=30')).toBe(30);
+    expect(frameCap('?farFps=0')).toBe(0);
+    expect(actionFor('KeyG', true)).toBe('toggleFrameCap');
+    expect(actionFor('KeyG', false)).toBe('cycleGraphics');
   });
 });
 
@@ -83,6 +94,13 @@ describe('AutoResolution', () => {
     }
     expect(times.length).toBeGreaterThanOrEqual(2);
     expect(times[1]! - times[0]!).toBeGreaterThan(times[0]! + 2000);
+  });
+
+  it('holds full resolution at a steady 30 under the frame cap once reset', () => {
+    const a = new AutoResolution();
+    feed(a, 120, 1000 / 60);
+    a.reset();
+    expect(feed(a, 600, 1000 / 30)).toEqual([]);
   });
 
   it('ignores pauses over a second, such as a hidden tab', () => {

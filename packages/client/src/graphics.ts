@@ -6,13 +6,17 @@
 // (Devlin). Far out, grass, scrub, bushes and flowers are drawn plainly instead of in full.
 //
 // - high: ground at full resolution, all detail in full at every zoom.
-// - medium: ground at three-quarter resolution; plain small detail at the farthest zoom (0.35 and out), capped at 30 fps from 0.7 out.
-// - low: ground at half resolution without edge smoothing; plain small detail from zoom 0.5 out; 30 fps from 0.7 out.
+// - medium: ground at three-quarter resolution; plain small detail at the farthest zoom (0.35 and out).
+// - low: ground at half resolution without edge smoothing; plain small detail from zoom 0.5 out.
 // - auto (default): starts as high and lowers the ground's resolution, a step at a time down to
 //   half, while frames run late; it raises it again once they have been on time for a while. Plain
 //   small detail at the farthest zoom (0.35, the last Q step, and the wheel past it).
 //
 // `?renderScale=` fixes the ground's resolution instead, whatever the level.
+//
+// The frame cap is a separate setting (Shift+G, remembered; `?farFps=n` for one visit, 0 off): 30
+// fps from zoom 0.7 out, even frames instead of jumping between 16 and 50 ms (Devlin, PR #83). Auto
+// keeps working under it, aiming for a steady 30 instead of 60.
 
 export type GraphicsLevel = 'auto' | 'high' | 'medium' | 'low';
 export const GRAPHICS_LEVELS: readonly GraphicsLevel[] = ['auto', 'high', 'medium', 'low'];
@@ -25,28 +29,39 @@ export interface GraphicsPreset {
   antialias: boolean;
   /** Grass, scrub, bushes and flowers are drawn plainly at this zoom and below; 0 draws them in full always. */
   farDetailZoom: number;
-  /** Frames per second cap from zoom 0.7 out, 0 for none: even 30 fps instead of jumping between 60 and 20 (Devlin, PR #83). Not on Auto, which would read the capped frames as on time and raise the resolution. */
-  farFpsCap: number;
 }
 
 export const GRAPHICS_PRESETS: Record<GraphicsLevel, GraphicsPreset> = {
-  auto: { resolution: 1, antialias: true, farDetailZoom: 0.35, farFpsCap: 0 },
-  high: { resolution: 1, antialias: true, farDetailZoom: 0, farFpsCap: 0 },
-  medium: { resolution: 0.75, antialias: true, farDetailZoom: 0.35, farFpsCap: 30 },
-  low: { resolution: 0.5, antialias: false, farDetailZoom: 0.5, farFpsCap: 30 },
+  auto: { resolution: 1, antialias: true, farDetailZoom: 0.35 },
+  high: { resolution: 1, antialias: true, farDetailZoom: 0 },
+  medium: { resolution: 0.75, antialias: true, farDetailZoom: 0.35 },
+  low: { resolution: 0.5, antialias: false, farDetailZoom: 0.5 },
 };
 
 export const GRAPHICS_LABELS: Record<GraphicsLevel, string> = {
   auto: 'Auto (lowers ground resolution when slow)',
   high: 'High',
-  medium: 'Medium (ground at 3/4 resolution, 30 fps zoomed out)',
-  low: 'Low (ground at half resolution, no smoothing, 30 fps zoomed out)',
+  medium: 'Medium (ground at 3/4 resolution)',
+  low: 'Low (ground at half resolution, no smoothing)',
 };
 
 const isLevel = (v: unknown): v is GraphicsLevel => typeof v === 'string' && (GRAPHICS_LEVELS as readonly string[]).includes(v);
 
 function stored(): string | null {
   try { return localStorage.getItem(GRAPHICS_STORAGE_KEY); } catch { return null; }
+}
+
+export const FRAME_CAP_STORAGE_KEY = 'train-robber-frame-cap';
+/** The frame cap from zoom 0.7 out (Shift+G). */
+export const FRAME_CAP_FPS = 30;
+/** The frame cap for this visit, 0 for none: `?farFps=` first, then the setting picked last time (off by default). */
+export function frameCap(search = typeof location === 'undefined' ? '' : location.search): number {
+  const url = new URLSearchParams(search).get('farFps');
+  if (url !== null) return Math.max(0, Number(url) || 0);
+  try { return localStorage.getItem(FRAME_CAP_STORAGE_KEY) === 'on' ? FRAME_CAP_FPS : 0; } catch { return 0; }
+}
+export function saveFrameCap(on: boolean): void {
+  try { localStorage.setItem(FRAME_CAP_STORAGE_KEY, on ? 'on' : 'off'); } catch { /* private window */ }
 }
 
 /** The level for this visit: `?graphics=` first, then the one picked last time, then auto. */
@@ -124,6 +139,12 @@ export class AutoResolution {
       return this.change(Math.min(this.range.max, this.resolution + this.range.step), 0.5);
     }
     return null;
+  }
+
+  /** Forget recent frames, e.g. when the frame cap switches on or off and the display period changes. */
+  reset(): void {
+    this.recent.length = 0;
+    this.quietSec = 0;
   }
 
   private change(to: number, holdSec: number): number {
