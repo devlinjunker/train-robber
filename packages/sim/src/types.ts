@@ -356,7 +356,7 @@ export interface HorseCall {
   state: HorseCallState;
   /** The side of the train it rides up on. */
   side: TrainSide;
-  /** Ticks left before a `leaving` horse is removed; ticks in the pace window while `alongside`. */
+  /** Ticks at least before a `leaving` horse is removed (only once off screen, see extraction.ts offScreen); ticks in the pace window while `alongside`. */
   ticks: number;
   /** Ticks before another whistle works, after the pace window ends. */
   cooldownTicks: number;

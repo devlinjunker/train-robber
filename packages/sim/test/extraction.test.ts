@@ -121,6 +121,32 @@ describe('the riderless horse', () => {
     expect(inRock).toBe(0);
   });
 
+  it('after boarding it goes away only once off screen, and stops when boxed in (PR #62 playtest)', () => {
+    // A pocket of rock round where the horse lands, so it cannot ride off at all.
+    const pocketed = (sim: Sim) => {
+      const h = horse(sim), hx = Math.floor(h.x), hy = Math.floor(h.y);
+      return (x: number, y: number) => Math.abs(x - hx) <= 3 && Math.abs(y - hy) <= 3 && Math.max(Math.abs(x - hx), Math.abs(y - hy)) >= 2;
+    };
+    // The horse lands at the same place whatever the map, so find it first.
+    const probe = aboard(config, testMap(() => 'open', SPAWN));
+    const box = pocketed(probe);
+    const sim = aboard(config, testMap((x, y) => (box(x, y) ? 'blocked' : 'open'), SPAWN));
+    const start = { x: horse(sim).x, y: horse(sim).y };
+    steps(sim, 30);
+    expect(horse(sim).speed).toBeLessThan(0.5);
+    expect(Math.hypot(horse(sim).x - start.x, horse(sim).y - start.y)).toBeLessThan(3);
+    // Past the run-off time it is still there while it is in view.
+    while (call(sim).ticks > 0) step(sim);
+    step(sim);
+    const l = laneTarget(S(sim), sim.map, config, player(sim), 'left')!;
+    expect(Math.hypot(horse(sim).x - l.x, horse(sim).y - l.y)).toBeLessThan(29);
+    expect(call(sim).state).toBe('leaving');
+    for (let i = 0; i < 60 * 60 && call(sim).state === 'leaving'; i++) step(sim);
+    expect(call(sim).state).toBe('away');
+    const lane = laneTarget(S(sim), sim.map, config, player(sim), 'left')!;
+    expect(Math.hypot(horse(sim).x - lane.x, horse(sim).y - lane.y)).toBeGreaterThan(29);
+  });
+
   it('rides up to the lane beside the player\'s car and paces there; HorseArrived starts the pace window', () => {
     const sim = aboard();
     const ev = untilAlongside(sim);

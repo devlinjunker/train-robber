@@ -220,7 +220,18 @@ function runOff(map: WorldMap, cars: CarPose[], h: HorseState, speed: number, tr
   }
   // Keep on beside the train, dropping back slowly, until a way out opens.
   if (feelerClear(map, boxes, h.x, h.y, near.ux, near.uy, FEEL_TILES)) return { tx: h.x + near.ux * 10, ty: h.y + near.uy * 10, speed: trainV * 0.85 };
-  return { tx: h.x + near.ux * 10, ty: h.y + near.uy * 10, speed: trainV * 0.3 };
+  // Boxed in: stop, so the train leaves it behind and it goes off screen sooner (Devlin, PR #62).
+  return { tx: h.x + near.ux * 10, ty: h.y + near.uy * 10, speed: 0 };
+}
+
+/**
+ * Whether the horse is off screen from the player: farther than `passThroughBeyondTiles` (the
+ * same off-screen distance the called horse may pass through terrain at) from their lane.
+ */
+function offScreen(ctx: RunCtx, p: PlayerState, h: HorseState): boolean {
+  const far = ctx.config.values.extraction.passThroughBeyondTiles;
+  const lane = laneTarget(ctx.state, ctx.map, ctx.config, p, ctx.state.run?.horse.side ?? 'left');
+  return far <= 0 || !lane || Math.sqrt((lane.x - h.x) ** 2 + (lane.y - h.y) ** 2) > far;
 }
 
 /** The steering AI for the riderless horse, for the riding system (U4). Null when it has nothing to do. */
@@ -464,8 +475,9 @@ export function extractionSystem(ctx: RunCtx, whistles: ReadonlySet<PlayerId>, j
     if (whistles.has(p.id)) whistle(ctx, p);
     const h = horseOf(state, p);
     if (call.state === 'leaving') {
-      call.ticks -= 1;
-      if (call.ticks <= 0) { call.state = 'away'; h.mode = 'away'; h.speed = 0; h.cruiseTarget = 0; }
+      if (call.ticks > 0) call.ticks -= 1;
+      // It only goes away once off screen, never in view, even when boxed in (Devlin, PR #62).
+      if (call.ticks <= 0 && offScreen(ctx, p, h)) { call.state = 'away'; h.mode = 'away'; h.speed = 0; h.cruiseTarget = 0; }
     } else if (call.state === 'approaching' || call.state === 'alongside') {
       const lane = laneTarget(state, map, config, p, call.side);
       if (lane) {
