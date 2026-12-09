@@ -386,7 +386,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   const sceneryLayers = scenery ? createSceneryLayers(map, scenery, land, field.raised ? field.surfaceZ : undefined, region, treeHooks, tiles) : null;
   const cover = groundCover === null ? null : createGroundCover(map, groundCover, region, tiles);
   const ground = new Container();
-  if (cover) ground.addChild(cover.layer);
+  if (cover) ground.addChild(cover.layer, cover.simpleLayer);
   if (sceneryLayers) ground.addChild(sceneryLayers.ground);
   // Raised tiles get their spots and puddles from the height layer, on the slope.
   const { layer: terrain, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles);
@@ -535,8 +535,9 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       land.flush(LAND_BANDS_PER_FRAME);
       // Far out, grass, scrub, bushes and flowers can go (?farDetail=).
       const detail = !(input.zoom !== undefined && input.zoom <= (FAR_DETAIL_ZOOM ?? scene.farDetailZoom));
-      if (cover) cover.layer.visible = detail;
-      if (sceneryLayers) sceneryLayers.cover.visible = detail;
+      // Far out they are drawn plainly instead: a triangle per tuft, an oval per scrub, bush or clump of flowers.
+      if (cover) { cover.layer.visible = detail; cover.simpleLayer.visible = !detail; }
+      if (sceneryLayers) { sceneryLayers.cover.visible = detail; sceneryLayers.coverSimple.visible = !detail; }
       // Trees in front of the horse (or you aboard) fade so you stay in view.
       const seen = input.aboard ? { x: input.aboard.x, y: input.aboard.y, z: 1 } : input.horse ? { x: input.horse.x, y: input.horse.y, z: 1 } : null;
       sceneryLayers?.fade(seen, Math.min(0.1, Math.max(0, input.timeSec - lastFadeSec)));

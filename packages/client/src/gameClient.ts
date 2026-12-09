@@ -131,7 +131,8 @@ export class FrameTimes {
   }
   text(): string {
     const s = this.stats();
-    return `frames (last ${s.frames}): usual ${s.median.toFixed(1)} ms  worst ${s.worst.toFixed(0)} ms  over 33 ms: ${s.long}`;
+    // Short enough for the debug panel's width on a laptop screen.
+    return `frames: usual ${s.median.toFixed(1)} ms  worst ${s.worst.toFixed(0)}  over 33 ms: ${s.long}/${s.frames}`;
   }
 }
 
@@ -284,8 +285,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const onView = (a: ViewAction) => {
     if (a === 'zoomIn' || a === 'zoomOut') {
       const dir = a === 'zoomIn' ? 1 : -1;
-      if (!zoomLocked) zoom = Math.max(zoom, ridingFloor);
-      zoom = zoomLocked ? stepRunZoom(zoom, dir, runZoom(mode), runZoomRange) : stepZoom(zoom, dir);
+      zoom = zoomLocked ? stepRunZoom(zoom, dir, runZoom(mode), runZoomRange) : Math.max(ridingFloor, stepZoom(zoom, dir));
     }
     else if (a === 'toggleView') { mode = mode === 'iso' ? 'topdown' : 'iso'; if (zoomLocked) zoom = runZoom(mode); }
     else if (a === 'toggleMapOverlay') { const o = mode === 'iso' ? isoWorld.mapOverlay : topdownOverlay; o.visible = !o.visible; }
@@ -310,9 +310,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // terrain); the iso one starts off, since the iso view draws the ground and track itself.
   const keyboard = new KeyboardSource(onView);
   addEventListener('wheel', (e) => {
-    if (!zoomLocked) zoom = Math.max(zoom, ridingFloor);
     const z = zoom * (e.deltaY > 0 ? 0.9 : 1 / 0.9);
-    zoom = zoomLocked ? clampRunZoom(z, runZoom(mode), runZoomRange) : clampZoom(z);
+    zoom = zoomLocked ? clampRunZoom(z, runZoom(mode), runZoomRange) : Math.max(ridingFloor, clampZoom(z));
   }, { passive: true });
   const mapper = new InputMapper();
   const roofCfg = config.values.outside.roof;
@@ -632,10 +631,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         })() : null;
       if (camTarget) follow(cam, camTarget, dt, Math.hypot(camTarget.x - cam.x, camTarget.y - cam.y) > SNAP_TILES);
       const W = app.screen.width, H = app.screen.height;
-      // camera.scoutZoomOnlyStill: riding, the view eases in to ridingMinZoom; stopped, back out to the zoom picked.
+      // camera.scoutZoomOnlyStill: starting to ride eases the view in to ridingMinZoom, and it stays
+      // there when you stop; zoom out again by hand while stopped to scout (Devlin, PR #83).
       const camCfg = config.values.camera;
       ridingFloor = camCfg.scoutZoomOnlyStill && !zoomLocked && riding && horseState.speed > camCfg.stillTilesPerSec ? camCfg.ridingMinZoom : 0;
-      const viewZoom = Math.max(zoom, ridingFloor);
+      if (zoom < ridingFloor) zoom = ridingFloor;
+      const viewZoom = zoom;
       shownZoom *= (viewZoom / shownZoom) ** (1 - Math.exp(-ZOOM_RATE * dt));
       if (Math.abs(shownZoom / viewZoom - 1) < 1e-3) shownZoom = viewZoom;
       const camera: Camera = { x: cam.x, y: cam.y, zoom: shownZoom, width: W, height: H };
@@ -959,7 +960,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         lootTotal: lootTotal && (now - lootTotal.at) / 1000 < lootTotalSec ? { title: lootTotal.title, detail: lootTotal.detail } : null,
         debug: !showDebug ? null : [
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
-          `${frameTimes.text()}  ·  graphics ${graphics} (G)  resolution ${app.renderer.resolution.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}`,
+          frameTimes.text(),
+          `graphics ${graphics} (G)  resolution ${app.renderer.resolution.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}`,
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
           `map ${map.id} ${map.size.cols}x${map.size.rows}${/^(gen|line):/.test(map.source.file) ? `  (${map.source.file})` : ''}  route ${routeText}`,

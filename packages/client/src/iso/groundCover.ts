@@ -69,10 +69,14 @@ function sampleFinder(map: MapDef): (box: TileBox) => Iterable<[number, number]>
   };
 }
 
-/** A tuft: a few thin blades fanning up from one spot. */
-function drawGrass(g: Graphics, x: number, y: number, s: number, r: () => number): void {
+/**
+ * A tuft: a few thin blades fanning up from one spot. `simple` gets the far-zoom version, one
+ * blade-shaped triangle in the same colour, drawn from the same random draws so both match.
+ */
+function drawGrass(g: Graphics, x: number, y: number, s: number, r: () => number, simple?: Graphics): void {
   const bx = isoX(x, y), by = isoY(x, y);
   const color = GRASS[Math.floor(r() * GRASS.length)]!;
+  simple?.poly([bx - 5 * s, by, bx + 5 * s, by, bx, by - 16 * s]).fill(color);
   const blades = 3 + Math.floor(r() * 3);
   for (let j = 0; j < blades; j++) {
     const lean = (j / (blades - 1) - 0.5) * 14 * s + (r() - 0.5) * 4;
@@ -82,11 +86,12 @@ function drawGrass(g: Graphics, x: number, y: number, s: number, r: () => number
   g.fill(color);
 }
 
-/** A scrub brush: a low, ragged clump of dull olive with bare twigs poking out of the top. */
-function drawScrub(g: Graphics, x: number, y: number, s: number, r: () => number): void {
+/** A scrub brush: a low, ragged clump of dull olive with bare twigs poking out of the top. `simple` gets one oval of it, for far out. */
+function drawScrub(g: Graphics, x: number, y: number, s: number, r: () => number, simple?: Graphics): void {
   groundEllipse(g, x + 0.12, y + 0.12, 0.38 * s).fill({ color: 0x000000, alpha: 0.18 });
   const bx = isoX(x, y), by = isoY(x, y, 0.2 * s);
   const color = SCRUB[Math.floor(r() * SCRUB.length)]!;
+  if (simple) oval(simple, bx, by - 2 * s, 13 * s, 7 * s).fill(color);
   for (let j = 0; j < 5; j++) {
     const ox = (r() - 0.5) * 20 * s, oy = (r() - 0.5) * 6 * s;
     oval(g, bx + ox, by + oy, (6 + r() * 4) * s, (4.5 + r() * 2.5) * s);
@@ -125,8 +130,10 @@ function patchDepth(patches: readonly Patch[], x: number, y: number): number {
  * Scatter grass and scrub over the map's open ground, away from the track, with a few thick
  * patches, as cells of Graphics to add under everything else on the ground. Built per region of
  * `region` tiles as it comes near the view; with one region (small maps) it is built at once.
+ * `simpleLayer` holds the same items drawn plainly (a triangle per tuft, an oval per scrub), shown
+ * instead of `layer` at far zoom, where the full drawing costs many triangles and can't be seen.
  */
-export function createGroundCover(map: MapDef, seed: number, region = Math.max(map.size.cols, map.size.rows), tiles: MapTiles = mapTiles(map, null)): { layer: Container; readonly chunks: readonly Chunk[]; cull(view: TileBox, budget?: BuildBudget): boolean } {
+export function createGroundCover(map: MapDef, seed: number, region = Math.max(map.size.cols, map.size.rows), tiles: MapTiles = mapTiles(map, null)): { layer: Container; simpleLayer: Container; readonly chunks: readonly Chunk[]; cull(view: TileBox, budget?: BuildBudget): boolean } {
   const { cols, rows } = map.size;
   // A whole map works its cover tiles out once; a streamed one per region, from the tiles round it.
   const allSamples = (): Iterable<[number, number]> => map.routes.flatMap((r) => r.samples.x.map((x, i): [number, number] => [x, r.samples.y[i]!]));
@@ -146,11 +153,14 @@ export function createGroundCover(map: MapDef, seed: number, region = Math.max(m
   }
   const layer = new Container();
   layer.label = 'iso-ground-cover';
+  const simpleLayer = new Container();
+  simpleLayer.label = 'iso-ground-cover-simple';
+  simpleLayer.visible = false;
   // One map-wide stream after the patches when built whole, as before; a stream per region otherwise, so a region looks the same each time it is rebuilt.
   const wholeStream = whole ? (() => { const r = rng(seed); placePatches(map, r); return r; })() : null;
   const build = function* (reg: TileBox, index: number): BuildSteps {
     const r = wholeStream ?? rng((seed ^ Math.imul(index + 1, 0x9e3779b1)) >>> 0);
-    const cells = new Cells(CELL);
+    const cells = new Cells(CELL), simple = new Cells(CELL);
     // The region's cover tiles and the row and column before it, which the clump test reads.
     const box = { x0: Math.max(0, reg.x0 - 1), y0: Math.max(0, reg.y0 - 1), x1: reg.x1, y1: reg.y1 };
     const local = wholeOk ? null : coverTiles(map, tiles, box, near!);
@@ -169,20 +179,21 @@ export function createGroundCover(map: MapDef, seed: number, region = Math.max(m
           const roll = r();
           if (roll >= grass + scrub) continue;
           const x = tx + r(), y = ty + r(), size = 0.75 + r() * 0.5 + thick * 0.3;
-          if (roll < scrub) drawScrub(cells.at(x, y), x, y, size, r);
-          else drawGrass(cells.at(x, y), x, y, size, r);
+          if (roll < scrub) drawScrub(cells.at(x, y), x, y, size, r, simple.at(x, y));
+          else drawGrass(cells.at(x, y), x, y, size, r, simple.at(x, y));
         }
       }
       yield;
     }
-    const chunks = cells.chunks();
+    const chunks = cells.chunks(), simpleChunks = simple.chunks();
     addChunks(layer, chunks);
-    return chunks;
+    addChunks(simpleLayer, simpleChunks);
+    return [...chunks, ...simpleChunks];
   };
   const lazy = new LazyChunks(regionUnits(map, region, 2, build));
   if (whole) lazy.buildAll();
   return {
-    layer,
+    layer, simpleLayer,
     get chunks() { return lazy.chunks; },
     cull(view, budget) {
       const waiting = lazy.update(view, budget);

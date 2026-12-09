@@ -323,7 +323,7 @@ export const GameSchema = z.object({
   }).strict(),
   /** Camera options (client only). */
   camera: z.object({
-    /** Farthest zoom only when standing still (Devlin, PR #83; off by default to try): while the horse moves faster than `stillTilesPerSec`, the view eases in to `ridingMinZoom` and the zoom keys stop there; stopped, you can zoom out all the way to scout. */
+    /** Farthest zoom only when standing still (Devlin, PR #83; off by default to try): once the horse moves faster than `stillTilesPerSec`, the view eases in to `ridingMinZoom` and the zoom keys stop there; it stays there when you stop, and you zoom back out by hand to scout. */
     scoutZoomOnlyStill: z.boolean(),
     /** The farthest zoom while riding, with scoutZoomOnlyStill on. */
     ridingMinZoom: positive,

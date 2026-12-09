@@ -115,14 +115,27 @@ function drawSceneryFlat(scenery: SceneryDef, forest: (x: number, y: number) => 
  * Ground cover on flat ground (the `cover` items): bushes are low mounds, flowers a few dots. In
  * cells, so off-screen cells cull. Cover on raised ground is drawn with the trees, at its height.
  */
-function drawSceneryCover(scenery: SceneryDef, cover: readonly number[]): Chunk[] {
+function drawSceneryCover(scenery: SceneryDef, cover: readonly number[], simple = false): Chunk[] {
   const { kind, x, y, size } = scenery.items;
   const cells = group(cover, x, y, (i) => Math.floor(y[i]! / COVER_CELL) * 100000 + Math.floor(x[i]! / COVER_CELL));
   return [...cells.values()].map(({ items, ...box }) => {
     const g = new Graphics();
-    for (const i of items) drawCover(g, scenery.kindLegend[kind[i]!]!, x[i]!, y[i]!, size[i]!, i, 0);
+    for (const i of items) (simple ? drawCoverSimple : drawCover)(g, scenery.kindLegend[kind[i]!]!, x[i]!, y[i]!, size[i]!, i, 0);
     return { g, ...box };
   });
+}
+
+/** The far-zoom version of drawCover: a bush is one oval, a clump of flowers two blooms without hearts. */
+function drawCoverSimple(g: Graphics, k: SceneryKind, px: number, py: number, s: number, i: number, z: number): void {
+  if (k === 'bush') oval(g, isoX(px, py), isoY(px, py, z + 0.25 * s), 13 * s, 9 * s).fill(BUSH);
+  else if (k === 'flowers') {
+    // Two blooms of the clump's five, the same colours as up close.
+    for (let j = 0; j < 2; j++) {
+      const a = (j / 5) * Math.PI * 2 + i, d = j === 0 ? 0 : 0.28 * s;
+      const fx = px + Math.cos(a) * d, fy = py + Math.sin(a) * d;
+      oval(g, isoX(fx, fy), isoY(fx, fy, z + 0.08), 4.5 * s).fill(FLOWERS[(i + j) % FLOWERS.length]!);
+    }
+  }
 }
 
 function drawCover(g: Graphics, k: SceneryKind, px: number, py: number, s: number, i: number, z: number): void {
@@ -197,6 +210,8 @@ export interface SceneryLayers {
   ground: Container;
   /** Just the bushes and flowers (in `ground`), which far zoom can hide. */
   cover: Container;
+  /** The same cover drawn plainly (an oval per bush or clump of flowers), shown instead of `cover` at far zoom. */
+  coverSimple: Container;
   /** The tree groups built so far, sorted pieces for `objects`. */
   readonly trees: readonly Graphics[];
   /**
@@ -220,8 +235,9 @@ export interface SceneryLayers {
 export function createSceneryLayers(map: MapDef, scenery: SceneryDef, objects: Container, groundAt: GroundAt = flat, region = Math.max(map.size.cols, map.size.rows), onTrees: { onBuild?(gs: Graphics[]): void; onDrop?(gs: Graphics[]): void } = {}, tiles?: MapTiles): SceneryLayers {
   const ground = new Container();
   ground.label = 'iso-scenery-ground';
-  const flatLayer = new Container(), coverLayer = new Container();
-  ground.addChild(flatLayer, coverLayer);
+  const flatLayer = new Container(), coverLayer = new Container(), coverSimpleLayer = new Container();
+  coverSimpleLayer.visible = false;
+  ground.addChild(flatLayer, coverLayer, coverSimpleLayer);
   const { cols, rows } = map.size;
   type Tree = Chunk & { bounds: { x: number; y: number; width: number; height: number } };
   const isTree = new WeakSet<Chunk>();
@@ -242,13 +258,15 @@ export function createSceneryLayers(map: MapDef, scenery: SceneryDef, objects: C
     const flatChunks = drawSceneryFlat(scenery, forestAt, r);
     yield;
     const coverChunks = drawSceneryCover(local, coverList);
+    const coverSimple = drawSceneryCover(local, coverList, true);
     yield;
     const treeChunks = drawTrees(local, treeList, groundAt, lone).map((t): Tree => ({ ...t, bounds: t.g.getLocalBounds().rectangle.clone() }));
     // The ground layers get their pieces only once the whole region is drawn.
     addChunks(flatLayer, flatChunks);
     addChunks(coverLayer, coverChunks);
+    addChunks(coverSimpleLayer, coverSimple);
     for (const t of treeChunks) isTree.add(t);
-    return [...flatChunks, ...coverChunks, ...treeChunks];
+    return [...flatChunks, ...coverChunks, ...coverSimple, ...treeChunks];
   };
   /** Which trees stand alone (no other solid item within about LONE_TILES): counted per LONE_TILES cell. */
   const loneOf = (items: SceneryDef['items'], legend: SceneryDef['kindLegend']) => {
@@ -306,6 +324,7 @@ export function createSceneryLayers(map: MapDef, scenery: SceneryDef, objects: C
   return {
     ground,
     cover: coverLayer,
+    coverSimple: coverSimpleLayer,
     get trees() { return trees.map((t) => t.g); },
     fade(at, dt) {
       const px = at && isoX(at.x, at.y), py = at && isoY(at.x, at.y, at.z), depth = at && depthOf(at.x, at.y);
