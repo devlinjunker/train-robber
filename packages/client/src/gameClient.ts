@@ -259,7 +259,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const landPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.land, null);
   // Experiments to compare on a slow machine (Devlin, PR #83): `?lowTrains=on` lowers the cars,
   // horse, figures and the marks over them with the ground (the screen overlay and HUD stay sharp);
-  // Medium and Low cap the frame rate at 30 while zoomed out to 0.35x or farther; `?farFps=` sets
+  // Medium and Low cap the frame rate at 30 while zoomed out to the riding limit (camera.ridingMinZoom,
+  // 0.5x) or farther, so riding zoomed out is capped too (Devlin: the far view alone is mostly standing still); `?farFps=` sets
   // that cap for any level (0 turns it off).
   const lowTrains = new URLSearchParams(location.search).get('lowTrains') === 'on';
   const frontPass = lowTrains ? new LowResPass(app.renderer, isoWorld.root, isoWorld.back.front, null) : null;
@@ -757,7 +758,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         landPass.update(groundRes, aa, W, H);
         frontPass?.update(groundRes, true, W, H);
         const cap = farFpsCap();
-        app.ticker.maxFPS = cap && shownZoom <= 0.35 + 1e-6 ? cap : 0;
+        app.ticker.maxFPS = cap && shownZoom <= config.values.camera.ridingMinZoom + 1e-3 ? cap : 0;
         project = (x, y, z) => worldToScreen(x, y, z, camera);
       } else {
         // Top-down keeps the world's orientation; aboard, it follows the player's place on the car.
