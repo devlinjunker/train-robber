@@ -53,6 +53,23 @@ describe('AutoResolution', () => {
     expect(a.resolution).toBe(1);
   });
 
+  it('still steps up with an odd late frame (Devlin: stuck at 0.5 with no slow frames)', () => {
+    const a = new AutoResolution(0.5);
+    feed(a, 60 * 20, (i) => (i % 40 === 0 ? 2 * frame60 : frame60));
+    expect(a.resolution).toBe(1);
+  });
+
+  it('rises again soon once the slow spell is over', () => {
+    const a = new AutoResolution(0.875);
+    // Late at full resolution for a minute (rises keep being taken back), then on time everywhere.
+    for (let i = 0; i < 60 * 60; i++) a.frame(a.resolution > 0.9 && i % 4 === 0 ? 2 * frame60 : frame60);
+    feed(a, 60 * 25, (i) => (i % 4 === 0 ? 2 * frame60 : frame60)); // held low and slow
+    const low = a.resolution;
+    feed(a, 60 * 25, frame60);
+    expect(low).toBeLessThan(1);
+    expect(a.resolution).toBe(1);
+  });
+
   it('waits longer before rising again when a rise had to be taken back', () => {
     const a = new AutoResolution(0.875);
     // On time at 0.875, late at 1: it rises, drops back, and the next rise comes later.

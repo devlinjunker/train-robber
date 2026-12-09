@@ -78,17 +78,19 @@ export const AUTO_RESOLUTION = { max: 1, min: 0.5, step: 0.125 } as const;
  * A frame is late when it took over 1.4 times the display's frame period (the shortest recent
  * frame, so a screen or battery capped at 30 Hz is not read as slow). Over the last second, when
  * at least 1 frame in 10 was late, the resolution drops a step (then waits a second and a half to
- * see the effect); after 4 seconds with no more than 1 late frame in 100 it rises a step. A rise
- * that has to be taken back within 10 seconds doubles the wait before the next one (up to a
- * minute), so it does not see-saw. Pauses over a second (a hidden tab, a debugger) are not counted.
+ * see the effect); after 2.5 seconds with no more than 1 late frame in 20 it rises a step. A rise
+ * that has to be taken back within 10 seconds doubles the wait before the next one (up to 20 s),
+ * so it does not see-saw; a rise that holds for 20 s halves it again. Pauses over a second (a hidden tab, a debugger) are not counted.
  */
 export class AutoResolution {
+  /** Seconds of on-time frames before trying a step up; doubles (to 20) when a rise is taken back and halves again after a rise that holds. */
+  static readonly RAISE_AFTER_SEC = 2.5;
   private readonly recent: number[] = [];
   private readonly window = 60;
   private period = 1000 / 60;
   private quietSec = 0;
   private holdSec = 0;
-  private raiseAfterSec = 4;
+  private raiseAfterSec = AutoResolution.RAISE_AFTER_SEC;
   private sinceRaiseSec = Infinity;
   constructor(public resolution: number = AUTO_RESOLUTION.max, private readonly range = AUTO_RESOLUTION) {}
 
@@ -105,13 +107,19 @@ export class AutoResolution {
     if (this.recent.length < this.window) return null;
     const late = this.recent.filter((v) => v > this.period * 1.4).length / this.recent.length;
     if (late >= 0.1 && this.resolution > this.range.min) {
-      if (this.sinceRaiseSec < 10) this.raiseAfterSec = Math.min(60, this.raiseAfterSec * 2);
+      if (this.sinceRaiseSec < 10) this.raiseAfterSec = Math.min(20, this.raiseAfterSec * 2);
       return this.change(Math.max(this.range.min, this.resolution - this.range.step), 1.5);
     }
-    this.quietSec = late <= 0.01 ? this.quietSec + sec : 0;
+    // A rise that held for 20 s earns back the shorter wait (Devlin: Auto sat at 0.5 with no slow frames).
+    if (this.sinceRaiseSec > 20 && this.raiseAfterSec > AutoResolution.RAISE_AFTER_SEC) {
+      this.raiseAfterSec = Math.max(AutoResolution.RAISE_AFTER_SEC, this.raiseAfterSec / 2);
+      this.sinceRaiseSec = 10;
+    }
+    // On time enough to try higher: at most 1 frame in 20 late (a single hitch no longer restarts the wait).
+    this.quietSec = late <= 0.05 ? this.quietSec + sec : 0;
     if (this.quietSec >= this.raiseAfterSec && this.resolution < this.range.max) {
       this.sinceRaiseSec = 0;
-      return this.change(Math.min(this.range.max, this.resolution + this.range.step), 1.5);
+      return this.change(Math.min(this.range.max, this.resolution + this.range.step), 0.5);
     }
     return null;
   }
