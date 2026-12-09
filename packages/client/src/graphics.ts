@@ -1,26 +1,29 @@
 // Graphics settings for slower machines (Devlin's PR #83 playtest: the far zoom runs slow on a
 // laptop, and half resolution helps). One level, picked with G in game and remembered in this
-// browser, or set for one visit with `?graphics=auto|high|medium|low`:
+// browser, or set for one visit with `?graphics=auto|high|medium|low`. The level only touches the
+// ground and land (terrain, hills, rocks, mesas, trees, towns): trains, figures and text are always
+// drawn at full resolution with smoothed edges, since they blurred and went jagged otherwise
+// (Devlin). Far out, grass, scrub, bushes and flowers are drawn plainly instead of in full.
 //
-// - high: full resolution, smoothed edges, all ground detail at every zoom.
-// - medium: three-quarter resolution, and grass, scrub, bushes and flowers hidden at the farthest zoom (0.35 and out).
-// - low: half resolution, no edge smoothing, and that small detail hidden from zoom 0.5 out.
-// - auto (default): starts as high and lowers the resolution, a step at a time down to half, while
-//   frames run late; it raises it again once they have been on time for a while. Small detail is
-//   hidden at the farthest zoom (0.35, the last Q step, and the wheel past it).
+// - high: ground at full resolution, all detail in full at every zoom.
+// - medium: ground at three-quarter resolution; plain small detail at the farthest zoom (0.35 and out).
+// - low: ground at half resolution without edge smoothing; plain small detail from zoom 0.5 out.
+// - auto (default): starts as high and lowers the ground's resolution, a step at a time down to
+//   half, while frames run late; it raises it again once they have been on time for a while. Plain
+//   small detail at the farthest zoom (0.35, the last Q step, and the wheel past it).
 //
-// `?renderScale=` still fixes the resolution, whatever the level.
+// `?renderScale=` fixes the ground's resolution instead, whatever the level.
 
 export type GraphicsLevel = 'auto' | 'high' | 'medium' | 'low';
 export const GRAPHICS_LEVELS: readonly GraphicsLevel[] = ['auto', 'high', 'medium', 'low'];
 export const GRAPHICS_STORAGE_KEY = 'train-robber-graphics';
 
 export interface GraphicsPreset {
-  /** Pixels drawn per screen pixel (the starting one, under auto). */
+  /** The ground's pixels per screen pixel (the starting one, under auto). */
   resolution: number;
-  /** Smoothed edges (multisampling). Only changes on the next load. */
+  /** Smoothed edges on the ground (multisampling), when it is drawn below full resolution. */
   antialias: boolean;
-  /** Grass, scrub, bushes and flowers are hidden at this zoom and below; 0 shows them always. */
+  /** Grass, scrub, bushes and flowers are drawn plainly at this zoom and below; 0 draws them in full always. */
   farDetailZoom: number;
 }
 
@@ -32,10 +35,10 @@ export const GRAPHICS_PRESETS: Record<GraphicsLevel, GraphicsPreset> = {
 };
 
 export const GRAPHICS_LABELS: Record<GraphicsLevel, string> = {
-  auto: 'Auto (lowers resolution when slow)',
+  auto: 'Auto (lowers ground resolution when slow)',
   high: 'High',
-  medium: 'Medium (3/4 resolution)',
-  low: 'Low (half resolution, no smoothing)',
+  medium: 'Medium (ground at 3/4 resolution)',
+  low: 'Low (ground at half resolution, no smoothing)',
 };
 
 const isLevel = (v: unknown): v is GraphicsLevel => typeof v === 'string' && (GRAPHICS_LEVELS as readonly string[]).includes(v);

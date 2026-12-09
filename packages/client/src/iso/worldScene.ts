@@ -195,6 +195,8 @@ export interface WorldScene {
   /** What the blocked ground nearest a world point, within `reach` tiles, is drawn as: for the crash notice. */
   obstacleAt(x: number, y: number, reach: number): ObstacleKind;
   update(input: WorldSceneInput): void;
+  /** The ground and the land layers, children of `root`, that the graphics level may draw at a lower resolution. */
+  back: { ground: Container; land: Container };
   /** Grass, scrub, bushes and flowers are hidden at this zoom and below (0: always shown); set by the graphics level, `?farDetail=` overrides it. */
   farDetailZoom: number;
 }
@@ -407,8 +409,16 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined);
   // The edge glow lies under the cars' platforms and ledges; cones, rings and the open car's floor over them.
   const glowG = new Graphics();
-  root.addChild(terrain, mapOverlay, mud.prints, shadows, glowG, floors, towns, land, objects, zoneOverlay, markers, mesas.masks);
-  overdraw = new Overdraw(objects, mesas.masks);
+  // The ground and the land are each one container, so the graphics level can draw them at a lower
+  // resolution than the trains, figures and text (gameClient.ts, LowResPass): the ground under
+  // everything, the land (towns, hills, rocks, mesas, trees) between the cars' floors and the cars.
+  // Mesa pieces' masks stay with them; the overdraw copies in `objects` get their own.
+  const groundBack = new Container(), landBack = new Container(), overdrawMasks = new Container();
+  groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';
+  groundBack.addChild(terrain, mapOverlay, mud.prints);
+  landBack.addChild(towns, land, mesas.masks);
+  root.addChild(groundBack, shadows, glowG, floors, landBack, objects, zoneOverlay, markers, overdrawMasks);
+  overdraw = new Overdraw(objects, overdrawMasks);
   overdraw.add([...heights.chunks, ...rocks.chunks, ...mesas.chunks].map((c) => c.g));
   if (sceneryLayers) overdraw.add(sceneryLayers.trees);
   const dust = createDust(content.boostDust ?? 1);
@@ -498,6 +508,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   };
   const scene: WorldScene = {
     farDetailZoom: 0,
+    back: { ground: groundBack, land: landBack },
     root, mapOverlay, zoneOverlay, tiles,
     groundZ: field.groundZ,
     obstacleAt: (x, y, reach) => obstacleNear(obstacleTiles, x, y, reach),

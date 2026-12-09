@@ -14,6 +14,7 @@ import { follow, FOLLOW_RATE, lookAheadTarget } from './camera';
 import { clampRunZoom, clampZoom, DEFAULT_ZOOM, depthOf, isoX, isoY, keyDirToWorld, RUN_ZOOM_RANGE, screenToWorld, stepRunZoom, stepZoom, worldToScreen, type Camera } from './projection';
 import { createWorldScene } from './iso/worldScene';
 import { AutoResolution, GRAPHICS_LABELS, GRAPHICS_PRESETS, graphicsLevel, nextGraphicsLevel, saveGraphicsLevel, urlRenderScale } from './graphics';
+import { LowResPass } from './lowResPass';
 import { nearestOnCar } from './iso/occlusion';
 import { createScreenOverlay, type DistanceCue, type MeterView, type TownPointer, type TrainPointer } from './screenOverlay';
 import { createHud, type NoticeKind } from './hud';
@@ -136,13 +137,13 @@ export class FrameTimes {
   }
 }
 
+const WORLD_BACKGROUND = 0x1e2a1c;
+
 export async function createApp(): Promise<Application> {
   const app = new Application();
-  // The graphics level (G in game, graphics.ts) sets the resolution and edge smoothing.
-  // ?renderScale=0.5 fixes the resolution instead: half the pixels each way, stretched to the window.
-  const preset = GRAPHICS_PRESETS[graphicsLevel()];
-  const resolution = urlRenderScale() ?? preset.resolution;
-  await app.init({ resizeTo: window, background: '#1e2a1c', antialias: preset.antialias, resolution, autoDensity: true });
+  // Always full resolution with smoothed edges: the graphics level (G, graphics.ts) lowers only the
+  // ground and land, through LowResPass, so text, trains and figures stay sharp.
+  await app.init({ resizeTo: window, background: WORLD_BACKGROUND, antialias: true, resolution: 1, autoDensity: true });
   document.body.appendChild(app.canvas);
   return app;
 }
@@ -220,9 +221,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Read from the page's own URL, not opts.search: a replay plays a log's options on this machine's graphics.
   let graphics = graphicsLevel();
   const fixedScale = urlRenderScale();
-  const loadedAntialias = GRAPHICS_PRESETS[graphics].antialias;
-  let autoRes = graphics === 'auto' && fixedScale === null ? new AutoResolution(app.renderer.resolution) : null;
-  const setResolution = (r: number) => { if (app.renderer.resolution !== r) app.renderer.resize(app.screen.width, app.screen.height, r); };
+  // The ground and land's resolution (LowResPass); trains, figures and text stay at full.
+  let groundRes = fixedScale ?? GRAPHICS_PRESETS[graphics].resolution;
+  let autoRes = graphics === 'auto' && fixedScale === null ? new AutoResolution(groundRes) : null;
+  const setResolution = (r: number) => { groundRes = r; };
   // A hidden tab stops drawing; its first frame back is a pause, not a slow frame.
   let skipFrameTime = false;
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { skipFrameTime = true; });
@@ -253,6 +255,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const groundSeed = params.get('groundCover') === 'off' ? null : Number(params.get('groundSeed')) || Math.floor(Math.random() * 2 ** 32);
   const isoWorld = createWorldScene(map, sceneContent, scenery, groundSeed, (ctx) => app.renderer.graphicsContext.updateGpuContext(ctx));
   isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
+  const groundPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.ground, WORLD_BACKGROUND);
+  const landPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.land, null);
   // Top-down debug view.
   const topdown = new Container();
   // Drawn the first time the top-down view shows: on a long map it is hundreds of thousands of shapes.
@@ -301,7 +305,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       isoWorld.farDetailZoom = preset.farDetailZoom;
       autoRes = graphics === 'auto' && fixedScale === null ? new AutoResolution(preset.resolution) : null;
       if (fixedScale === null) setResolution(preset.resolution);
-      show(`Graphics: ${GRAPHICS_LABELS[graphics]}${preset.antialias !== loadedAntialias ? ' · edge smoothing changes when you reload' : ''}${fixedScale !== null ? ' · resolution fixed by ?renderScale=' : ''}`, 'info', 2500);
+      show(`Graphics: ${GRAPHICS_LABELS[graphics]}${fixedScale !== null ? ' · ground resolution fixed by ?renderScale=' : ''}`, 'info', 2500);
     }
     else if (a === 'addNote') { if (opts.onAddNote) { opts.onAddNote(); keyboard.release(); } }
     else if (opts.onExportLogs) { opts.onExportLogs(); keyboard.release(); }
@@ -739,6 +743,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         isoWorld.root.scale.set(shownZoom);
         isoWorld.root.pivot.set(isoX(cam.x, cam.y), isoY(cam.x, cam.y));
         isoWorld.root.position.set(W / 2, H / 2);
+        const aa = GRAPHICS_PRESETS[graphics].antialias;
+        groundPass.update(groundRes, aa, W, H);
+        landPass.update(groundRes, aa, W, H);
         project = (x, y, z) => worldToScreen(x, y, z, camera);
       } else {
         // Top-down keeps the world's orientation; aboard, it follows the player's place on the car.
@@ -961,7 +968,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         debug: !showDebug ? null : [
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
           frameTimes.text(),
-          `graphics ${graphics} (G)  resolution ${app.renderer.resolution.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}`,
+          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}`,
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
           `map ${map.id} ${map.size.cols}x${map.size.rows}${/^(gen|line):/.test(map.source.file) ? `  (${map.source.file})` : ''}  route ${routeText}`,
