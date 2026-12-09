@@ -195,7 +195,7 @@ export interface WorldScene {
   /** What the blocked ground nearest a world point, within `reach` tiles, is drawn as: for the crash notice. */
   obstacleAt(x: number, y: number, reach: number): ObstacleKind;
   update(input: WorldSceneInput): void;
-  /** The ground (drawn at the graphics level's resolution) and the land layers, children of `root`. */
+  /** The ground and the land layers, children of `root`, that the graphics level may draw at a lower resolution. */
   back: { ground: Container; land: Container };
   /** Grass, scrub, bushes and flowers are hidden at this zoom and below (0: always shown); set by the graphics level, `?farDetail=` overrides it. */
   farDetailZoom: number;
@@ -409,10 +409,9 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined);
   // The edge glow lies under the cars' platforms and ledges; cones, rings and the open car's floor over them.
   const glowG = new Graphics();
-  // The flat ground (terrain, ground cover, flat scenery, hoof prints) is one container, so the
-  // graphics level can draw it at a lower resolution than the rest (gameClient.ts, LowResPass). The
-  // land (towns, hills, rocks, mesas, trees) is grouped too but stays sharp: its pieces get sharp
-  // copies over the movers in front of them, and a softer piece beside a sharp copy looked jagged.
+  // The ground and the land are each one container, so the graphics level can draw them at a lower
+  // resolution than the trains, figures and text (gameClient.ts, LowResPass): the ground under
+  // everything, the land (towns, hills, rocks, mesas, trees) between the cars' floors and the cars.
   // Mesa pieces' masks stay with them; the overdraw copies in `objects` get their own.
   const groundBack = new Container(), landBack = new Container(), overdrawMasks = new Container();
   groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';

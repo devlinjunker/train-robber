@@ -1,9 +1,9 @@
 // Graphics settings for slower machines (Devlin's PR #83 playtest: the far zoom runs slow on a
 // laptop, and half resolution helps). One level, picked with G in game and remembered in this
-// browser, or set for one visit with `?graphics=auto|high|medium|low`. The level only lowers the
-// flat ground (terrain, grass, bushes, flowers): trains, figures, text, and the hills, rocks, mesas
-// and trees that can stand in front of them are always drawn at full resolution with smoothed
-// edges, since they blurred and went jagged otherwise (Devlin). Far out, grass, scrub, bushes and flowers are drawn plainly instead of in full.
+// browser, or set for one visit with `?graphics=auto|high|medium|low`. The level only touches the
+// ground and land (terrain, hills, rocks, mesas, trees, towns): trains, figures and text are always
+// drawn at full resolution with smoothed edges, since they blurred and went jagged otherwise
+// (Devlin). Far out, grass, scrub, bushes and flowers are drawn plainly instead of in full.
 //
 // - high: ground at full resolution, all detail in full at every zoom.
 // - medium: ground at three-quarter resolution; plain small detail at the farthest zoom (0.35 and out).

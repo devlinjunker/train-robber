@@ -255,9 +255,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const groundSeed = params.get('groundCover') === 'off' ? null : Number(params.get('groundSeed')) || Math.floor(Math.random() * 2 ** 32);
   const isoWorld = createWorldScene(map, sceneContent, scenery, groundSeed, (ctx) => app.renderer.graphicsContext.updateGpuContext(ctx));
   isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
-  // Only the flat ground: hills, rocks, mesas and trees get sharp copies over the trains and
-  // figures in front of them (overdraw.ts), so lowering them too showed jagged seams (Devlin).
   const groundPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.ground, WORLD_BACKGROUND);
+  const landPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.land, null);
   // Top-down debug view.
   const topdown = new Container();
   // Drawn the first time the top-down view shows: on a long map it is hundreds of thousands of shapes.
@@ -746,6 +745,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         isoWorld.root.position.set(W / 2, H / 2);
         const aa = GRAPHICS_PRESETS[graphics].antialias;
         groundPass.update(groundRes, aa, W, H);
+        landPass.update(groundRes, aa, W, H);
         project = (x, y, z) => worldToScreen(x, y, z, camera);
       } else {
         // Top-down keeps the world's orientation; aboard, it follows the player's place on the car.
