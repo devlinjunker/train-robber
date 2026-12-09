@@ -41,14 +41,15 @@ function urlNumber(name: string, fallback: number, min: number): number {
 }
 /**
  * `?farDetail=off` hides grass, scrub, bushes and flowers at zoom 0.35 and below (the farthest Q
- * step, and the wheel past it); `?farDetail=<zoom>` hides them at that zoom and below. Shown at
- * every zoom by default (Devlin's PR #42 playtest: a setting to try).
+ * step, and the wheel past it); `?farDetail=<zoom>` hides them at that zoom and below. Given in the
+ * URL it wins over the graphics level's `farDetailZoom` (graphics.ts); null when not given.
  */
 const urlFlag = (name: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(name));
 const FAR_DETAIL_ZOOM = (() => {
   const raw = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('farDetail');
   if (raw === 'off') return 0.35;
-  const v = raw === null ? NaN : Number(raw);
+  if (raw === null) return null;
+  const v = Number(raw);
   return Number.isFinite(v) && v > 0 ? v : 0;
 })();
 export const CAR_COLOURS: Record<string, number> = { engine: 0x4a4a58, caboose: 0xa83a2a, 'mail-car': 0x9a5534, 'blank-car': 0x86604a, 'small-mail-car': 0x9a5534, 'small-blank-car': 0x86604a };
@@ -194,6 +195,8 @@ export interface WorldScene {
   /** What the blocked ground nearest a world point, within `reach` tiles, is drawn as: for the crash notice. */
   obstacleAt(x: number, y: number, reach: number): ObstacleKind;
   update(input: WorldSceneInput): void;
+  /** Grass, scrub, bushes and flowers are hidden at this zoom and below (0: always shown); set by the graphics level, `?farDetail=` overrides it. */
+  farDetailZoom: number;
 }
 
 /** Whether a slice's screen box (roughly) can overlap the hole, so it needs the hole cut in it. */
@@ -493,7 +496,8 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
     forest: (x, y) => tiles.forest(x, y),
     mesa: (x, y) => field.plateauOf(x, y) >= 0,
   };
-  return {
+  const scene: WorldScene = {
+    farDetailZoom: 0,
     root, mapOverlay, zoneOverlay, tiles,
     groundZ: field.groundZ,
     obstacleAt: (x, y, reach) => obstacleNear(obstacleTiles, x, y, reach),
@@ -530,7 +534,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       }
       land.flush(LAND_BANDS_PER_FRAME);
       // Far out, grass, scrub, bushes and flowers can go (?farDetail=).
-      const detail = !(input.zoom !== undefined && input.zoom <= FAR_DETAIL_ZOOM);
+      const detail = !(input.zoom !== undefined && input.zoom <= (FAR_DETAIL_ZOOM ?? scene.farDetailZoom));
       if (cover) cover.layer.visible = detail;
       if (sceneryLayers) sceneryLayers.cover.visible = detail;
       // Trees in front of the horse (or you aboard) fade so you stay in view.
@@ -817,4 +821,5 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       }
     },
   };
+  return scene;
 }

@@ -321,6 +321,15 @@ export const GameSchema = z.object({
     /** How long the loot total shows in the top right after you get off the train with loot (Devlin, PR #36). */
     lootTotalSec: z.number().min(0),
   }).strict(),
+  /** Camera options (client only). */
+  camera: z.object({
+    /** Farthest zoom only when standing still (Devlin, PR #83; off by default to try): while the horse moves faster than `stillTilesPerSec`, the view eases in to `ridingMinZoom` and the zoom keys stop there; stopped, you can zoom out all the way to scout. */
+    scoutZoomOnlyStill: z.boolean(),
+    /** The farthest zoom while riding, with scoutZoomOnlyStill on. */
+    ridingMinZoom: positive,
+    /** Below this horse speed, in tiles per second, counts as standing still for scoutZoomOnlyStill. */
+    stillTilesPerSec: z.number().min(0),
+  }).strict(),
   /**
    * Placeholder sound levels (client only; U still mutes). Volumes scale each sound's normal level
    * (1 = as before, 0 = silent); `tickVolume` multiplies `volume` for the countdown ticks. The

@@ -13,6 +13,7 @@ import { Interpolator } from './interp';
 import { follow, FOLLOW_RATE, lookAheadTarget } from './camera';
 import { clampRunZoom, clampZoom, DEFAULT_ZOOM, depthOf, isoX, isoY, keyDirToWorld, RUN_ZOOM_RANGE, screenToWorld, stepRunZoom, stepZoom, worldToScreen, type Camera } from './projection';
 import { createWorldScene } from './iso/worldScene';
+import { AutoResolution, GRAPHICS_LABELS, GRAPHICS_PRESETS, graphicsLevel, nextGraphicsLevel, saveGraphicsLevel, urlRenderScale } from './graphics';
 import { nearestOnCar } from './iso/occlusion';
 import { createScreenOverlay, type DistanceCue, type MeterView, type TownPointer, type TrainPointer } from './screenOverlay';
 import { createHud, type NoticeKind } from './hud';
@@ -136,11 +137,11 @@ export class FrameTimes {
 
 export async function createApp(): Promise<Application> {
   const app = new Application();
-  // ?renderScale=0.5 draws at half the pixels each way and stretches the picture to the window: a
-  // setting to try on a slow graphics card (and what the perf harness uses to keep drawing cheap).
-  const scale = Number(new URLSearchParams(location.search).get('renderScale'));
-  const resolution = scale > 0 ? Math.min(2, Math.max(0.1, scale)) : 1;
-  await app.init({ resizeTo: window, background: '#1e2a1c', antialias: true, resolution, autoDensity: true });
+  // The graphics level (G in game, graphics.ts) sets the resolution and edge smoothing.
+  // ?renderScale=0.5 fixes the resolution instead: half the pixels each way, stretched to the window.
+  const preset = GRAPHICS_PRESETS[graphicsLevel()];
+  const resolution = urlRenderScale() ?? preset.resolution;
+  await app.init({ resizeTo: window, background: '#1e2a1c', antialias: preset.antialias, resolution, autoDensity: true });
   document.body.appendChild(app.canvas);
   return app;
 }
@@ -212,6 +213,18 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // (Devlin, 2026-10-13): ` and M toggle them, and ?debug=on / ?minimap=on start them shown.
   let showDebug = params.get('debug') === 'on';
   let zoomLocked = false, ridingZoom = zoom;
+  // camera.scoutZoomOnlyStill: while riding, the view goes no farther out than this (0: no limit).
+  let ridingFloor = 0;
+  // Graphics level (G): resolution, and small ground detail hidden far out (graphics.ts).
+  // Read from the page's own URL, not opts.search: a replay plays a log's options on this machine's graphics.
+  let graphics = graphicsLevel();
+  const fixedScale = urlRenderScale();
+  const loadedAntialias = GRAPHICS_PRESETS[graphics].antialias;
+  let autoRes = graphics === 'auto' && fixedScale === null ? new AutoResolution(app.renderer.resolution) : null;
+  const setResolution = (r: number) => { if (app.renderer.resolution !== r) app.renderer.resize(app.screen.width, app.screen.height, r); };
+  // A hidden tab stops drawing; its first frame back is a pause, not a slow frame.
+  let skipFrameTime = false;
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { skipFrameTime = true; });
   // The zoom on screen eases toward `zoom`, so committing, the run ending and zoom keys never jump.
   let shownZoom = zoom;
 
@@ -238,6 +251,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Grass and scrub land differently on every load; ?groundSeed= repeats a layout, ?groundCover=off drops it.
   const groundSeed = params.get('groundCover') === 'off' ? null : Number(params.get('groundSeed')) || Math.floor(Math.random() * 2 ** 32);
   const isoWorld = createWorldScene(map, sceneContent, scenery, groundSeed, (ctx) => app.renderer.graphicsContext.updateGpuContext(ctx));
+  isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
   // Top-down debug view.
   const topdown = new Container();
   // Drawn the first time the top-down view shows: on a long map it is hundreds of thousands of shapes.
@@ -270,6 +284,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const onView = (a: ViewAction) => {
     if (a === 'zoomIn' || a === 'zoomOut') {
       const dir = a === 'zoomIn' ? 1 : -1;
+      if (!zoomLocked) zoom = Math.max(zoom, ridingFloor);
       zoom = zoomLocked ? stepRunZoom(zoom, dir, runZoom(mode), runZoomRange) : stepZoom(zoom, dir);
     }
     else if (a === 'toggleView') { mode = mode === 'iso' ? 'topdown' : 'iso'; if (zoomLocked) zoom = runZoom(mode); }
@@ -279,6 +294,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     else if (a === 'toggleMinimap') minimap.root.visible = !minimap.root.visible;
     else if (a === 'toggleInventory') inventoryOpen = !inventoryOpen;
     else if (a === 'toggleMute') audio.muted = !audio.muted;
+    else if (a === 'cycleGraphics') {
+      graphics = nextGraphicsLevel(graphics);
+      saveGraphicsLevel(graphics);
+      const preset = GRAPHICS_PRESETS[graphics];
+      isoWorld.farDetailZoom = preset.farDetailZoom;
+      autoRes = graphics === 'auto' && fixedScale === null ? new AutoResolution(preset.resolution) : null;
+      if (fixedScale === null) setResolution(preset.resolution);
+      show(`Graphics: ${GRAPHICS_LABELS[graphics]}${preset.antialias !== loadedAntialias ? ' · edge smoothing changes when you reload' : ''}${fixedScale !== null ? ' · resolution fixed by ?renderScale=' : ''}`, 'info', 2500);
+    }
     else if (a === 'addNote') { if (opts.onAddNote) { opts.onAddNote(); keyboard.release(); } }
     else if (opts.onExportLogs) { opts.onExportLogs(); keyboard.release(); }
   };
@@ -286,6 +310,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // terrain); the iso one starts off, since the iso view draws the ground and track itself.
   const keyboard = new KeyboardSource(onView);
   addEventListener('wheel', (e) => {
+    if (!zoomLocked) zoom = Math.max(zoom, ridingFloor);
     const z = zoom * (e.deltaY > 0 ? 0.9 : 1 / 0.9);
     zoom = zoomLocked ? clampRunZoom(z, runZoom(mode), runZoomRange) : clampZoom(z);
   }, { passive: true });
@@ -487,7 +512,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
     'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders', 'Space jump on roofs'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),
-    'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute',
+    'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics',
   ].join('  ·  ');
 
   /** What holding E on this loot will do. */
@@ -526,7 +551,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     render(alpha, host) {
       const now = performance.now();
       const dt = app.ticker.deltaMS / 1000;
-      frameTimes.add(app.ticker.elapsedMS);
+      if (skipFrameTime) skipFrameTime = false;
+      else {
+        frameTimes.add(app.ticker.elapsedMS);
+        const r = autoRes?.frame(app.ticker.elapsedMS);
+        if (r != null) setResolution(r);
+      }
       const s = sim.state;
       const horseState = s.world.horses[0]!;
       const player = s.players[0]!;
@@ -602,8 +632,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         })() : null;
       if (camTarget) follow(cam, camTarget, dt, Math.hypot(camTarget.x - cam.x, camTarget.y - cam.y) > SNAP_TILES);
       const W = app.screen.width, H = app.screen.height;
-      shownZoom *= (zoom / shownZoom) ** (1 - Math.exp(-ZOOM_RATE * dt));
-      if (Math.abs(shownZoom / zoom - 1) < 1e-3) shownZoom = zoom;
+      // camera.scoutZoomOnlyStill: riding, the view eases in to ridingMinZoom; stopped, back out to the zoom picked.
+      const camCfg = config.values.camera;
+      ridingFloor = camCfg.scoutZoomOnlyStill && !zoomLocked && riding && horseState.speed > camCfg.stillTilesPerSec ? camCfg.ridingMinZoom : 0;
+      const viewZoom = Math.max(zoom, ridingFloor);
+      shownZoom *= (viewZoom / shownZoom) ** (1 - Math.exp(-ZOOM_RATE * dt));
+      if (Math.abs(shownZoom / viewZoom - 1) < 1e-3) shownZoom = viewZoom;
       const camera: Camera = { x: cam.x, y: cam.y, zoom: shownZoom, width: W, height: H };
 
       const iso = mode === 'iso';
@@ -694,10 +728,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           },
           // While the zoom eases (committing and the run ending change it), the scene culls for
           // where it is going, once, rather than on most frames of the ease.
-          zooming: shownZoom !== zoom,
+          zooming: shownZoom !== viewZoom,
           zoom: shownZoom,
-          cullView: shownZoom > zoom ? (() => {
-            const far = ([[0, 0], [W, 0], [W, H], [0, H]] as const).map(([sx, sy]) => screenToWorld(sx, sy, { ...camera, zoom }));
+          cullView: shownZoom > viewZoom ? (() => {
+            const far = ([[0, 0], [W, 0], [W, H], [0, H]] as const).map(([sx, sy]) => screenToWorld(sx, sy, { ...camera, zoom: viewZoom }));
             return { x0: Math.min(...far.map((p) => p.x)), y0: Math.min(...far.map((p) => p.y)), x1: Math.max(...far.map((p) => p.x)), y1: Math.max(...far.map((p) => p.y)) };
           })() : undefined,
         });
@@ -925,7 +959,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         lootTotal: lootTotal && (now - lootTotal.at) / 1000 < lootTotalSec ? { title: lootTotal.title, detail: lootTotal.detail } : null,
         debug: !showDebug ? null : [
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
-          frameTimes.text(),
+          `${frameTimes.text()}  ·  graphics ${graphics} (G)  resolution ${app.renderer.resolution.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}`,
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
           `map ${map.id} ${map.size.cols}x${map.size.rows}${/^(gen|line):/.test(map.source.file) ? `  (${map.source.file})` : ''}  route ${routeText}`,
