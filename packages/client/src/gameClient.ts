@@ -138,6 +138,8 @@ export class FrameTimes {
 }
 
 const WORLD_BACKGROUND = 0x1e2a1c;
+/** The graphics level's frame cap applies at this zoom and farther out (Devlin, PR #83). */
+const FAR_FPS_ZOOM = 0.7;
 
 export async function createApp(): Promise<Application> {
   const app = new Application();
@@ -257,13 +259,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
   const groundPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.ground, WORLD_BACKGROUND);
   const landPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.land, null);
-  // Experiments to compare on a slow machine (Devlin, PR #83): `?lowTrains=on` lowers the cars,
-  // horse, figures and the marks over them with the ground (the screen overlay and HUD stay sharp);
-  // Medium and Low cap the frame rate at 30 while zoomed out to the riding limit (camera.ridingMinZoom,
-  // 0.5x) or farther, so riding zoomed out is capped too (Devlin: the far view alone is mostly standing still); `?farFps=` sets
-  // that cap for any level (0 turns it off).
-  const lowTrains = new URLSearchParams(location.search).get('lowTrains') === 'on';
-  const frontPass = lowTrains ? new LowResPass(app.renderer, isoWorld.root, isoWorld.back.front, null) : null;
+  // Medium and Low cap the frame rate at 30 from FAR_FPS_ZOOM (0.7x) out, riding included (Devlin,
+  // PR #83: the cap helped where lowering the trains did not); `?farFps=` sets that cap for any
+  // level (0 turns it off).
   const farFpsParam = new URLSearchParams(location.search).get('farFps');
   const farFpsOverride = farFpsParam === null ? null : Math.max(0, Number(farFpsParam) || 0);
   const farFpsCap = () => farFpsOverride ?? GRAPHICS_PRESETS[graphics].farFpsCap;
@@ -756,11 +754,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         const aa = GRAPHICS_PRESETS[graphics].antialias;
         groundPass.update(groundRes, aa, W, H);
         landPass.update(groundRes, aa, W, H);
-        frontPass?.update(groundRes, true, W, H);
         const cap = farFpsCap();
         // A little over the cap: Pixi skips a frame whose whole milliseconds fall short of 1000/maxFPS, so
         // exactly 30 on a 60 Hz screen (33 ms < 33.3 ms) gave 20 fps.
-        app.ticker.maxFPS = cap && shownZoom <= config.values.camera.ridingMinZoom + 1e-3 ? cap * 1.06 : 0;
+        app.ticker.maxFPS = cap && shownZoom <= FAR_FPS_ZOOM + 1e-3 ? cap * 1.06 : 0;
         project = (x, y, z) => worldToScreen(x, y, z, camera);
       } else {
         // Top-down keeps the world's orientation; aboard, it follows the player's place on the car.
@@ -984,7 +981,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
           // While capped at 30 fps every frame takes about 33 ms, so count frames that missed the cap instead.
           frameTimes.text(app.ticker.maxFPS > 0 && app.ticker.maxFPS <= 40 ? 50 : 33),
-          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}${lowTrains ? '  trains low' : ''}${farFpsCap() ? `  far ${farFpsCap()} fps` : ''}`,
+          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}${farFpsCap() ? `  far ${farFpsCap()} fps` : ''}`,
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
           `map ${map.id} ${map.size.cols}x${map.size.rows}${/^(gen|line):/.test(map.source.file) ? `  (${map.source.file})` : ''}  route ${routeText}`,

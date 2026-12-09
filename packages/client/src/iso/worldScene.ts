@@ -418,7 +418,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   groundBack.addChild(terrain, mapOverlay, mud.prints);
   landBack.addChild(towns, land, mesas.masks);
   // What moves and the marks over it (cars, horse, figures, overdraw copies, cones, markers) are one
-  // container too, with every mask they use, so `?lowTrains=on` can lower them as well (Devlin, PR #83).
+  // container too, with every mask they use, keeping their masks in one place (tried lowering it too; it saved little, Devlin, PR #83).
   const frontBack = new Container(), holeMasks = new Container();
   frontBack.label = 'iso-front-back'; holeMasks.label = 'hole-masks';
   frontBack.addChild(objects, zoneOverlay, markers, overdrawMasks, holeMasks);

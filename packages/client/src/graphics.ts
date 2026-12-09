@@ -6,8 +6,8 @@
 // (Devlin). Far out, grass, scrub, bushes and flowers are drawn plainly instead of in full.
 //
 // - high: ground at full resolution, all detail in full at every zoom.
-// - medium: ground at three-quarter resolution; plain small detail at the farthest zoom (0.35 and out), capped at 30 fps from 0.5 out.
-// - low: ground at half resolution without edge smoothing; plain small detail from zoom 0.5 out; 30 fps from 0.5 out.
+// - medium: ground at three-quarter resolution; plain small detail at the farthest zoom (0.35 and out), capped at 30 fps from 0.7 out.
+// - low: ground at half resolution without edge smoothing; plain small detail from zoom 0.5 out; 30 fps from 0.7 out.
 // - auto (default): starts as high and lowers the ground's resolution, a step at a time down to
 //   half, while frames run late; it raises it again once they have been on time for a while. Plain
 //   small detail at the farthest zoom (0.35, the last Q step, and the wheel past it).
@@ -25,7 +25,7 @@ export interface GraphicsPreset {
   antialias: boolean;
   /** Grass, scrub, bushes and flowers are drawn plainly at this zoom and below; 0 draws them in full always. */
   farDetailZoom: number;
-  /** Frames per second cap at the riding zoom limit (camera.ridingMinZoom, 0.5) and out, 0 for none: even 30 fps instead of jumping between 60 and 20 (Devlin, PR #83). Not on Auto, which would read the capped frames as on time and raise the resolution. */
+  /** Frames per second cap from zoom 0.7 out, 0 for none: even 30 fps instead of jumping between 60 and 20 (Devlin, PR #83). Not on Auto, which would read the capped frames as on time and raise the resolution. */
   farFpsCap: number;
 }
 
