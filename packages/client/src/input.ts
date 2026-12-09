@@ -20,6 +20,8 @@ export const BINDINGS: Readonly<Record<string, Action>> = {
   KeyV: 'toggleView', KeyO: 'toggleMapOverlay', KeyB: 'toggleZones', KeyM: 'toggleMinimap', Backquote: 'toggleDebug', KeyL: 'exportLogs', KeyN: 'addNote',
   // Playtest debug: H raises heat by a step, Shift+H raises an alarm's worth (see actionFor).
   KeyH: 'heat', KeyU: 'toggleMute', KeyG: 'cycleGraphics',
+  // J: the 30 fps frame cap when zoomed out (not J: Shift boosts the horse; Devlin, PR #83).
+  KeyJ: 'toggleFrameCap',
   // I shows what you carry; with it open, 1 to 9 drop that item.
   KeyI: 'toggleInventory',
   ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`Digit${i + 1}`, `slot${i + 1}` as SlotAction])),
@@ -27,9 +29,8 @@ export const BINDINGS: Readonly<Record<string, Action>> = {
 const SLOT_ACTIONS = Array.from({ length: 9 }, (_, i) => `slot${i + 1}` as SlotAction);
 const GAME_ACTIONS = new Set<Action>(['commit', 'jump', 'cancel', 'retry', 'switch', 'drop', 'heat', 'alarm', 'boost', 'crouch', 'cashOut', ...SLOT_ACTIONS]);
 
-/** The action a key press means; Shift+H is the alarm debug key, Shift+G the frame cap. */
+/** The action a key press means; Shift+H is the alarm debug key. */
 export function actionFor(code: string, shift: boolean): Action | undefined {
-  if (shift && code === 'KeyG') return 'toggleFrameCap';
   return code === 'KeyH' && shift ? 'alarm' : BINDINGS[code];
 }
 // Tab would move focus off the canvas.

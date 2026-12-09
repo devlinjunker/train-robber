@@ -14,7 +14,7 @@
 //
 // `?renderScale=` fixes the ground's resolution instead, whatever the level.
 //
-// The frame cap is a separate setting (Shift+G, remembered; `?farFps=n` for one visit, 0 off): 30
+// The frame cap is a separate setting (J, remembered; `?farFps=n` for one visit, 0 off): 30
 // fps from zoom 0.7 out, even frames instead of jumping between 16 and 50 ms (Devlin, PR #83). Auto
 // keeps working under it, aiming for a steady 30 instead of 60.
 
@@ -52,7 +52,7 @@ function stored(): string | null {
 }
 
 export const FRAME_CAP_STORAGE_KEY = 'train-robber-frame-cap';
-/** The frame cap from zoom 0.7 out (Shift+G). */
+/** The frame cap from zoom 0.7 out (J). */
 export const FRAME_CAP_FPS = 30;
 /** The frame cap for this visit, 0 for none: `?farFps=` first, then the setting picked last time (off by default). */
 export function frameCap(search = typeof location === 'undefined' ? '' : location.search): number {

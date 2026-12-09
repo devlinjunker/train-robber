@@ -28,11 +28,11 @@ describe('graphics level', () => {
 });
 
 describe('frame cap', () => {
-  it('is its own setting: off by default, ?farFps= for one visit, Shift+G toggles it', () => {
+  it('is its own setting: off by default, ?farFps= for one visit, J toggles it', () => {
     expect(frameCap('')).toBe(0);
     expect(frameCap('?farFps=30')).toBe(30);
     expect(frameCap('?farFps=0')).toBe(0);
-    expect(actionFor('KeyG', true)).toBe('toggleFrameCap');
+    expect(actionFor('KeyJ', false)).toBe('toggleFrameCap');
     expect(actionFor('KeyG', false)).toBe('cycleGraphics');
   });
 });

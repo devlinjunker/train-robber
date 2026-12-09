@@ -259,7 +259,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
   const groundPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.ground, WORLD_BACKGROUND);
   const landPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.land, null);
-  // The frame cap (Shift+G, separate from the level; Devlin, PR #83): 30 fps from FAR_FPS_ZOOM
+  // The frame cap (J, separate from the level; Devlin, PR #83): 30 fps from FAR_FPS_ZOOM
   // (0.7x) out, riding included. Auto keeps working under it, aiming for a steady 30.
   let capFps = frameCap();
   let capped = false;
@@ -528,7 +528,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
     'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders', 'Space jump on roofs'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),
-    'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics', 'Shift+G frame cap',
+    'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics', 'J frame cap',
   ].join('  ·  ');
 
   /** What holding E on this loot will do. */
@@ -989,7 +989,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
           // While capped at 30 fps every frame takes about 33 ms, so count frames that missed the cap instead.
           frameTimes.text(app.ticker.maxFPS > 0 && app.ticker.maxFPS <= 40 ? 50 : 33),
-          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}${capFps ? `  cap ${capFps} (⇧G)` : ''}`,
+          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}${capFps ? `  cap ${capFps} (J)` : ''}`,
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
           `map ${map.id} ${map.size.cols}x${map.size.rows}${/^(gen|line):/.test(map.source.file) ? `  (${map.source.file})` : ''}  route ${routeText}`,
