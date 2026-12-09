@@ -203,8 +203,8 @@ const PEEL_TILES = 6;
  * Where a horse with no rider to reach goes (after boarding, or after the pace window): out from
  * the track and back from the train when that way is clear for PEEL_TILES; else out and forward;
  * else on along the track beside the train, a little slower, until an opening comes (issue #82
- * playtest: it used to turn straight into rocks and trees); with nothing clear it slows and drops
- * behind the train.
+ * playtest: it used to turn straight into rocks and trees); blocked ahead, it turns back along
+ * the track or straight out; boxed in all round, it stops and the train leaves it behind.
  */
 function runOff(map: WorldMap, cars: CarPose[], h: HorseState, speed: number, trainV: number): HorseIntent {
   const near = nearestCar(cars, h);
@@ -218,9 +218,23 @@ function runOff(map: WorldMap, cars: CarPose[], h: HorseState, speed: number, tr
   for (const [dx, dy, v] of dirs) {
     if (feelerClear(map, boxes, h.x, h.y, dx, dy, PEEL_TILES)) return { tx: h.x + dx * 10, ty: h.y + dy * 10, speed: v };
   }
-  // Keep on beside the train, dropping back slowly, until a way out opens.
-  if (feelerClear(map, boxes, h.x, h.y, near.ux, near.uy, FEEL_TILES)) return { tx: h.x + near.ux * 10, ty: h.y + near.uy * 10, speed: trainV * 0.85 };
-  // Boxed in: stop, so the train leaves it behind and it goes off screen sooner (Devlin, PR #62).
+  // Otherwise ride whichever clear way is nearest where it is heading now: on beside the train
+  // (dropping back slowly) until a way out opens, or, blocked ahead, straight out, back and out, or
+  // back along the track (Devlin, PR #62: it stopped at rocks when it could have turned and left).
+  // Nearest the heading, so once it has turned it keeps going that way.
+  const ways: [number, number, number][] = [
+    [near.ux, near.uy, trainV * 0.85],
+    [nx, ny, speed],
+    [nx * 0.5 - near.ux * 0.87, ny * 0.5 - near.uy * 0.87, speed],
+    [-near.ux, -near.uy, speed],
+  ];
+  let best: [number, number, number] | null = null, bestDot = -Infinity;
+  for (const w of ways) {
+    const dot = w[0] * h.hx + w[1] * h.hy;
+    if (dot > bestDot + 1e-9 && feelerClear(map, boxes, h.x, h.y, w[0], w[1], FEEL_TILES)) { best = w; bestDot = dot; }
+  }
+  if (best) return { tx: h.x + best[0] * 10, ty: h.y + best[1] * 10, speed: best[2] };
+  // Boxed in all round: stop, so the train leaves it behind and it goes off screen sooner.
   return { tx: h.x + near.ux * 10, ty: h.y + near.uy * 10, speed: 0 };
 }
 

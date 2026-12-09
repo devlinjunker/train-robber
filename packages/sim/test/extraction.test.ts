@@ -147,6 +147,22 @@ describe('the riderless horse', () => {
     expect(Math.hypot(horse(sim).x - lane.x, horse(sim).y - lane.y)).toBeGreaterThan(29);
   });
 
+  it('after boarding, blocked ahead and out, it turns round and rides back rather than stop (PR #62 playtest)', () => {
+    const probe = aboard(config, testMap(() => 'open', SPAWN));
+    const p0 = horse(probe), hx = Math.floor(p0.x), hy = Math.floor(p0.y), fx = p0.hx, fy = p0.hy;
+    // Rock in a ring round it, except behind (the way it came).
+    const cupped = (x: number, y: number) => {
+      const r = Math.max(Math.abs(x - hx), Math.abs(y - hy));
+      return r >= 2 && r <= 3 && (x - hx) * fx + (y - hy) * fy > -1.5;
+    };
+    const sim = aboard(config, testMap((x, y) => (cupped(x, y) ? 'blocked' : 'open'), SPAWN));
+    const start = { x: horse(sim).x, y: horse(sim).y };
+    // It turns on the spot (about 1.5 s at its turn rate), then rides back the way it came.
+    steps(sim, 150);
+    expect(horse(sim).speed).toBeGreaterThan(2);
+    expect((horse(sim).x - start.x) * fx + (horse(sim).y - start.y) * fy).toBeLessThan(-3);
+  });
+
   it('rides up to the lane beside the player\'s car and paces there; HorseArrived starts the pace window', () => {
     const sim = aboard();
     const ev = untilAlongside(sim);
