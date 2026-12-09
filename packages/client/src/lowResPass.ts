@@ -9,6 +9,7 @@ export class LowResPass {
   readonly sprite = new Sprite();
   private rt: RenderTexture | null = null;
   private antialias = true;
+  private size = { w: 0, h: 0, r: 0 };
   private swapped = false;
 
   /**
@@ -28,13 +29,14 @@ export class LowResPass {
     const low = resolution < 0.999;
     if (low !== this.swapped) this.swap(low);
     if (!low || !this.parent.visible || width < 1 || height < 1) return;
-    if (!this.rt || antialias !== this.antialias) {
+    // A new texture for any change of size, resolution or smoothing, never a resize: resizing a
+    // multisampled render texture left the picture scaled against the rest (Devlin, PR #83).
+    if (!this.rt || antialias !== this.antialias || this.size.w !== width || this.size.h !== height || this.size.r !== resolution) {
       this.rt?.destroy(true);
       this.rt = RenderTexture.create({ width, height, resolution, antialias });
       this.antialias = antialias;
+      this.size = { w: width, h: height, r: resolution };
       this.sprite.texture = this.rt;
-    } else if (this.rt.width !== width || this.rt.height !== height || this.rt.source.resolution !== resolution) {
-      this.rt.source.resize(width, height, resolution);
     }
     // The sprite undoes the parent's transform, so the texture covers the screen exactly.
     const p = this.parent;
