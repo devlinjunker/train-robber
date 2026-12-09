@@ -758,7 +758,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         landPass.update(groundRes, aa, W, H);
         frontPass?.update(groundRes, true, W, H);
         const cap = farFpsCap();
-        app.ticker.maxFPS = cap && shownZoom <= config.values.camera.ridingMinZoom + 1e-3 ? cap : 0;
+        // A little over the cap: Pixi skips a frame whose whole milliseconds fall short of 1000/maxFPS, so
+        // exactly 30 on a 60 Hz screen (33 ms < 33.3 ms) gave 20 fps.
+        app.ticker.maxFPS = cap && shownZoom <= config.values.camera.ridingMinZoom + 1e-3 ? cap * 1.06 : 0;
         project = (x, y, z) => worldToScreen(x, y, z, camera);
       } else {
         // Top-down keeps the world's orientation; aboard, it follows the player's place on the car.
@@ -981,7 +983,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         debug: !showDebug ? null : [
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
           // While capped at 30 fps every frame takes about 33 ms, so count frames that missed the cap instead.
-          frameTimes.text(app.ticker.maxFPS > 0 && app.ticker.maxFPS <= 30 ? 50 : 33),
+          frameTimes.text(app.ticker.maxFPS > 0 && app.ticker.maxFPS <= 40 ? 50 : 33),
           `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}${lowTrains ? '  trains low' : ''}${farFpsCap() ? `  far ${farFpsCap()} fps` : ''}`,
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
