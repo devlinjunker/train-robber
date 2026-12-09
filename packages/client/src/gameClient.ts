@@ -130,10 +130,10 @@ export class FrameTimes {
     const sorted = [...this.ms].sort((a, b) => a - b);
     return { median: sorted[sorted.length >> 1] ?? 0, worst: sorted[sorted.length - 1] ?? 0, long: sorted.filter((v) => v > longMs).length, frames: sorted.length };
   }
-  text(): string {
-    const s = this.stats();
+  text(longMs = 33): string {
+    const s = this.stats(longMs);
     // Short enough for the debug panel's width on a laptop screen.
-    return `frames: usual ${s.median.toFixed(1)} ms  worst ${s.worst.toFixed(0)}  over 33 ms: ${s.long}/${s.frames}`;
+    return `frames: usual ${s.median.toFixed(1)} ms  worst ${s.worst.toFixed(0)}  over ${longMs} ms: ${s.long}/${s.frames}`;
   }
 }
 
@@ -257,6 +257,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
   const groundPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.ground, WORLD_BACKGROUND);
   const landPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.land, null);
+  // Experiments to compare on a slow machine (Devlin, PR #83): `?lowTrains=on` lowers the cars,
+  // horse, figures and the marks over them with the ground (the screen overlay and HUD stay sharp);
+  // Medium and Low cap the frame rate at 30 while zoomed out to 0.35x or farther; `?farFps=` sets
+  // that cap for any level (0 turns it off).
+  const lowTrains = new URLSearchParams(location.search).get('lowTrains') === 'on';
+  const frontPass = lowTrains ? new LowResPass(app.renderer, isoWorld.root, isoWorld.back.front, null) : null;
+  const farFpsParam = new URLSearchParams(location.search).get('farFps');
+  const farFpsOverride = farFpsParam === null ? null : Math.max(0, Number(farFpsParam) || 0);
+  const farFpsCap = () => farFpsOverride ?? GRAPHICS_PRESETS[graphics].farFpsCap;
   // Top-down debug view.
   const topdown = new Container();
   // Drawn the first time the top-down view shows: on a long map it is hundreds of thousands of shapes.
@@ -746,6 +755,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         const aa = GRAPHICS_PRESETS[graphics].antialias;
         groundPass.update(groundRes, aa, W, H);
         landPass.update(groundRes, aa, W, H);
+        frontPass?.update(groundRes, true, W, H);
+        const cap = farFpsCap();
+        app.ticker.maxFPS = cap && shownZoom <= 0.35 + 1e-6 ? cap : 0;
         project = (x, y, z) => worldToScreen(x, y, z, camera);
       } else {
         // Top-down keeps the world's orientation; aboard, it follows the player's place on the car.
@@ -967,8 +979,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         lootTotal: lootTotal && (now - lootTotal.at) / 1000 < lootTotalSec ? { title: lootTotal.title, detail: lootTotal.detail } : null,
         debug: !showDebug ? null : [
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
-          frameTimes.text(),
-          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}`,
+          // While capped at 30 fps every frame takes about 33 ms, so count frames that missed the cap instead.
+          frameTimes.text(app.ticker.maxFPS > 0 && app.ticker.maxFPS <= 30 ? 50 : 33),
+          `graphics ${graphics} (G)  ground resolution ${groundRes.toFixed(3).replace(/\.?0+$/, '')}${fixedScale !== null ? ' (?renderScale)' : ''}${lowTrains ? '  trains low' : ''}${farFpsCap() ? `  far ${farFpsCap()} fps` : ''}`,
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
           `map ${map.id} ${map.size.cols}x${map.size.rows}${/^(gen|line):/.test(map.source.file) ? `  (${map.source.file})` : ''}  route ${routeText}`,

@@ -196,7 +196,7 @@ export interface WorldScene {
   obstacleAt(x: number, y: number, reach: number): ObstacleKind;
   update(input: WorldSceneInput): void;
   /** The ground and the land layers, children of `root`, that the graphics level may draw at a lower resolution. */
-  back: { ground: Container; land: Container };
+  back: { ground: Container; land: Container; front: Container };
   /** Grass, scrub, bushes and flowers are hidden at this zoom and below (0: always shown); set by the graphics level, `?farDetail=` overrides it. */
   farDetailZoom: number;
 }
@@ -417,7 +417,12 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';
   groundBack.addChild(terrain, mapOverlay, mud.prints);
   landBack.addChild(towns, land, mesas.masks);
-  root.addChild(groundBack, shadows, glowG, floors, landBack, objects, zoneOverlay, markers, overdrawMasks);
+  // What moves and the marks over it (cars, horse, figures, overdraw copies, cones, markers) are one
+  // container too, with every mask they use, so `?lowTrains=on` can lower them as well (Devlin, PR #83).
+  const frontBack = new Container(), holeMasks = new Container();
+  frontBack.label = 'iso-front-back'; holeMasks.label = 'hole-masks';
+  frontBack.addChild(objects, zoneOverlay, markers, overdrawMasks, holeMasks);
+  root.addChild(groundBack, shadows, glowG, floors, landBack, frontBack);
   overdraw = new Overdraw(objects, overdrawMasks);
   overdraw.add([...heights.chunks, ...rocks.chunks, ...mesas.chunks].map((c) => c.g));
   if (sceneryLayers) overdraw.add(sceneryLayers.trees);
@@ -442,7 +447,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       g = new Graphics(); slicePool.push(g); objects.addChild(g);
       // Remember the piece's own context now: it may show shared cached car drawings later.
       owned.set(g, g.context);
-      const m = new Graphics(); holes.push(m); holed.push(false); root.addChild(m);
+      const m = new Graphics(); holes.push(m); holed.push(false); holeMasks.addChild(m);
     }
     const m = holes[used]!;
     m.clear();
@@ -508,7 +513,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   };
   const scene: WorldScene = {
     farDetailZoom: 0,
-    back: { ground: groundBack, land: landBack },
+    back: { ground: groundBack, land: landBack, front: frontBack },
     root, mapOverlay, zoneOverlay, tiles,
     groundZ: field.groundZ,
     obstacleAt: (x, y, reach) => obstacleNear(obstacleTiles, x, y, reach),
