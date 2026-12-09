@@ -24,6 +24,8 @@ const LEAD_TILES = 4;
 const CLOSE_GAIN = 0.8;
 /** How often the path is planned again, ticks. */
 const REPLAN_TICKS = 15;
+/** The wide path search runs at most once in this many plans. */
+const WIDE_EVERY = 4;
 /** The horse steers for the farthest path tile it can ride straight to, looking this many tiles along the path. */
 const PATH_LOOK = 12;
 /** Alongside, no progress for this long (and not level with the player) stops the pace window (issue #82). */
@@ -429,9 +431,16 @@ function trackProgress(ctx: RunCtx, p: PlayerState, h: HorseState, lane: { x: nu
   }
   // Round the train as well as the terrain: tiles the cars (and couplings) cover now are shut.
   const boxes = [...cars, ...couplingBoxes(cars)];
-  const shut = (x: number, y: number) => boxes.some((b) => distanceToBox(x, y, b) < HORSE_RADIUS + 0.2);
+  // Each box's bounds, so most tiles skip the box test.
+  const pad = HORSE_RADIUS + 0.2;
+  const near = boxes.map((b) => ({ b, r: b.halfLength + b.halfWidth + pad }));
+  const shut = (x: number, y: number) => near.some(({ b, r }) => Math.abs(x - b.x) < r && Math.abs(y - b.y) < r && distanceToBox(x, y, b) < pad);
   // A tight window first; a wide one when the way round is longer (a long rock wall).
-  const path = findTilePath(map, h.x, h.y, lane.x, lane.y, shut) ?? findTilePath(map, h.x, h.y, lane.x, lane.y, shut, 48, 160);
+  // The wide search is dearer, so it runs at most every WIDE_EVERY plans.
+  const wide = (call.wideIn = (call.wideIn ?? 0) - 1) <= 0;
+  let path = findTilePath(map, h.x, h.y, lane.x, lane.y, shut);
+  if (!path && wide) { call.wideIn = WIDE_EVERY; path = findTilePath(map, h.x, h.y, lane.x, lane.y, shut, 40, 128, 5000); }
+  if (!path && !wide && call.path.length) return;
   call.path = path ?? [];
   if (!path) {
     if (call.blocked === null) ctx.emit({ type: 'HorseBlocked', tick: state.tick, player: p.id, reason: 'no path' });

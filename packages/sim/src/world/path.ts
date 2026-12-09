@@ -25,9 +25,10 @@ const SLOW_COST = 3;
  * it; a tile beside one that is not costs a little more, and mud more again. 8 neighbours with no
  * corner cutting, ties broken by the order tiles were found, so it is deterministic. Returns the
  * tile indices (row * map.cols + column) after the start up to the goal, or null when there is no
- * way within the window.
+ * way within the window or within `maxExpand` tiles searched (so one plan stays well under a
+ * millisecond or two, issue #83's stutter).
  */
-export function findTilePath(map: WorldMap, sx: number, sy: number, gx: number, gy: number, shut?: (x: number, y: number) => boolean, margin = 16, maxSide = 96): number[] | null {
+export function findTilePath(map: WorldMap, sx: number, sy: number, gx: number, gy: number, shut?: (x: number, y: number) => boolean, margin = 16, maxSide = 96, maxExpand = 4000): number[] | null {
   const cx0 = Math.floor(sx), cy0 = Math.floor(sy), cx1 = Math.floor(gx), cy1 = Math.floor(gy);
   const half = maxSide >> 1;
   const mx = (cx0 + cx1) >> 1, my = (cy0 + cy1) >> 1;
@@ -38,7 +39,15 @@ export function findTilePath(map: WorldMap, sx: number, sy: number, gx: number, 
   const w = x1 - x0 + 1, hgt = y1 - y0 + 1, n = w * hgt;
   // 0 unknown, 1 open, 2 open next to a closed tile, 3 closed.
   const kind = new Uint8Array(n);
-  const closedAt = (x: number, y: number) => !inWin(x, y) || avoids(terrainAt(map, x + 0.5, y + 0.5)) || !!shut?.(x + 0.5, y + 0.5);
+  // Closed tiles, looked at once each: 0 unknown, 1 open, 2 closed.
+  const closed = new Uint8Array(n);
+  const closedAt = (x: number, y: number) => {
+    if (!inWin(x, y)) return true;
+    const i = (y - y0) * w + (x - x0);
+    let c = closed[i]!;
+    if (!c) closed[i] = c = avoids(terrainAt(map, x + 0.5, y + 0.5)) || !!shut?.(x + 0.5, y + 0.5) ? 2 : 1;
+    return c === 2;
+  };
   const kindOf = (i: number): number => {
     let k = kind[i]!;
     if (k) return k;
@@ -98,10 +107,12 @@ export function findTilePath(map: WorldMap, sx: number, sy: number, gx: number, 
   };
   cost[start] = 0;
   push([h(start), seq++, start]);
+  let expanded = 0;
   while (heap.length) {
     const [, , cur] = pop();
     if (done[cur]) continue;
     if (cur === goal) break;
+    if (++expanded > maxExpand) return null;
     done[cur] = 1;
     const cx = cur % w, cy = Math.floor(cur / w);
     for (let dy = -1; dy <= 1; dy++) {

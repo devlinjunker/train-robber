@@ -373,6 +373,8 @@ export interface HorseCall {
   path: number[];
   /** Ticks until the path is planned again. */
   replanTicks: number;
+  /** Plans until the wide path search may run again (see extraction.ts WIDE_EVERY); absent at first. */
+  wideIn?: number;
   /** Stuck, with `extraction.unstick: reroute`: backing off toward (x, y) for `ticks` more, before planning a new way. */
   backOff: { x: number; y: number; ticks: number } | null;
   /** Mount jumps made this run. */

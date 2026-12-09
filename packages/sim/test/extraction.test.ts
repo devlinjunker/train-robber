@@ -315,7 +315,9 @@ describe('tile pathing', () => {
     const m = prepareMap(testMap(wall));
     // A wide window, so the way round the wall's end at y 90 is inside it.
     expect(findTilePath(m, 40.5, 40.5, 60.5, 40.5)).toBeNull();
-    const path = findTilePath(m, 40.5, 40.5, 60.5, 40.5, undefined, 60, 200)!;
+    // Too few tiles searched gives up rather than stall a frame.
+    expect(findTilePath(m, 40.5, 40.5, 60.5, 40.5, undefined, 60, 200, 500)).toBeNull();
+    const path = findTilePath(m, 40.5, 40.5, 60.5, 40.5, undefined, 60, 200, 40000)!;
     expect(path.length).toBeGreaterThan(40);
     expect(path.every((i) => Math.floor(i / m.cols) >= 90 || i % m.cols !== 50)).toBe(true);
     const shut = findTilePath(m, 40.5, 95.5, 60.5, 95.5, (x) => x > 49 && x < 51)!;
