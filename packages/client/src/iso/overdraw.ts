@@ -13,12 +13,16 @@ import { Graphics, GraphicsContext, Polygon, type Container } from 'pixi.js';
  */
 const NO_HOLE = new GraphicsContext();
 
-/** Something that moves: its sort depth and its box on screen, in iso pixels. */
-export interface Mover { zIndex: number; minX: number; minY: number; maxX: number; maxY: number }
+/**
+ * Something that moves: its sort depth and its box on screen, in iso pixels. `front`: the depth of
+ * the front of its footprint, for a wide thing (a car slice) that sorts by its centre. Ground
+ * pieces only cover it when they lie in front of that, not just in front of its centre.
+ */
+export interface Mover { zIndex: number; front?: number; minX: number; minY: number; maxX: number; maxY: number }
 
 type Style = { color: number; alpha: number };
 interface Shape { pts: number[]; closed: boolean; fill: Style | null; stroke: (Style & { width: number }) | null; minX: number; minY: number; maxX: number; maxY: number }
-interface Static { g: Graphics; shapes: Shape[] | null; minX: number; minY: number; maxX: number; maxY: number; order: number; seen: number }
+interface Static { g: Graphics; ground: boolean; shapes: Shape[] | null; minX: number; minY: number; maxX: number; maxY: number; order: number; seen: number }
 
 /** Shapes and their styles from a Graphics made of polygons and polylines. */
 function shapesOf(g: Graphics): Shape[] {
@@ -92,11 +96,14 @@ export class Overdraw {
   /** Copies go in `objects`; masks for copies of holed pieces go in `masks`. */
   constructor(private readonly objects: Container, private readonly masks: Container) {}
 
-  /** Static pieces to copy where they cover a mover. */
-  add(gs: readonly Graphics[]): void {
+  /**
+   * Static pieces to copy where they cover a mover. `ground`: raised ground (iso/height.ts), which
+   * sorts by a tile's back corner and lies low, so it only covers a mover standing wholly behind it.
+   */
+  add(gs: readonly Graphics[], ground = false): void {
     for (const g of gs) {
       const b = g.getLocalBounds();
-      this.statics.push({ g, shapes: null, minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY, order: 0, seen: 0 });
+      this.statics.push({ g, ground, shapes: null, minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY, order: 0, seen: 0 });
     }
   }
 
@@ -144,7 +151,11 @@ export class Overdraw {
     for (const m of movers) {
       for (const s of this.near(m)) {
         // A piece already in `objects` (a mesa piece with the hole cut in it) sorts there itself.
-        if (s.g.parent === this.objects || s.g.zIndex <= m.zIndex || s.maxX < m.minX || s.minX > m.maxX || s.maxY < m.minY || s.minY > m.maxY) continue;
+        // Raised ground beside a car (a mesa's foot by the track) sorts in front of the car's centre
+        // but lies on the ground under its side: copied over the car, it cut a jagged strip of
+        // ground into the car's lower wall (Devlin, PR #83 playtest).
+        const behind = s.ground && m.front !== undefined ? m.front : m.zIndex;
+        if (s.g.parent === this.objects || s.g.zIndex <= behind || s.maxX < m.minX || s.minX > m.maxX || s.maxY < m.minY || s.minY > m.maxY) continue;
         s.shapes ??= shapesOf(s.g);
         let slot = this.pool[used];
         if (!slot) {

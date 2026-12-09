@@ -372,6 +372,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   // Pieces that sort with the movers get copies over them (overdraw.ts); it hears about pieces built and dropped later.
   let overdraw: Overdraw | null = null;
   const sortedHooks = { onBuild: (cs: Chunk[]) => overdraw?.add(cs.map((c) => c.g)), onDrop: (cs: Chunk[]) => overdraw?.remove(cs.map((c) => c.g)) };
+  const groundHooks = { ...sortedHooks, onBuild: (cs: Chunk[]) => overdraw?.add(cs.map((c) => c.g), true) };
   const treeHooks = { onBuild: (gs: Graphics[]) => overdraw?.add(gs), onDrop: (gs: Graphics[]) => overdraw?.remove(gs) };
   const sceneryLayers = scenery ? createSceneryLayers(map, scenery, land, field.raised ? field.surfaceZ : undefined, region, treeHooks, tiles) : null;
   const cover = groundCover === null ? null : createGroundCover(map, groundCover, region, tiles);
@@ -390,14 +391,15 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   mapOverlay.visible = false;
   // Forest tiles are blocked too, but draw as trees on forest floor, not boulders.
   const forest = scenery ? (x: number, y: number) => tiles.forest(x, y) : undefined;
-  const heights = createHeightLayer(map, field, land, forest, region, sortedHooks, tiles);
+  const heights = createHeightLayer(map, field, land, forest, region, groundHooks, tiles);
   const rocks = createRocks(map, land, field, forest, region, sortedHooks, tiles);
   const mesas = createMesas(map, field, land, () => rocks.chunks, objects, lazyDraw, sortedHooks);
   const mud = createMud();
   const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined);
   root.addChild(terrain, mapOverlay, mud.prints, shadows, floors, towns, land, objects, zoneOverlay, markers, mesas.masks);
   overdraw = new Overdraw(objects, mesas.masks);
-  overdraw.add([...heights.chunks, ...rocks.chunks, ...mesas.chunks].map((c) => c.g));
+  overdraw.add(heights.chunks.map((c) => c.g), true);
+  overdraw.add([...rocks.chunks, ...mesas.chunks].map((c) => c.g));
   if (sceneryLayers) overdraw.add(sceneryLayers.trees);
   const dust = createDust(content.boostDust ?? 1);
   objects.addChild(mud.clods, dust.puffs);
@@ -676,8 +678,9 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         if (car.x < v.x0 - m || car.x > v.x1 + m || car.y < v.y0 - m || car.y > v.y1 + m) continue;
         // One mover per slice: a long car's screen box is mostly empty ground, and each slice sorts on its own.
         for (const s of carSlices(car)) {
-          const mv: Mover = { zIndex: depthOf(s.box.x, s.box.y), minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+          const mv: Mover = { zIndex: depthOf(s.box.x, s.box.y), front: -Infinity, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
           for (const [x, y] of boxCorners({ ...s.box, z0: 0, z1: 0 })) {
+            mv.front = Math.max(mv.front!, depthOf(x, y));
             const sx = isoX(x, y), top = isoY(x, y, CAR_HEIGHT), bottom = isoY(x, y);
             mv.minX = Math.min(mv.minX, sx - pad); mv.maxX = Math.max(mv.maxX, sx + pad);
             mv.minY = Math.min(mv.minY, top - pad); mv.maxY = Math.max(mv.maxY, bottom + pad);
