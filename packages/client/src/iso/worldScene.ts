@@ -413,16 +413,18 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   // The ground and the land are each one container, so the graphics level can draw them at a lower
   // resolution than the trains, figures and text (gameClient.ts, LowResPass): the ground under
   // everything, the land (towns, hills, rocks, mesas, trees) between the cars' floors and the cars.
-  // Mesa pieces' masks stay with them; the overdraw copies in `objects` get their own.
+  // The overdraw copies in `objects` get their own masks.
   const groundBack = new Container(), landBack = new Container(), overdrawMasks = new Container();
   groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';
   groundBack.addChild(terrain, mapOverlay, mud.prints);
-  landBack.addChild(towns, land, mesas.masks);
+  landBack.addChild(towns, land);
   // What moves and the marks over it (cars, horse, figures, overdraw copies, cones, markers) are one
   // container too, with every mask they use, keeping their masks in one place (tried lowering it too; it saved little, Devlin, PR #83).
   const frontBack = new Container(), holeMasks = new Container();
   frontBack.label = 'iso-front-back'; holeMasks.label = 'hole-masks';
-  frontBack.addChild(objects, zoneOverlay, markers, overdrawMasks, holeMasks);
+  // The mesa hole's masks go with `objects`, where a cut mesa piece moves while cut: a mask in the
+  // lowered land's texture pass no longer reached it and the hole vanished (Devlin, PR #83).
+  frontBack.addChild(objects, zoneOverlay, markers, overdrawMasks, holeMasks, mesas.masks);
   root.addChild(groundBack, shadows, glowG, floors, landBack, frontBack);
   overdraw = new Overdraw(objects, overdrawMasks);
   overdraw.add(heights.chunks.map((c) => c.g), true);
