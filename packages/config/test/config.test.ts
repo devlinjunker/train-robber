@@ -25,7 +25,7 @@ const base = {
     guardCatch: 'heat-only', patrolSpeedTilesPerSec: 1.5, patrolPauseSec: 1.5, chaseSpeedTilesPerSec: 5, turnRateDegPerSec: 240,
     sight: { rangeTiles: 7, ledgeRangeTiles: 30, coneHalfAngleDeg: 40, crouchCoverMin: 0.4 }, noise: { walkRadiusTiles: 1.5, runRadiusTiles: 5, crouchRadiusTiles: 0.3, searchRadiusTiles: 3, stumbleRadiusTiles: 5 },
     alertAfterSec: 1, calmSec: 4, alertCalmSec: 6, loseSightSec: 3, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, fellLootShare: 0.5, suspiciousStepOutside: true, suspiciousApproach: true,
-    rounds: { share: 0.5, reachCars: 1, walkerChance: 0.5, pauseSec: 5, walkerSpeedTilesPerSec: 3 },
+    rounds: { share: 0.5, reachCars: 1, walkerChance: 0.5, pauseSec: 5, walkerSpeedTilesPerSec: 2 },
     talk: { enabled: true, rangeTiles: 2.5, durationSec: 5, cooldownSec: 20, sightScale: 0.5 },
   },
   extraction: {
