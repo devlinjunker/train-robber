@@ -25,7 +25,6 @@ describe('Overdraw', () => {
     land.addChild(g);
     const od = new Overdraw(objects, masks);
     od.add([g], ground);
-    od.refresh();
     const copies = () => objects.children.filter((c) => c.label === 'overdraw' && c.visible).length;
     return { od, copies };
   };
