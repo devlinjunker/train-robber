@@ -660,7 +660,7 @@ export const GameSchema = z.object({
     catchRangeTiles: positive,
     /** Share of carried items lost when a guard throws the player off, rounded up, picked at random (0 keeps everything). */
     thrownOffLootShare: z.number().min(0).max(1),
-    /** The share of carried loot lost in a fall: a rock off a ledge, a bad roof jump or a slip. */
+    /** The share of carried loot lost in a fall: a rock off a ledge, a bad roof jump or a slip (1, all of it, since Devlin's issue #85 answer). */
     fellLootShare: z.number().min(0).max(1),
     /** A suspicious guard whose sighting or sound was outside the car (platform, coupling, ledge) walks out to look there. */
     suspiciousStepOutside: z.boolean(),

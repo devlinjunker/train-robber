@@ -554,9 +554,9 @@ async function main() {
   const menu = $<HTMLDetailsElement>('exportMenu');
   document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target as Node)) menu.open = false; });
   const activeFilters = () => [...filters].filter(([, v]) => v !== ALL).map(([k, v]) => `${k.startsWith('v:') ? k.slice(2) : k} ${v}`);
-  /** Experiments worth reporting: ones with runs in view, or an answer written. */
+  /** Experiments worth reporting: ones with runs in view, or an open one with an answer written (a finished one's answer is its conclusion already). */
   const reports = (rs: readonly RunRecord[]): ExperimentReport[] => shown()
-    .filter((s) => rs.some((r) => r.exp === s.exp.id) || Object.values(answers[s.exp.id] ?? {}).some((a) => a.trim()))
+    .filter((s) => rs.some((r) => r.exp === s.exp.id) || (!s.done && Object.values(answers[s.exp.id] ?? {}).some((a) => a.trim())))
     .map((s) => ({
       exp: s.exp, labels: s.exp.setups.map((setup) => selectionLabel(s.base, setup)),
       ...(s.base && Object.keys(s.base).length ? { baseLabel: baseLabel(s.base) } : {}),

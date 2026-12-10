@@ -22,5 +22,7 @@
     "lootLeft",
     "timeLeft",
     "heat"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "Closed without a verdict: loop-map countdown tuning won't carry over (Devlin, 2026-10-29: \"The line map is really how this will work\"). On the open line the clock is the time to the next town (train-clock experiment, PR #47), so run length is tuned through town spacing instead."
 }

@@ -14,7 +14,10 @@
   "setups": [
     {
       "id": "half",
-      "name": "Lose half"
+      "name": "Lose half",
+      "set": {
+        "ai.fellLootShare": 0.5
+      }
     },
     {
       "id": "none",
@@ -25,10 +28,7 @@
     },
     {
       "id": "all",
-      "name": "Lose it all",
-      "set": {
-        "ai.fellLootShare": 1
-      }
+      "name": "Lose it all"
     }
   ],
   "numbers": [
@@ -38,5 +38,5 @@
     "damage"
   ],
   "status": "done",
-  "conclusion": "Half seems like a good compromise. Losing nothing definitely doesn't seem right. Losing everything seems too harsh"
+  "conclusion": "A fall should cost all of the loot, otherwise it's kinda an easy way to escape from the train (Devlin, issue #85, 2026-12-10; replaces the PR #61 answer \"half seems like a good compromise\"). ai.fellLootShare is now 1 by default, like being thrown off."
 }
