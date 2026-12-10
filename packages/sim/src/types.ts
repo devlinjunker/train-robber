@@ -674,7 +674,7 @@ export interface SimConfig {
       fellLootShare: number;
       suspiciousStepOutside: boolean;
       suspiciousApproach: boolean;
-      /** Per heat band, low / mid / high (phase 2 M6b): see the game.json schema. `roundsBonusShare` is a hook nothing reads until guard rounds. */
+      /** Per heat band, low / mid / high (phase 2 M6b): see the game.json schema. `roundsBonusShare` raises `ai.rounds.share` (see heatRoundsSystem). */
       heatGuards: {
         enabled: boolean;
         sightBonusTiles: readonly number[];

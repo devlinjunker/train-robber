@@ -725,7 +725,7 @@ export const GameSchema = z.object({
      * sight `sight.rangeTiles` + sightBonusTiles (ledge range and cone angle unchanged); `calmSec` +
      * calmBonusSec (a suspicious guard's calm-down); `alertCalmSec` + searchBonusSec (an alert guard
      * that lost you searches this much longer before it gives up, 3 / 4 / 5 s with the defaults);
-     * hearing (how far your noise reaches it) x hearingScale; chase speed + chaseBonusTilesPerSec. `roundsBonusShare` is a hook for guard rounds (PR #51): nothing reads it yet.
+     * hearing (how far your noise reaches it) x hearingScale; chase speed + chaseBonusTilesPerSec. roundsBonusShare is added to the share of patrolling guards on rounds (`ai.rounds.share`).
      */
     heatGuards: z.object({
       /** Heat bands change the guards. Off, every guard plays at the low band at any heat. */
@@ -740,7 +740,7 @@ export const GameSchema = z.object({
       hearingScale: band(positive),
       /** Chase speed added per band, in tiles per second. */
       chaseBonusTilesPerSec: band(z.number().min(0)),
-      /** Extra share of guards on rounds per band; a hook nothing reads until guard rounds (PR #51). */
+      /** Share of patrolling guards added to `ai.rounds.share` per band: unaware guards join rounds as heat rises. */
       roundsBonusShare: band(z.number().min(0)),
     }).strict(),
     /**

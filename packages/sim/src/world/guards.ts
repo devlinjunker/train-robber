@@ -551,16 +551,7 @@ function assignRounds(state: GameState, config: SimConfig, train: TrainState, gu
   const patrolling = guards.filter((g) => g.patrol);
   if (patrolling.length === 0 || (r.share <= 0 && r.walkerChance <= 0)) return;
   const grid = trainGrid(config, train.cars);
-  const give = (g: GuardState, reach: number): boolean => {
-    const stops = roundsStops(config, grid, train, g.post, reach);
-    if (!stops) return false;
-    // Start at its own stop, heading the way it faces (toward the front for -x), or the only way there is.
-    const own = stops.findIndex((s) => s.car === g.car);
-    let dir: 1 | -1 = g.fx < 0 ? -1 : 1;
-    if (own + dir < 0 || own + dir >= stops.length) dir = dir === 1 ? -1 : 1;
-    Object.assign(g, { rounds: stops, waypoint: own, dir });
-    return true;
-  };
+  const give = (g: GuardState, reach: number) => giveRounds(config, grid, train, g, reach);
   let walker: GuardState | null = null;
   if (chance(r.walkerChance)) {
     walker = patrolling[patrolling.length > 1 ? nextInt(state.rng, GEN, patrolling.length) : 0]!;
@@ -569,6 +560,42 @@ function assignRounds(state: GameState, config: SimConfig, train: TrainState, gu
   }
   if (r.reachCars <= 0) return;
   for (const g of patrolling) if (g !== walker && chance(r.share)) give(g, r.reachCars);
+}
+
+/**
+ * Rounds `reach` cars either side of the guard's post. It starts at its own stop, heading the way it
+ * faces (toward the front for -x), or the only way there is. False when there is nowhere to go.
+ */
+function giveRounds(config: SimConfig, grid: ReturnType<typeof trainGrid>, train: TrainState, g: GuardState, reach: number): boolean {
+  const stops = roundsStops(config, grid, train, g.post, reach);
+  if (!stops) return false;
+  const own = stops.findIndex((s) => s.car === g.car);
+  let dir: 1 | -1 = g.fx < 0 ? -1 : 1;
+  if (own + dir < 0 || own + dir >= stops.length) dir = dir === 1 ? -1 : 1;
+  Object.assign(g, { rounds: stops, waypoint: own, dir });
+  return true;
+}
+
+/**
+ * Heat sends more guards on rounds (phase 2 M6b, G53): in heat band b, the share of patrolling
+ * guards (the walker aside) on rounds rises to `ai.rounds.share` + `ai.heatGuards.roundsBonusShare[b]`.
+ * Unaware guards still keeping to their own car join, in guard order, until the share is met; heat
+ * only rises, so nobody is taken off rounds. No rng: the same heat gives the same guards.
+ */
+export function heatRoundsSystem(config: SimConfig, train: TrainState, grid: ReturnType<typeof trainGrid>, guards: GuardState[], heat: number): void {
+  const hg = config.values.ai.heatGuards;
+  if (!hg.enabled) return;
+  const bonus = hg.roundsBonusShare[heatBandIndex(heat, config.values.heat)] ?? 0;
+  if (bonus <= 0) return;
+  const r = { ...config.values.ai.rounds, ...config.values.trains[train.type]?.guards?.rounds };
+  if (r.reachCars <= 0) return;
+  const patrolling = guards.filter((g) => g.patrol && !g.walker);
+  const want = Math.round(patrolling.length * Math.min(1, r.share + bonus));
+  let on = patrolling.filter((g) => g.rounds).length;
+  for (const g of patrolling) {
+    if (on >= want) return;
+    if (!g.rounds && g.state === 'unaware' && g.car === g.post.car && !g.roof && !g.climb && giveRounds(config, grid, train, g, r.reachCars)) on += 1;
+  }
 }
 
 /**
@@ -880,6 +907,7 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
   const ladders = trainLadders(config, train.cars);
   const turn = (w: { fx: number; fy: number }, x: number, y: number) => turnToward(w, x, y, ai.turnRateCosPerTick, ai.turnRateSinPerTick);
   const m: MoveCtx = { ctx, grid, ladders, turn };
+  heatRoundsSystem(config, train, grid, run.guards, run.heat);
   // The one player in phase 2, when aboard this train.
   let target: (SightTarget & { p: PlayerState; noise: number; air: boolean }) | null = null;
   if (run.phase === 'aboard' || run.phase === 'extracting') {
