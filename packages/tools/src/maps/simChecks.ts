@@ -89,8 +89,11 @@ export function lineTrafficProblems(map: MapDef, seed: string, config = mapTrain
  * other way (the script crashed into the train, or lost the horse) is retried, up to `maxRuns`.
  */
 export function lineRunProblems(map: MapDef, seed: string, seconds = 600, log?: (line: string) => void, maxRuns = 3): string[] {
-  // 3-car trains, as before the 6-car default: this checks the line plays through, and the bot's simple robbing did not extract from a 6-car train on line-0 in 600 s.
-  const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map', guardCatch: 'heat-only' }, overrides: { trains: { 'mail-express': { carCount: 3 } } } });
+  // Collision damage off: the scripted rider's steering is crude, and on some lines it rides into
+  // its own train on a curve until it dies (line-0 since G6 moved the trains). 3-car trains, as
+  // before the 6-car default: the bot's simple robbing did not extract from a 6-car train on line-0
+  // in 600 s. Collisions and train length have their own tests; this one checks a whole run can be played on the line.
+  const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map', guardCatch: 'heat-only', collisionDamage: 'off' }, overrides: { trains: { 'mail-express': { carCount: 3 } } } });
   const sim = createSim({ config, map, seed, playerIds: [1] });
   const s = sim.state as GameState;
   const h = s.world.horses[0]!;

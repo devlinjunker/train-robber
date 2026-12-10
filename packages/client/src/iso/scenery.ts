@@ -3,7 +3,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { decodeZones, SOLID_SCENERY, type MapDef, type SceneryDef, type SceneryKind } from '@train-robber/config';
 import { drawBox, groundEllipse, isoPoly, shade, oval } from './draw';
-import { addChunks, Cells, inRegion, LazyChunks, regionUnits, type BuildBudget, type Chunk, type TileBox } from './cells';
+import { addChunks, Cells, inRegion, LazyChunks, regionUnits, type BuildBudget, type BuildSteps, type Chunk, type TileBox } from './cells';
 import { depthOf, isoX, isoY, TILE_H } from '../projection';
 import type { MapTiles } from '../tiles';
 
@@ -115,14 +115,27 @@ function drawSceneryFlat(scenery: SceneryDef, forest: (x: number, y: number) => 
  * Ground cover on flat ground (the `cover` items): bushes are low mounds, flowers a few dots. In
  * cells, so off-screen cells cull. Cover on raised ground is drawn with the trees, at its height.
  */
-function drawSceneryCover(scenery: SceneryDef, cover: readonly number[]): Chunk[] {
+function drawSceneryCover(scenery: SceneryDef, cover: readonly number[], simple = false): Chunk[] {
   const { kind, x, y, size } = scenery.items;
   const cells = group(cover, x, y, (i) => Math.floor(y[i]! / COVER_CELL) * 100000 + Math.floor(x[i]! / COVER_CELL));
   return [...cells.values()].map(({ items, ...box }) => {
     const g = new Graphics();
-    for (const i of items) drawCover(g, scenery.kindLegend[kind[i]!]!, x[i]!, y[i]!, size[i]!, i, 0);
+    for (const i of items) (simple ? drawCoverSimple : drawCover)(g, scenery.kindLegend[kind[i]!]!, x[i]!, y[i]!, size[i]!, i, 0);
     return { g, ...box };
   });
+}
+
+/** The far-zoom version of drawCover: a bush is one oval, a clump of flowers two blooms without hearts. */
+function drawCoverSimple(g: Graphics, k: SceneryKind, px: number, py: number, s: number, i: number, z: number): void {
+  if (k === 'bush') oval(g, isoX(px, py), isoY(px, py, z + 0.25 * s), 13 * s, 9 * s).fill(BUSH);
+  else if (k === 'flowers') {
+    // Two blooms of the clump's five, the same colours as up close.
+    for (let j = 0; j < 2; j++) {
+      const a = (j / 5) * Math.PI * 2 + i, d = j === 0 ? 0 : 0.28 * s;
+      const fx = px + Math.cos(a) * d, fy = py + Math.sin(a) * d;
+      oval(g, isoX(fx, fy), isoY(fx, fy, z + 0.08), 4.5 * s).fill(FLOWERS[(i + j) % FLOWERS.length]!);
+    }
+  }
 }
 
 function drawCover(g: Graphics, k: SceneryKind, px: number, py: number, s: number, i: number, z: number): void {
@@ -197,6 +210,8 @@ export interface SceneryLayers {
   ground: Container;
   /** Just the bushes and flowers (in `ground`), which far zoom can hide. */
   cover: Container;
+  /** The same cover drawn plainly (an oval per bush or clump of flowers), shown instead of `cover` at far zoom. */
+  coverSimple: Container;
   /** The tree groups built so far, sorted pieces for `objects`. */
   readonly trees: readonly Graphics[];
   /**
@@ -220,30 +235,38 @@ export interface SceneryLayers {
 export function createSceneryLayers(map: MapDef, scenery: SceneryDef, objects: Container, groundAt: GroundAt = flat, region = Math.max(map.size.cols, map.size.rows), onTrees: { onBuild?(gs: Graphics[]): void; onDrop?(gs: Graphics[]): void } = {}, tiles?: MapTiles): SceneryLayers {
   const ground = new Container();
   ground.label = 'iso-scenery-ground';
-  const flatLayer = new Container(), coverLayer = new Container();
-  ground.addChild(flatLayer, coverLayer);
+  const flatLayer = new Container(), coverLayer = new Container(), coverSimpleLayer = new Container();
+  coverSimpleLayer.visible = false;
+  ground.addChild(flatLayer, coverLayer, coverSimpleLayer);
   const { cols, rows } = map.size;
   type Tree = Chunk & { bounds: { x: number; y: number; width: number; height: number } };
   const isTree = new WeakSet<Chunk>();
   /** One region's flat scenery, cover and trees from `local` (the items in the region and LONE_TILES * 2 round it). */
-  const buildRegion = (r: TileBox, local: SceneryDef, inRegion: (i: number) => boolean, forestAt: (x: number, y: number) => boolean, lone: (i: number) => boolean, cover?: readonly number[], treeItems?: readonly number[]): Chunk[] => {
+  const buildRegion = function* (r: TileBox, local: SceneryDef, inRegion: (i: number) => boolean, forestAt: (x: number, y: number) => boolean, lone: (i: number) => boolean, cover?: readonly number[], treeItems?: readonly number[]): BuildSteps {
     const lx = local.items.x, ly = local.items.y, lk = local.items.kind;
     let coverList = cover, treeList = treeItems;
     if (!coverList || !treeList) {
       const c: number[] = [], t: number[] = [];
-      for (let i = 0; i < lk.length; i++) {
+      for (let i = 0, n = 0; i < lk.length; i++) {
         if (!inRegion(i)) continue;
         (SOLID_SCENERY.has(local.kindLegend[lk[i]!]!) || groundAt(lx[i]!, ly[i]!) >= RAISED_Z ? t : c).push(i);
+        if (++n % 32 === 0) yield;
       }
       coverList = c; treeList = t;
     }
+    yield;
     const flatChunks = drawSceneryFlat(scenery, forestAt, r);
+    yield;
     const coverChunks = drawSceneryCover(local, coverList);
+    const coverSimple = drawSceneryCover(local, coverList, true);
+    yield;
+    const treeChunks = drawTrees(local, treeList, groundAt, lone).map((t): Tree => ({ ...t, bounds: t.g.getLocalBounds().rectangle.clone() }));
+    // The ground layers get their pieces only once the whole region is drawn.
     addChunks(flatLayer, flatChunks);
     addChunks(coverLayer, coverChunks);
-    const treeChunks = drawTrees(local, treeList, groundAt, lone).map((t): Tree => ({ ...t, bounds: t.g.getLocalBounds().rectangle.clone() }));
+    addChunks(coverSimpleLayer, coverSimple);
     for (const t of treeChunks) isTree.add(t);
-    return [...flatChunks, ...coverChunks, ...treeChunks];
+    return [...flatChunks, ...coverChunks, ...coverSimple, ...treeChunks];
   };
   /** Which trees stand alone (no other solid item within about LONE_TILES): counted per LONE_TILES cell. */
   const loneOf = (items: SceneryDef['items'], legend: SceneryDef['kindLegend']) => {
@@ -270,10 +293,10 @@ export function createSceneryLayers(map: MapDef, scenery: SceneryDef, objects: C
   if (tiles?.streamed) {
     // Streamed: each region reads its items (and those round it, for lone trees) from the chunks.
     const m = LONE_TILES * 2;
-    lazy = new LazyChunks(regionUnits(map, region, 12, (r) => {
+    lazy = new LazyChunks(regionUnits(map, region, 12, function* (r): BuildSteps {
       const local = tiles.sceneryIn({ x0: r.x0 - m, y0: r.y0 - m, x1: r.x1 + m, y1: r.y1 + m }) ?? { ...scenery, items: { kind: [], x: [], y: [], size: [] } };
       const { x: lx, y: ly } = local.items;
-      return buildRegion(r, local, (i) => lx[i]! >= r.x0 && lx[i]! < r.x1 && ly[i]! >= r.y0 && ly[i]! < r.y1, (x, y) => tiles.forest(x, y), loneOf(local.items, local.kindLegend));
+      return yield* buildRegion(r, local, (i) => lx[i]! >= r.x0 && lx[i]! < r.x1 && ly[i]! >= r.y0 && ly[i]! < r.y1, (x, y) => tiles.forest(x, y), loneOf(local.items, local.kindLegend));
     }), hooks);
   } else {
     lazy = wholeLazy();
@@ -301,6 +324,7 @@ export function createSceneryLayers(map: MapDef, scenery: SceneryDef, objects: C
   return {
     ground,
     cover: coverLayer,
+    coverSimple: coverSimpleLayer,
     get trees() { return trees.map((t) => t.g); },
     fade(at, dt) {
       const px = at && isoX(at.x, at.y), py = at && isoY(at.x, at.y, at.z), depth = at && depthOf(at.x, at.y);
