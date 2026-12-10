@@ -158,14 +158,20 @@ export const GameSchema = z.object({
     mountSpill: z.enum(['random', 'heaviest', 'share']),
     /** Under `share`, the share of carried value a good mount loses. */
     spillShare: fraction,
-    /** Cell size of the coarse grid the horse paths around blocked and water tiles on. */
-    pathCellTiles: z.number().int().positive(),
     /** No progress toward the player's car for this long and the HUD says the horse is blocked. */
     stuckSec: positive,
     /** Farther than this from the player's car (off screen at the run zoom), the riderless horse passes through rocks and water so it cannot get stuck; 0 turns that off. */
     passThroughBeyondTiles: z.number().min(0),
     /** A good mount stuns the horse this long (no steering, speed held), as a failed boarding jump does. */
     goodMountStunSec: z.number().min(0),
+    /** The pace window only counts down while the horse is within this of its lane point and keeping up, so a horse held up by rocks or the train keeps its window (issues #60, #82). */
+    paceClockRangeTiles: positive,
+    /** An alongside horse that falls this far behind its lane point is coming again: it gets a fresh pace window when it is back (issue #82). */
+    paceResetTiles: positive,
+    /** The called horse's top speed on mud, as a share (the ridden horse uses `horse.slowZoneSpeedScale`): 1 keeps it up with the train along a muddy road (issue #82). */
+    mudSpeedScale: z.number().gt(0).max(1),
+    /** What a stuck horse does on screen (issue #82): `off` (default, Devlin's PR #62 playtest) keeps pushing and replanning where it is; `reroute` backs off a few tiles first. Either way the HUD asks you to whistle from the other side. */
+    unstick: z.enum(['reroute', 'off']),
   }).strict(),
   /**
    * Overrides for the procedural map generator (`?map=gen`), merged over base/map-gen.json and checked
@@ -321,8 +327,19 @@ export const GameSchema = z.object({
   hud: z.object({
     /** Show train names on the off-screen arrows. */
     showTrainNames: z.boolean(),
+    /** On an open line, show when the next train is due at the next town under the clock (G6; off since Devlin's PR #47 playtest: not useful yet). */
+    showTownEta: z.boolean(),
     /** How long the loot total shows in the top right after you get off the train with loot (Devlin, PR #36). */
     lootTotalSec: z.number().min(0),
+  }).strict(),
+  /** Camera options (client only). */
+  camera: z.object({
+    /** Farthest zoom only when standing still (Devlin, PR #83; on by default after his playtest): once the horse moves faster than `stillTilesPerSec`, the view eases in to `ridingMinZoom` and the zoom keys stop there; it stays there when you stop, and you zoom back out by hand to scout. */
+    scoutZoomOnlyStill: z.boolean(),
+    /** The farthest zoom while riding, with scoutZoomOnlyStill on. */
+    ridingMinZoom: positive,
+    /** Below this horse speed, in tiles per second, counts as standing still for scoutZoomOnlyStill. */
+    stillTilesPerSec: z.number().min(0),
   }).strict(),
   /**
    * Placeholder sound levels (client only; U still mutes). Volumes scale each sound's normal level
@@ -569,6 +586,8 @@ export const GameSchema = z.object({
         cars: z.number().int().min(0),
         /** Guards search where you fell for at least this long. */
         checkSec: z.number().min(0),
+        /** Dropping off a roof onto a platform, the coupling or a ledge (a short jump, or walking off a roof end) alerts every guard in the car you land on (Devlin, PR #61). Off with `enabled` too. */
+        landedCar: z.boolean(),
       }).strict(),
       /**
        * Slipping on curves: the curve's pull (train speed² x curvature) times your share of top roof

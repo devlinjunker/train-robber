@@ -25,5 +25,7 @@
     "lootCarried",
     "lootLeft",
     "heat"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "Next-town is the way to go (Devlin, PR #47 playtest): the fixed countdown doesn't make sense on the line and gives no variability. Kept as alpha-default; the fixed-clock preset stays for comparison."
 }

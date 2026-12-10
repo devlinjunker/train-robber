@@ -36,5 +36,7 @@
     "lootLeft",
     "banked",
     "aboard"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "Keep the default (towns 1,200+ tiles apart) for now (Devlin, PR #47 playtest), especially as trains move to 6 cars by default."
 }
