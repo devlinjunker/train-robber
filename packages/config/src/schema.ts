@@ -124,6 +124,12 @@ export const GameSchema = z.object({
      * left ledge of its car and the second on that car's rear platform, both on watch. Preset `roof-edge-test`.
      */
     edgeGuards: z.boolean(),
+    /**
+     * Start the first run already aboard (Devlin, PR #51 playtest): committed to the first train with
+     * guards and standing in the side door of its first guarded car, so guard behaviour can be tried
+     * without boarding. Preset `start-aboard`.
+     */
+    startAboard: z.boolean(),
   }).strict(),
   world: z.object({
     /** How boarding moves the player: `separate` (the only one built) keeps the train's own map apart from the ground; `continuous` is not built yet. */
@@ -687,6 +693,25 @@ export const GameSchema = z.object({
       walkerChance: z.number().min(0).max(1),
       /** Pause at each stop of a guard's rounds, looking along the car toward the next stop. */
       pauseSec: z.number().min(0),
+      /** The walker's pace: quicker than a patrol, so it covers the whole train in good time (Devlin, PR #51 playtest). */
+      walkerSpeedTilesPerSec: positive,
+    }).strict(),
+    /**
+     * Guards stop to talk (Devlin, PR #51 playtest): a calm guard on rounds that comes within
+     * `rangeTiles` of another calm guard stops with it for `durationSec`, both facing each other, their sight
+     * reaching only `sightScale` as far. No talk again for `cooldownSec` after.
+     */
+    talk: z.object({
+      /** Guards on rounds stop to talk to the guards they meet. */
+      enabled: z.boolean(),
+      /** How close two guards come before they stop to talk. */
+      rangeTiles: positive,
+      /** How long they talk. */
+      durationSec: z.number().min(0),
+      /** How long after a talk before that guard talks again. */
+      cooldownSec: z.number().min(0),
+      /** A talking guard's sight range, as a share of its usual range. */
+      sightScale: z.number().min(0).max(1),
     }).strict(),
   }).strict(),
 }).strict();

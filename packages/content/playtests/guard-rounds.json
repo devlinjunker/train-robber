@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "guard-rounds",
   "title": "Guards walking between cars",
-  "question": "From PR #51 (questions 1, 4 and 5): guards now walk rounds to the next car, and some trains have one walker who covers the whole train. Does that make sneaking more interesting or just harder? Is half the guards on rounds right, and should 1 in 2 trains have a walker?",
+  "question": "From PR #51: guards walk rounds to the next car, some trains have one walker who covers the whole train, and guards that meet stop to talk. Each setup starts you aboard. Does that make sneaking more interesting or just harder? Is half the guards on rounds right, and should 1 in 2 trains have a walker?",
   "pr": 51,
   "setups": [
     {
@@ -35,5 +35,10 @@
     "lootCarried",
     "lootLeft",
     "length"
-  ]
+  ],
+  "base": {
+    "set": {
+      "playtest.startAboard": true
+    }
+  }
 }

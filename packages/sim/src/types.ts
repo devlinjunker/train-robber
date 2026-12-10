@@ -205,6 +205,7 @@ export type SimEvent =
   | { type: 'GuardClimbing'; tick: number; guard: number; car: number; to: 'roof' | 'deck' }
   /** A guard on a roof slipped on a curve (`outside.roof.slip.guards`); it slides outward and catches itself. */
   | { type: 'GuardSlipped'; tick: number; guard: number; car: number; dir: 1 | -1 }
+  | { type: 'GuardsTalking'; tick: number; guards: [number, number]; car: number }
   /** A guard on a roof jumped the gap toward car `toCar` (`outside.roof.guardJump`); `short` lands it on the platform instead. */
   | { type: 'GuardJumped'; tick: number; guard: number; car: number; toCar: number; short: boolean }
   | { type: 'HorseBoosted'; tick: number; player: PlayerId };
@@ -244,6 +245,11 @@ export interface GuardState {
    * null for a guard that keeps to its own car's route. With rounds, `waypoint` is the stop it walks toward.
    */
   rounds: { car: number; x: number; y: number }[] | null;
+  /** The train's walker (`ai.rounds.walkerChance`): rounds over every car at `ai.rounds.walkerSpeedTilesPerTick`. */
+  walker: boolean;
+  /** Stopped to talk to guard `with` for `ticks` more (`ai.talk`), or null; then `talkCooldownTicks` before it talks again. */
+  talk: { ticks: number; with: number } | null;
+  talkCooldownTicks: number;
   /** The route cell it walks toward, and which way along the route it is going. */
   waypoint: number;
   dir: 1 | -1;
@@ -541,7 +547,7 @@ export interface SimConfig {
      * scope only), only from `offRunMinImpactTilesPerSec`, with no scrapes.
      */
     collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number };
-    playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; edgeGuards: boolean };
+    playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; edgeGuards: boolean; startAboard: boolean };
     /** The whistle, the riderless horse and the mount jump (U4, G3, G11, G12, G14, G15, G24). */
     extraction: {
       /** Arrival delay range, seconds; the horse starts delay x (horse.maxSpeed - train speed) behind the last car. */
@@ -641,7 +647,9 @@ export interface SimConfig {
       suspiciousStepOutside: boolean;
       suspiciousApproach: boolean;
       /** Rounds between cars, the defaults a train type's `guards.rounds` can override; see `RoundsConfig`. */
-      rounds: RoundsConfig & { pauseTicks: number };
+      rounds: RoundsConfig & { pauseTicks: number; walkerSpeedTilesPerTick: number };
+      /** Guards stop to talk when one on rounds meets another: see `startTalk`. */
+      talk: { enabled: boolean; rangeTiles: number; durationTicks: number; cooldownTicks: number; sightScale: number };
     };
     /**
      * Outside the cars (sneaking PR 2): an end platform `platformDepthTiles` deep at each end of every

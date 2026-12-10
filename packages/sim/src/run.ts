@@ -8,7 +8,7 @@ import { advanceMeter, boardingCheck, commitCheck, doorsClosed, commitTarget, di
 import { HORSE_RADIUS, type Impact } from './world/riding';
 import { Space, toTrain, trainGrid } from './world/guards';
 import { isSolid, Terrain, terrainAt } from './world/map';
-import { carCatalog, carTemplate, type Side } from './world/cars';
+import { carCatalog, carEntryPoints, carTemplate, type Side } from './world/cars';
 import { generateLoot, repickFreeTrains } from './world/generate';
 import { generateGuards } from './world/guards';
 import { carriedValue } from './world/loot';
@@ -426,20 +426,7 @@ function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, car: number, en
   // The jump has resolved, so the next attempt gets new zones.
   rollMeterZones(state, rp.meter, b.meter.zoneWidths);
   rp.meter.phase = 0;
-  if (result !== 'fail') {
-    ctx.world.enterTrain(state, p.id, { trainId: run.trainId, car, entry });
-    rp.stumbleTicks = result === 'good' ? b.landing.stumbleTicks : 0;
-    // A perfect landing stays in the doorway; a good one staggers in, into the open.
-    if (result === 'good') stumbleIn(state, config, p, b.landing.goodStumbleInTiles);
-    rp.crouched = false;
-    Object.assign(rp, freshRoofState());
-    // The riderless horse runs off for `horse.runOffSec`, then leaves the world (U4).
-    run.horse = { ...freshHorseCall(), state: 'leaving', ticks: config.values.horse.runOffTicks };
-    // The mount meter starts parked with fresh zones at its own widths.
-    rollMeterZones(state, rp.meter, config.values.extraction.meter.zoneWidths);
-    setPhase(ctx, p.id, 'aboard');
-    return;
-  }
+  if (result !== 'fail') { landAboard(ctx, p, car, entry, result); return; }
   // Thrown clear: the horse is stunned at reduced speed while the train pulls ahead.
   h.stunTicks = b.failure.stunTicks;
   h.speed *= b.failure.horseSpeedScale;
@@ -448,6 +435,54 @@ function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, car: number, en
   if (amount > 0) {
     p.health = Math.max(0, p.health - amount);
     ctx.emit({ type: 'DamageDealt', tick: state.tick, target: p.id, amount, health: p.health, cause: 'boarding' });
+  }
+}
+
+/** A landed jump: into the car at `entry`, staggering in after a good landing, and the run goes `aboard`. */
+function landAboard(ctx: RunCtx, p: PlayerState, car: number, entry: string, result: 'perfect' | 'good'): void {
+  const { state, config } = ctx;
+  const run = state.run!;
+  const rp = run.players[p.id]!;
+  const b = config.values.boarding;
+  ctx.world.enterTrain(state, p.id, { trainId: run.trainId, car, entry });
+  rp.stumbleTicks = result === 'good' ? b.landing.stumbleTicks : 0;
+  // A perfect landing stays in the doorway; a good one staggers in, into the open.
+  if (result === 'good') stumbleIn(state, config, p, b.landing.goodStumbleInTiles);
+  rp.crouched = false;
+  Object.assign(rp, freshRoofState());
+  // The riderless horse runs off for `horse.runOffSec`, then leaves the world (U4).
+  run.horse = { ...freshHorseCall(), state: 'leaving', ticks: config.values.horse.runOffTicks };
+  // The mount meter starts parked with fresh zones at its own widths.
+  rollMeterZones(state, rp.meter, config.values.extraction.meter.zoneWidths);
+  setPhase(ctx, p.id, 'aboard');
+}
+
+/**
+ * `playtest.startAboard` (Devlin, PR #51 playtest: test guard behaviour without boarding first):
+ * before the first run of the session, commit to the first free train with guards and land the
+ * player in the side door of its first guarded car, as a perfect landing. Later runs are as usual.
+ */
+export function startAboardSystem(ctx: RunCtx): void {
+  const { state, map, config } = ctx;
+  const p = state.players[0];
+  if (!config.values.playtest.startAboard || state.run || state.runCount > 0 || !p) return;
+  const catalog = carCatalog(config);
+  const guarded = (id: string) => carTemplate(catalog, id).guardSpawns.length > 0;
+  for (const train of state.world.trains) {
+    if (train.pinnedBy !== null || !train.cars.some(guarded)) continue;
+    for (const car of carPosesOf(state, map, config, train.id)) {
+      if (!guarded(car.template)) continue;
+      const ep = carEntryPoints(car, catalog).find((e) => e.side === 'left' || e.side === 'right');
+      if (!ep) continue;
+      // The horse alongside that door, matching the train's pace.
+      const h = horseOf(state, p);
+      const ox = ep.x - car.x, oy = ep.y - car.y, n = Math.sqrt(ox * ox + oy * oy) || 1;
+      const speed = trainSpeed(config, train.type);
+      Object.assign(h, { x: ep.x + (ox / n) * 1.5, y: ep.y + (oy / n) * 1.5, hx: car.ux, hy: car.uy, speed, cruiseTarget: speed });
+      startRun(ctx, p, train.id, 'startRun');
+      if (state.run) landAboard(ctx, p, car.index, ep.id, 'perfect');
+      return;
+    }
   }
 }
 

@@ -489,7 +489,7 @@ export function generateGuards(state: GameState, config: SimConfig, train: Train
     }
     return {
       id, car, x, y, fx, fy, state: 'unaware' as GuardAwareness,
-      post: { car, x, y, fx, fy }, patrol: route && route.length ? spawn.patrol! : null, rounds: null as GuardState['rounds'],
+      post: { car, x, y, fx, fy }, patrol: route && route.length ? spawn.patrol! : null, rounds: null as GuardState['rounds'], walker: false, talk: null as GuardState['talk'], talkCooldownTicks: 0,
       waypoint, dir, waitTicks: 0, sightTicks: 0, calmTicks: 0, lostTicks: 0, lastKnown: null, spotted: false, roof: false, climb: null, slip: null, slipCooldownTicks: 0, jump: null,
     };
   });
@@ -523,7 +523,8 @@ function assignRounds(state: GameState, config: SimConfig, train: TrainState, gu
   let walker: GuardState | null = null;
   if (chance(r.walkerChance)) {
     walker = patrolling[patrolling.length > 1 ? nextInt(state.rng, GEN, patrolling.length) : 0]!;
-    if (!give(walker, train.cars.length)) walker = null;
+    if (give(walker, train.cars.length)) walker.walker = true;
+    else walker = null;
   }
   if (r.reachCars <= 0) return;
   for (const g of patrolling) if (g !== walker && chance(r.share)) give(g, r.reachCars);
@@ -857,6 +858,11 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
     let sees = false, hears = false;
     if (target) {
       sees = guardSees(grid, config, w.lx, w.y, g.roof, w.fx, w.fy, target);
+      // Talking, it is not watching: its sight reaches only `ai.talk.sightScale` as far.
+      if (sees && g.talk) {
+        const dx = target.lx - w.lx, dy = target.y - w.y, r = sightRange(grid, ai, w.lx, w.y) * ai.talk.sightScale;
+        sees = dx * dx + dy * dy <= r * r;
+      }
       if (!sees && target.noise > 0) {
         const dx = target.lx - w.lx, dy = target.y - w.y;
         // Footsteps on a roof only carry down into the car under them.
@@ -935,8 +941,12 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
       // Calm again up on a roof: back down the nearest ladder toward its post.
       moveGuard(m, g, w, toTrain(grid, g.post.car, g.post.x), g.post.y, false, ai.patrolSpeedTilesPerTick);
     } else if (g.state === 'unaware') {
-      patrol(grid, g, w, ai, config, train, turn);
+      if (!g.talk) startTalk(ctx, grid, run.guards, g, w);
+      if (g.talk) talk(grid, run.guards, g, w, ai, turn);
+      else patrol(grid, g, w, ai, config, train, turn);
     }
+    if (g.state !== 'unaware' && g.talk) { g.talk = null; g.talkCooldownTicks = ai.talk.cooldownTicks; }
+    if (g.talkCooldownTicks > 0 && !g.talk) g.talkCooldownTicks -= 1;
     if (target && target.roof === g.roof) {
       const dx = target.lx - w.lx, dy = target.y - w.y, ox = target.lx - fromX, oy = target.y - fromY;
       const d2 = dx * dx + dy * dy;
@@ -1019,6 +1029,38 @@ function patrol(grid: TrainGrid, g: GuardState, w: Walker, ai: SimConfig['values
 }
 
 /**
+ * Guards stop to talk (Devlin, PR #51 playtest): a calm guard on rounds that comes within
+ * `ai.talk.rangeTiles` of another calm guard below the roofs, neither of them talking or just done
+ * talking, stops with it for `ai.talk.durationSec` (`GuardsTalking`). Both face each other, and their sight
+ * shrinks to `ai.talk.sightScale` of its range: the moment to slip past.
+ */
+function startTalk(ctx: GuardCtx, grid: TrainGrid, guards: readonly GuardState[], g: GuardState, w: Walker): void {
+  const t = ctx.config.values.ai.talk;
+  if (!t.enabled || g.roof || g.climb || g.jump || g.talkCooldownTicks > 0 || !g.rounds) return;
+  for (const o of guards) {
+    if (o === g || o.state !== 'unaware' || o.roof || o.climb || o.jump || o.talk || o.talkCooldownTicks > 0) continue;
+    const dx = toTrain(grid, o.car, o.x) - w.lx, dy = o.y - w.y;
+    if (dx * dx + dy * dy > t.rangeTiles * t.rangeTiles) continue;
+    const ticks = Math.max(1, t.durationTicks);
+    g.talk = { ticks, with: o.id };
+    o.talk = { ticks, with: g.id };
+    ctx.emit({ type: 'GuardsTalking', tick: ctx.state.tick, guards: [g.id, o.id], car: g.car });
+    return;
+  }
+}
+
+/** A talking guard stands and faces the one it talks to until the talk is over or the other stops; then a cooldown before the next. */
+function talk(grid: TrainGrid, guards: readonly GuardState[], g: GuardState, w: Walker, ai: SimConfig['values']['ai'], turn: (w: Walker, x: number, y: number) => void): void {
+  const o = guards.find((q) => q.id === g.talk!.with);
+  if (!o || !o.talk || o.talk.with !== g.id || --g.talk!.ticks <= 0) {
+    g.talk = null;
+    g.talkCooldownTicks = ai.talk.cooldownTicks;
+    return;
+  }
+  turn(w, toTrain(grid, o.car, o.x) - w.lx, o.y - w.y);
+}
+
+/**
  * Rounds between cars (`ai.rounds`): walk to the stop in each car in turn, through the end doors and
  * over the platforms and couplings (never the ledges), back and forth along the stops, pausing
  * `rounds.pauseTicks` at each to look along the car toward the next one.
@@ -1032,7 +1074,8 @@ function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullabl
     return;
   }
   const s = at(g.waypoint);
-  if (!walkToward(grid, w, s.lx, s.y, ai.patrolSpeedTilesPerTick, turn, 'deck')) return;
+  // The walker covers the whole train, so it walks at its own, quicker pace (Devlin, PR #51 playtest).
+  if (!walkToward(grid, w, s.lx, s.y, g.walker ? ai.rounds.walkerSpeedTilesPerTick : ai.patrolSpeedTilesPerTick, turn, 'deck')) return;
   let next = g.waypoint + g.dir;
   if (next < 0 || next >= stops.length) { g.dir = g.dir === 1 ? -1 : 1; next = g.waypoint + g.dir; }
   g.waypoint = next;

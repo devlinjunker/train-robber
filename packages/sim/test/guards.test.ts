@@ -176,7 +176,7 @@ describe('patrol and watch', () => {
 
 describe('rounds between cars', () => {
   const rounds = (r: Partial<Values['ai']['rounds']>, train: Partial<Values['trains'][string]> = {}) =>
-    guardConfig({ ai: { rounds: { share: 0, reachCars: 1, walkerChance: 0, pauseTicks: 60, ...r } }, train: { carCount: 3, guards: { base: 3 }, ...train } });
+    guardConfig({ ai: { rounds: { share: 0, reachCars: 1, walkerChance: 0, pauseTicks: 60, walkerSpeedTilesPerTick: 3 / 60, ...r } }, train: { carCount: 3, guards: { base: 3 }, ...train } });
   /** The cars each guard stands in over `secs` seconds. */
   function carsVisited(sim: Sim, secs: number): Set<number>[] {
     const seen = S(sim).run!.guards.map(() => new Set<number>());
@@ -205,6 +205,54 @@ describe('rounds between cars', () => {
     S(sim).run!.guards.forEach((g, i) => expect(seen[i]!.size).toBe(g.rounds ? 3 : 1));
   });
 
+  it('the walker walks at ai.rounds.walkerSpeedTilesPerTick, others at the patrol speed', () => {
+    const sim = committed(rounds({ walkerChance: 1, reachCars: 0, walkerSpeedTilesPerTick: 3 / 60 }));
+    const walker = S(sim).run!.guards.find((g) => g.walker)!;
+    expect(walker.rounds).not.toBeNull();
+    const cfg = rounds({});
+    const grid = trainGrid(cfg, S(sim).world.trains[0]!.cars);
+    let best = 0;
+    for (let t = 0; t < 600; t++) {
+      const g = S(sim).run!.guards.find((q) => q.id === walker.id)!;
+      const a = toTrain(grid, g.car, g.x), ay = g.y;
+      step(sim);
+      const h = S(sim).run!.guards.find((q) => q.id === walker.id)!;
+      best = Math.max(best, Math.hypot(toTrain(grid, h.car, h.x) - a, h.y - ay));
+    }
+    expect(best).toBeCloseTo(3 / 60, 6);
+    expect(S(sim).run!.guards.filter((g) => g.walker)).toHaveLength(1);
+  });
+
+  it('a guard on rounds that meets another stops to talk with it, both facing each other, then a cooldown', () => {
+    const base = rounds({ share: 1 });
+    const cfg: SimConfig = { ...base, values: { ...base.values, ai: { ...base.values.ai, talk: { enabled: true, rangeTiles: 2.5, durationTicks: 120, cooldownTicks: 600, sightScale: 0.5 } } } };
+    const sim = committed(cfg);
+    const ev = steps(sim, 60 * 60);
+    const talks = ofType(ev, 'GuardsTalking');
+    expect(talks.length).toBeGreaterThan(0);
+    // Replay to the first talk and watch the pair stand still for the talk's length.
+    const again = committed(cfg);
+    const first = talks[0]!;
+    while (S(again).tick <= first.tick) step(again);
+    const [a, b] = first.guards.map((id) => S(again).run!.guards.find((g) => g.id === id)!);
+    expect(a!.talk!.with).toBe(b!.id);
+    expect(b!.talk!.with).toBe(a!.id);
+    const at = [a!.x, a!.y, b!.x, b!.y];
+    steps(again, 100);
+    const [a2, b2] = first.guards.map((id) => S(again).run!.guards.find((g) => g.id === id)!);
+    expect([a2!.x, a2!.y, b2!.x, b2!.y]).toEqual(at);
+    steps(again, 30);
+    expect(a2!.talk).toBeNull();
+    expect(a2!.talkCooldownTicks).toBeGreaterThan(0);
+    // No two talks by the same guard closer together than the cooldown.
+    const byGuard = new Map<number, number>();
+    for (const t of talks) for (const id of t.guards) {
+      const last = byGuard.get(id);
+      if (last !== undefined) expect(t.tick - last).toBeGreaterThanOrEqual(120 + 600 - 2);
+      byGuard.set(id, t.tick);
+    }
+  });
+
   it("a train type's guards.rounds overrides ai.rounds; share 0 and no walker keeps everyone home", () => {
     expect(S(committed(rounds({ share: 1, walkerChance: 1 }, { guards: { base: 3, rounds: { share: 0, walkerChance: 0 } } }))).run!.guards.every((g) => g.rounds === null)).toBe(true);
     expect(S(committed(rounds({}, { guards: { base: 3, rounds: { share: 1 } } }))).run!.guards.every((g) => g.rounds !== null)).toBe(true);
@@ -226,7 +274,25 @@ describe('rounds between cars', () => {
   });
 });
 
+describe('playtest.startAboard', () => {
+  it('starts the first run aboard a guarded car, in a side door; off, the player starts on the horse', () => {
+    const base = guardConfig({ train: { carCount: 3 } });
+    const on: SimConfig = { ...base, values: { ...base.values, playtest: { ...base.values.playtest, startAboard: true } } };
+    const sim = createSim({ config: on, map, seed: 'aboard', playerIds: [1] });
+    const ev = step(sim);
+    expect(S(sim).run?.phase).toBe('aboard');
+    expect(ofType(ev, 'RunStarted')).toHaveLength(1);
+    const f = S(sim).players[0]!.placement.frame;
+    expect(f).toMatch(/^car:/);
+    expect(S(sim).run!.guards.length).toBeGreaterThan(0);
+    const off = createSim({ config: base, map, seed: 'aboard', playerIds: [1] });
+    step(off);
+    expect(S(off).run).toBeNull();
+  });
+});
+
 describe('sight', () => {
+
   const cfg = guardConfig({ train: { layouts: ['watch-car'] } });
   const grid = trainGrid(cfg, ['engine', 'watch-car']);
   const ai = cfg.values.ai;

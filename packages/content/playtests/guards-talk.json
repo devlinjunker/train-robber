@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "guards-talk",
+  "title": "Guards stop to talk",
+  "question": "From PR #51 (question 6, Devlin's idea): a guard on rounds that meets another stops to talk for 5 s, with a speech bubble and cones half as long. Each setup starts you aboard. Is that a fair window to slip past? Should talks last longer, or cut sight more?",
+  "pr": 51,
+  "base": {
+    "preset": "long-train",
+    "set": {
+      "playtest.startAboard": true,
+      "ai.rounds.share": 1
+    }
+  },
+  "setups": [
+    {
+      "id": "talk",
+      "name": "Talk 5 s, half sight"
+    },
+    {
+      "id": "no-talk",
+      "name": "No talking",
+      "set": {
+        "ai.talk.enabled": false
+      }
+    },
+    {
+      "id": "long",
+      "name": "Talk 8 s, half sight",
+      "set": {
+        "ai.talk.durationSec": 8
+      }
+    },
+    {
+      "id": "blind",
+      "name": "Talk 5 s, quarter sight",
+      "set": {
+        "ai.talk.sightScale": 0.25
+      }
+    }
+  ],
+  "numbers": [
+    "spotted",
+    "thrownOff",
+    "outcomes",
+    "lootCarried",
+    "length"
+  ]
+}
