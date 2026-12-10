@@ -39,7 +39,7 @@ const selection = {
   variants: z.record(id).optional(),
   /** Config values (`?set=path=value`). */
   set: setValues.optional(),
-  /** Map id (`?map=`), e.g. `line` or `big-country`. */
+  /** Map id (`?map=`), e.g. `line` or `rock-cut`. */
   map: z.string().regex(/^[a-z0-9-]+$/).optional(),
 };
 

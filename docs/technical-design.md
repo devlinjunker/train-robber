@@ -669,6 +669,7 @@ A playtest on a mid-range desktop stuttered each time the view moved into new gr
 1. Alpha: all trains share one route. Longer term, selectable and less predictable routes are wanted, and the model already supports several routes per map.
 2. The first route is a stadium shape, two long straights joined by two wide U-turns (a closed loop has to turn back), so boarding mostly happens on straights and the first test isolates boarding feel. More curves come after that, and complex tracks with hills are a long-term goal.
 3. No separate horse spawn (decided 2026-10-09). The player starts every run already mounted at `playerSpawn`, and cancel puts the mounted player back there, so a second marker for the horse did nothing. The `horseSpawn` marker was removed from the map, the schema and the converter. If a run ever starts on foot (for example walking to the horse in a town), add a marker back then.
+4. Built maps (Devlin, 2026-12-10): only `alpha-flats` (for testing one mechanic; experiment and PR links name it) and `rock-cut` (its copy for the fall tests) are kept, beside the generated `line` (the game's default) and `gen`. tight-loop, long-sweep, canyon-run, big-country and big-country-parallel (the only junction map; the junction code and its built-in test map stay) were dropped, with their scenery, Tiled sources and layout images.
 
 ## Configuration format
 
@@ -1219,7 +1220,7 @@ Presets combine with `?v=` and `?set=` on the URL, so `?preset=long-train&v=guar
 | Mail countdown base | 150 s | `trains.mail-express.countdown.baseSec` |
 | Countdown multiplier | 1 (a medium-run preset sets 4) | `countdown.scale` |
 | Grace window | 3 s | `countdown.graceSec` |
-| Mail cars | 6 on alpha-flats, rock-cut and the open line (Devlin, 2026-11-12: more fun and interesting than 3); the other built maps (tight-loop, long-sweep, canyon-run, big-country, big-country-parallel) keep 3 through `alpha-default`'s `mapValues` (big-country's trains touch at the junctions with 6; tight-loop broke, Devlin 2026-12-10) | `trains.mail-express.carCount`, `trains.blank.carCount` |
+| Mail cars | 6 (Devlin, 2026-11-12: more fun and interesting than 3). The old loop maps that could not take 6 (tight-loop, long-sweep, canyon-run, big-country, big-country-parallel) were dropped on 2026-12-10: Devlin tests only on alpha-flats (and its copy rock-cut) and the open line | `trains.mail-express.carCount`, `trains.blank.carCount` |
 | Search time | 1.2 s by default; letters 0.8 s, mail sack and strongbox 2.2 s; the slow preset scales all by 2.5 (after the M2 playtest, Devlin 2026-10-14) | `verbs.search.searchTimeSec`, `items.<id>.searchTimeSec`, `verbs.search.timeScale` |
 | Hidden loot | On, so a stash can be missed (after the M2 playtest, Devlin 2026-10-14). Searching a stash takes 1.8 s and only reveals its item, which then lies there to be searched at its own time | `verbs.search.hiddenLoot`, `verbs.search.hiddenSearchTimeSec` |
 | Walk speed while searching | 30% | `verbs.search.walkSpeedScale` |
