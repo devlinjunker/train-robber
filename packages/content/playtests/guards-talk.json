@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "guards-talk",
   "title": "Guards stop to talk",
-  "question": "From PR #51 (question 6, Devlin's idea): a guard on rounds that meets another stops to talk for 5 s, with a speech bubble and cones half as long. Each setup starts you aboard. Is that a fair window to slip past? Should talks last longer, or cut sight more?",
+  "question": "From PR #51 (question 6, Devlin's idea): a guard on rounds that meets another stops to talk, with a speech bubble and shorter cones. Each setup starts you aboard. Is that a fair window to slip past? Should talks last longer, or cut sight more?",
   "pr": 51,
   "base": {
     "preset": "long-train",
@@ -14,7 +14,7 @@
   "setups": [
     {
       "id": "talk",
-      "name": "Talk 5 s, half sight"
+      "name": "Talk 8 s, quarter sight"
     },
     {
       "id": "no-talk",
@@ -24,17 +24,11 @@
       }
     },
     {
-      "id": "long",
-      "name": "Talk 8 s, half sight",
+      "id": "short",
+      "name": "Talk 5 s, half sight",
       "set": {
-        "ai.talk.durationSec": 8
-      }
-    },
-    {
-      "id": "blind",
-      "name": "Talk 5 s, quarter sight",
-      "set": {
-        "ai.talk.sightScale": 0.25
+        "ai.talk.durationSec": 5,
+        "ai.talk.sightScale": 0.5
       }
     }
   ],
@@ -44,5 +38,7 @@
     "outcomes",
     "lootCarried",
     "length"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "Talks of 8 s with a quarter-length cone feel like you could actually sneak past (PR #51, 2026-12-10); now the default. The speech bubble is clear; real lines of chatter later."
 }

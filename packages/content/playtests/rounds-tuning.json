@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "rounds-tuning",
   "title": "Rounds: pause and reach",
-  "question": "From PR #51 (questions 2 and 3): on a 6-car train with every patrolling guard on rounds, starting aboard, is the 5 s pause at each stop enough to slip past? Should rounds reach one car each way, or two?",
+  "question": "From PR #51 (questions 2 and 3): on a 6-car train with every patrolling guard on rounds, starting aboard, is the pause at each stop long enough to slip past? Should rounds reach one car each way, or two?",
   "pr": 51,
   "base": {
     "preset": "long-train",
@@ -14,8 +14,8 @@
   },
   "setups": [
     {
-      "id": "pause-5",
-      "name": "5 s pause, 1 car"
+      "id": "pause-8",
+      "name": "8 s pause, 1 car"
     },
     {
       "id": "pause-2",
@@ -26,7 +26,7 @@
     },
     {
       "id": "far",
-      "name": "5 s pause, 2 cars",
+      "name": "8 s pause, 2 cars",
       "set": {
         "ai.rounds.reachCars": 2
       }
@@ -38,5 +38,7 @@
     "outcomes",
     "lootCarried",
     "length"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "An 8 s pause at each stop (PR #51, 2026-12-10); 2 s was too short. Rounds are interesting and more variety is good; reach stays 1 car with the walker covering the whole train at patrol pace."
 }
