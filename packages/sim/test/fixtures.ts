@@ -81,7 +81,7 @@ export const ROOF: Values['outside']['roof'] = {
   enabled: true, ladderEnds: 'both', ladderCarShare: 1, ladderRow: 1, ladderReachTiles: 1, climbTicks: 60, speedTilesPerTick: 5 / 60,
   noise: { walkRadiusTiles: 3, runRadiusTiles: 6, crouchRadiusTiles: 1.5, landRadiusTiles: 6, landTicks: 15 },
   edgeSeenTiles: 1.5, crouchEdgeSeenTiles: 0.5, guardSightTiles: 30, guardsClimb: true, guardJump: { enabled: true, shortShare: 0 }, dropStumbleTicks: 36,
-  jump: { airTicks: 30, pushTiles: 0.75, liftTiles: 0.6 }, fallAlert: { enabled: true, cars: 1, checkTicks: 480 },
+  jump: { airTicks: 30, pushTiles: 0.75, liftTiles: 0.6 }, fallAlert: { enabled: true, cars: 1, checkTicks: 480, landedCar: true },
   slip: { enabled: true, thresholdTilesPerSec2: 2, slideTilesPerTick: 3 / 60, leanTicks: 18, cooldownTicks: 60, guards: true, guardCatchTicks: 48 },
 };
 /** The roof switched off, as before sneaking PR 3. */
@@ -118,9 +118,10 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
       extraction: {
         arrivalDelaySec: [5, 20], paceWindowTicks: 600, rewhistleCooldownTicks: 300, laneOffsetTiles: 2, dropBackTicks: 180,
         alongsideRangeTiles: 3, mountRangeTiles: 4, doorReachTiles: 1.5, meter: { sweepPeriodTicks: 111, zoneWidths: [0.1, 0.25] },
-        mountSpill: 'random', spillShare: 0.3, pathCellTiles: 3, stuckTicks: 180, passThroughBeyondTiles: 30, goodMountStunTicks: 60,
+        mountSpill: 'random', spillShare: 0.3, stuckTicks: 180, passThroughBeyondTiles: 30, goodMountStunTicks: 60,
+        paceClockRangeTiles: 5, paceResetTiles: 10, mudSpeedScale: 1, unstick: 'reroute',
       },
-      countdown: { enabled: true, startsAt: 'commit', scale: 1, graceTicks: 180 },
+      countdown: { enabled: true, startsAt: 'commit', scale: 1, graceTicks: 180, trainClock: 'fixed-countdown' },
       heat: { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 2, alarmRaised: 15, playerSpotted: 5, actorKilled: 8, lootTaken: 1 }, boardingResistanceAt: null },
       // Heat rolls and decay are off here so earlier tests keep their wanted levels; the M6b tests turn them on.
       wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, decay: 'none', decayPerDay: 1, practiceMoves: false },

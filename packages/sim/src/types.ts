@@ -151,15 +151,16 @@ export type SimEvent =
    * `retry` marks a quick retry, which ends the run as a cancel. `countdownLeftSec` is the time
    * left on the clock (kept for cancels too, so cancelling to dodge expiry is measurable, U6;
    * null with the countdown off) and `heat` the heat at the end. `cashOut` is the loot value banked
-   * (a cash-out on F), else 0. `endOfLine`: on an open line, the committed train reached the end of
-   * the line (the run expires there). `practice`: a `wanted.forceLevel` run, so `cashOut` is what the
-   * outcome would have banked, but nothing was saved (G9). `heatRoll` (phase 2 M6b): the chance of
+   * (a cash-out on F), else 0. `endOfLine`: on an open line under the fixed countdown, the committed
+   * train reached the end of the line (the run expires there). `town`: under trainClock `next-town`,
+   * the town the train pulled into when the run expired. `practice`: a `wanted.forceLevel` run, so
+   * `cashOut` is what the outcome would have banked, but nothing was saved (G9). `heatRoll` (phase 2 M6b): the chance of
    * +`wanted.perHeatRoll` wanted (heat as a share of max), the roll drawn (0 to 1, a hit when below
    * the chance) and whether it hit; null when the outcome's `heatRoll` is off. `lootLeftValue` and
-   * `lootLeftItems` are the loot still in the committed train when the run ended (hidden or not),
-   * for the Playtests page.
+   * `lootLeftItems` are the loot still in the committed train when the run ended (hidden or not), for
+   * the Playtests page.
    */
-  | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true }
+  | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true; town?: string }
   /**
    * A whistle placed the horse behind the train: `delaySec` was drawn from the horse stream, and the
    * horse starts delay x closing speed back from the player's place in the train (at least a few
@@ -174,6 +175,8 @@ export type SimEvent =
   | { type: 'HorseSideChanged'; tick: number; player: PlayerId; from: TrainSide; to: TrainSide }
   /** The horse cannot reach the player's car (no way round the terrain, or stuck); it keeps trying. */
   | { type: 'HorseBlocked'; tick: number; player: PlayerId; reason: 'no path' | 'stuck' }
+  /** The alongside horse fell `extraction.paceResetTiles` behind (rocks, a bend): it is coming again, with a fresh pace window when back. */
+  | { type: 'HorseFellBehind'; tick: number; player: PlayerId }
   /** Space beside the alongside horse; `meter` is the sampled position, 0 to 1. */
   | { type: 'MountAttempt'; tick: number; player: PlayerId; result: BoardingResult; attempt: number; meter: number }
   /** A good mount spilled loot (mountSpill): the items lost, and the value lost with them. */
@@ -348,8 +351,9 @@ export interface RunState {
   /** False until the clock starts: at commit, or on boarding with `countdown.startsAt: boarding`. */
   clockRunning: boolean;
   /**
-   * On an open line with `countdown.lineClock: town`: the town id (or `end`) the clock counts down
-   * to. The clock is then the train's time to reach it and heat does not speed it up.
+   * On an open line with trainClock `next-town`: the town id (or `end` on a line without an end
+   * town) the clock counts down to. The clock is then the train's time to reach it, worked out from
+   * where the train is each tick, and heat does not speed it up.
    */
   clockTo?: string;
   /** Ticks expiry has waited in the grace window so far (U3), up to `countdown.graceTicks`. */
@@ -374,7 +378,7 @@ export interface HorseCall {
   state: HorseCallState;
   /** The side of the train it rides up on. */
   side: TrainSide;
-  /** Ticks left before a `leaving` horse is removed; ticks in the pace window while `alongside`. */
+  /** Ticks at least before a `leaving` horse is removed (only once off screen, see extraction.ts offScreen); ticks in the pace window while `alongside`. */
   ticks: number;
   /** Ticks before another whistle works, after the pace window ends. */
   cooldownTicks: number;
@@ -387,10 +391,14 @@ export interface HorseCall {
   /** Closest it has got to its target since it last made progress, and the ticks since then. */
   bestDistance: number;
   stuckTicks: number;
-  /** Coarse path cells (row-major index on the `extraction.pathCellTiles` grid) toward the target; empty to ride straight there. */
+  /** Path tiles (row * map cols + column) toward the target; empty to ride straight there. */
   path: number[];
   /** Ticks until the path is planned again. */
   replanTicks: number;
+  /** Plans until the wide path search may run again (see extraction.ts WIDE_EVERY); absent at first. */
+  wideIn?: number;
+  /** Stuck, with `extraction.unstick: reroute`: backing off toward (x, y) for `ticks` more, before planning a new way. */
+  backOff: { x: number; y: number; ticks: number } | null;
   /** Mount jumps made this run. */
   mountAttempts: number;
 }
@@ -564,16 +572,22 @@ export interface SimConfig {
       mountSpill: MountSpill;
       /** Share of carried value a good mount loses under `mountSpill: share`. */
       spillShare: number;
-      /** Size of the coarse grid the horse paths around blocked and water tiles on. */
-      pathCellTiles: number;
       /** No progress toward its target for this long and the horse counts as stuck. */
       stuckTicks: number;
       /** Farther than this from its lane point (off screen), the riderless horse ignores rocks and water; 0 never. */
       passThroughBeyondTiles: number;
       /** How long a good mount stuns the horse. */
       goodMountStunTicks: number;
+      /** The pace window counts down only while the horse is this close to its lane point and keeping up. */
+      paceClockRangeTiles: number;
+      /** Alongside, falling this far behind its lane point makes it `approaching` again, with a fresh window when back. */
+      paceResetTiles: number;
+      /** The called horse's top speed on mud, as a share of its top speed. */
+      mudSpeedScale: number;
+      /** A stuck horse backs off and plans a new way (`reroute`), or keeps pushing (`off`). */
+      unstick: 'reroute' | 'off';
     };
-    countdown: { enabled: boolean; startsAt: 'commit' | 'boarding'; scale: number; graceTicks: number; lineClock?: 'town' | 'fixed' };
+    countdown: { enabled: boolean; startsAt: 'commit' | 'boarding'; scale: number; graceTicks: number; trainClock: 'fixed-countdown' | 'next-town'; lineClock?: 'town' | 'fixed' };
     heat: {
       maxHeat: number;
       /** Low / mid / high band edges as shares of maxHeat. */
@@ -621,6 +635,8 @@ export interface SimConfig {
     };
     /** Light guards (phase 2 M3): patrol, sight, noise and awareness; `guardCatch` is what an alert guard does. */
     ai: {
+      /** False: no guards on any train (guards variant `none`). On when absent. */
+      guardsEnabled?: boolean;
       guardCatch: GuardCatch;
       patrolSpeedTilesPerTick: number;
       patrolPauseTicks: number;
@@ -719,7 +735,7 @@ export interface RoofConfig {
   guardJump: { enabled: boolean; shortShare: number };
   dropStumbleTicks: number;
   jump: { airTicks: number; pushTiles: number; liftTiles: number };
-  fallAlert: { enabled: boolean; cars: number; checkTicks: number };
+  fallAlert: { enabled: boolean; cars: number; checkTicks: number; landedCar: boolean };
   slip: { enabled: boolean; thresholdTilesPerSec2: number; slideTilesPerTick: number; leanTicks: number; cooldownTicks: number; guards: boolean; guardCatchTicks: number };
 }
 

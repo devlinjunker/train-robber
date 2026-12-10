@@ -42,6 +42,7 @@ export interface GuardCtx {
  * without it `perCar` counts the train's `carCount`.
  */
 export function guardCount(config: SimConfig, trainType: string, wantedLevel: number, guardedCars?: number): number {
+  if (config.values.ai.guardsEnabled === false) return 0;
   const def = config.values.trains[trainType];
   const perCar = Math.round((def?.guards?.perCar ?? 0) * (guardedCars ?? def?.carCount ?? 0));
   return Math.max(0, (def?.guards?.base ?? 0) + perCar + wantedGuardBonus(config, trainType, wantedLevel));
@@ -803,6 +804,23 @@ export function alertGuardsToFall(ctx: GuardCtx, p: PlayerState): void {
     if (g.state === 'alert' || Math.abs(g.car - at.car) > fa.cars) continue;
     if (g.state === 'unaware') setState(ctx, g, 'suspicious', 'noise');
     g.lastKnown = { car: at.car, x: at.x, y, roof: false };
+    g.calmTicks = -fa.checkTicks;
+  }
+}
+
+/**
+ * A drop off a roof onto a platform, the coupling or a ledge, by a short jump or by walking off a roof end (Devlin, PR #61): with `outside.roof.fallAlert` on and
+ * `landedCar`, every guard in car `car` not already alert turns suspicious and comes to check the
+ * landing spot (`x`, `y` in that car), for at least `fallAlert.checkSec`.
+ */
+export function alertGuardsToLanding(ctx: GuardCtx, car: number, x: number, y: number): void {
+  const fa = ctx.config.values.outside.roof.fallAlert;
+  const run = ctx.state.run;
+  if (!fa.enabled || !fa.landedCar || !run) return;
+  for (const g of run.guards) {
+    if (g.state === 'alert' || g.car !== car) continue;
+    if (g.state === 'unaware') setState(ctx, g, 'suspicious', 'noise');
+    g.lastKnown = { car, x, y, roof: false };
     g.calmTicks = -fa.checkTicks;
   }
 }

@@ -30,7 +30,7 @@ const base = {
   },
   extraction: {
     arrivalDelaySec: [5, 20], paceWindowSec: 10, rewhistleCooldownSec: 5, laneOffsetTiles: 2, dropBackSec: 3, alongsideRangeTiles: 3, mountRangeTiles: 4,
-    doorReachTiles: 1.5, meter: { sweepPeriodSec: 1.85, zoneWidths: [0.03, 0.15] }, mountSpill: 'random', spillShare: 0.3, pathCellTiles: 3, stuckSec: 3, passThroughBeyondTiles: 30, goodMountStunSec: 1,
+    doorReachTiles: 1.5, meter: { sweepPeriodSec: 1.85, zoneWidths: [0.03, 0.15] }, mountSpill: 'random', spillShare: 0.3, stuckSec: 3, passThroughBeyondTiles: 30, goodMountStunSec: 1, paceClockRangeTiles: 5, paceResetTiles: 10, mudSpeedScale: 1, unstick: 'reroute',
   },
   world: { mode: 'separate' },
   outside: {
@@ -40,17 +40,18 @@ const base = {
       enabled: true, ladderEnds: 'both', ladderCarShare: 0.67, ladderRow: 1, ladderReachTiles: 1, climbSec: 1, speedTilesPerSec: 5,
       noise: { walkRadiusTiles: 3, runRadiusTiles: 6, crouchRadiusTiles: 1.5, landRadiusTiles: 6, landSec: 0.25 },
       edgeSeenTiles: 1.5, crouchEdgeSeenTiles: 0.5, guardSightTiles: 30, guardsClimb: true, guardJump: { enabled: true, shortShare: 0.25 }, dropStumbleSec: 0.6,
-      jump: { airSec: 0.5, pushTiles: 0.75, liftTiles: 0.6 }, fallAlert: { enabled: true, cars: 1, checkSec: 8 }, slip: { enabled: true, thresholdTilesPerSec2: 1.2, slideTilesPerSec: 3, leanSec: 0.3, cooldownSec: 1, guards: true, guardCatchSec: 0.8 },
+      jump: { airSec: 0.5, pushTiles: 0.75, liftTiles: 0.6 }, fallAlert: { enabled: true, cars: 1, checkSec: 8, landedCar: true }, slip: { enabled: true, thresholdTilesPerSec2: 1.2, slideTilesPerSec: 3, leanSec: 0.3, cooldownSec: 1, guards: true, guardCatchSec: 0.8 },
     },
   },
-  countdown: { enabled: true, startsAt: 'commit', scale: 1, graceSec: 3 },
+  countdown: { enabled: true, startsAt: 'commit', scale: 1, graceSec: 3, trainClock: 'fixed-countdown' },
   heat: { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 2, alarmRaised: 15, playerSpotted: 5, actorKilled: 8, lootTaken: 2 }, boardingResistanceAt: null },
   loot: { densityScale: 1 },
   trains: { blank: { name: 'Blank', route: 'main', speedTilesPerSec: 9, engine: 'engine', carType: 'blank-car', carCount: 3, requireSideDoors: 'off', countdown: { baseSec: 150 }, verbs: [] } },
   trainMix: { mode: 'map', mailTrain: 'blank', blankTrain: 'blank', trainCount: 3, blankShare: 0 },
   carry: { limitEnabled: true, slowdownEnabled: true, maxWeight: 10, maxItems: 20, slowdownFromWeight: 6, minSpeedScale: 0.5 },
   verbs: { search: { searchTimeSec: 1.2, hiddenSearchTimeSec: 1.8, timeScale: 1, walkSpeedScale: 0.3, cancelRangeTiles: 1.5, reachTiles: 1.2, hiddenLoot: false } },
-  hud: { showTrainNames: true, lootTotalSec: 4 },
+  hud: { showTrainNames: true, showTownEta: false, lootTotalSec: 4 },
+  camera: { scoutZoomOnlyStill: false, ridingMinZoom: 0.5, stillTilesPerSec: 0.5 },
   audio: { volume: 1, tickVolume: 1, tickEverySec: 30, finalCountdownSec: 30, finalTickEverySec: 1 },
   wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, decay: 'per-day', decayPerDay: 1, practiceMoves: false },
   outcomePolicy: {
@@ -194,6 +195,24 @@ describe('presets that build on others', () => {
     expect(r.values.countdown.scale).toBe(4);
     expect(r.values.loot.densityScale).toBe(4);
     expect(r.values.health.max).toBe(80);
+  });
+  it('pick per map with mapVariants, unless a preset further down picks the group or the URL does', () => {
+    const c = content({
+      presets: [
+        { file: 'presets/p.json', data: { schemaVersion: 1, id: 'p', variants: { boardingFailure: 'time-and-damage' }, mapVariants: { flats: { boardingFailure: 'time-only' } } } },
+        { file: 'presets/keeps.json', data: { schemaVersion: 1, id: 'keeps', extends: 'p', variants: {} } },
+        { file: 'presets/own.json', data: { schemaVersion: 1, id: 'own', extends: 'p', variants: { boardingFailure: 'time-and-damage' } } },
+      ],
+    });
+    const l = loadContent(c);
+    expect(resolveConfig(l, { preset: 'p' }).variants.boardingFailure).toBe('time-and-damage');
+    expect(resolveConfig(l, { preset: 'p', map: 'other' }).variants.boardingFailure).toBe('time-and-damage');
+    expect(resolveConfig(l, { preset: 'p', map: 'flats' }).variants.boardingFailure).toBe('time-only');
+    expect(resolveConfig(l, { preset: 'keeps', map: 'flats' }).variants.boardingFailure).toBe('time-only');
+    expect(resolveConfig(l, { preset: 'own', map: 'flats' }).variants.boardingFailure).toBe('time-and-damage');
+    expect(resolveConfig(l, { preset: 'p', map: 'flats', variants: { boardingFailure: 'time-and-damage' } }).variants.boardingFailure).toBe('time-and-damage');
+    const bad = content({ presets: [{ file: 'presets/p.json', data: { schemaVersion: 1, id: 'p', variants: { boardingFailure: 'time-only' }, mapVariants: { flats: { boardingFailure: 'nope' } } } }] });
+    expect(() => loadContent(bad)).toThrow(/presets\/p.json at mapVariants.flats.boardingFailure: unknown variant boardingFailure:nope/);
   });
   it('lose to URL variants and overrides', () => {
     const r = resolveConfig(loadContent(withChild({ values: { countdown: { scale: 4 } } })), {

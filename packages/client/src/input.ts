@@ -7,7 +7,7 @@ import type { Command, Steering } from '@train-robber/sim';
 /** 1 to 9 drop that item from the open inventory (I). */
 export type SlotAction = `slot${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 export type GameAction = 'commit' | 'jump' | 'cancel' | 'retry' | 'switch' | 'drop' | 'heat' | 'alarm' | 'endDay' | 'boost' | 'crouch' | 'cashOut' | SlotAction;
-export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute';
+export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute' | 'cycleGraphics' | 'toggleFrameCap';
 export type Action = GameAction | ViewAction;
 
 /** Bindings live in the client, not sim config. */
@@ -19,7 +19,9 @@ export const BINDINGS: Readonly<Record<string, Action>> = {
   KeyQ: 'zoomOut', Minus: 'zoomOut', KeyZ: 'zoomIn', Equal: 'zoomIn',
   KeyV: 'toggleView', KeyO: 'toggleMapOverlay', KeyB: 'toggleZones', KeyM: 'toggleMinimap', Backquote: 'toggleDebug', KeyL: 'exportLogs', KeyN: 'addNote',
   // Playtest debug: H raises heat by a step, Shift+H raises an alarm's worth (see actionFor).
-  KeyH: 'heat', KeyU: 'toggleMute',
+  KeyH: 'heat', KeyU: 'toggleMute', KeyG: 'cycleGraphics',
+  // J: the 30 fps frame cap when zoomed out (not J: Shift boosts the horse; Devlin, PR #83).
+  KeyJ: 'toggleFrameCap',
   // Playtest debug (M6b): K ends the day off a run (full health, day + 1, wanted decay).
   KeyK: 'endDay',
   // I shows what you carry; with it open, 1 to 9 drop that item.
