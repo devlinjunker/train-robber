@@ -407,6 +407,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   const rocks = createRocks(map, land, field, forest, region, sortedHooks, tiles);
   const mesas = createMesas(map, field, land, () => rocks.chunks, objects, lazyDraw, sortedHooks);
   const mud = createMud();
+  // Towns (G6): the street and platforms flat under everything, the buildings sorted in `land`.
   const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined);
   // The edge glow lies under the cars' platforms and ledges; cones, rings and the open car's floor over them.
   const glowG = new Graphics();
@@ -417,7 +418,8 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   const groundBack = new Container(), landBack = new Container(), overdrawMasks = new Container();
   groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';
   groundBack.addChild(terrain, mapOverlay, mud.prints);
-  landBack.addChild(towns, land);
+  landBack.addChild(towns.flat, land);
+  if (towns.buildings.length) land.addChild(...towns.buildings);
   // What moves and the marks over it (cars, horse, figures, overdraw copies, cones, markers) are one
   // container too, with every mask they use, keeping their masks in one place (tried lowering it too; it saved little, Devlin, PR #83).
   const frontBack = new Container(), holeMasks = new Container();
@@ -429,6 +431,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   overdraw = new Overdraw(objects, overdrawMasks);
   overdraw.add(heights.chunks.map((c) => c.g), true);
   overdraw.add([...rocks.chunks, ...mesas.chunks].map((c) => c.g));
+  overdraw.add(towns.buildings);
   if (sceneryLayers) overdraw.add(sceneryLayers.trees);
   const dust = createDust(content.boostDust ?? 1);
   objects.addChild(mud.clods, dust.puffs);
