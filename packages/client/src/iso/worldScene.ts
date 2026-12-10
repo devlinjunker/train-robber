@@ -608,7 +608,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       if (gap && gapCar && glow > 0) drawGapGlow(glowG, gapCar, gap, glow, glowColour);
       const v = input.view, margin = (car: CarPose) => car.halfLength + CAR_HEIGHT + 2;
       input.cars.forEach((car, i) => {
-        // Cars off screen are not drawn at all: big-country has several trains.
+        // Cars off screen are not drawn at all: a map can have several trains.
         const m = margin(car);
         if (car.x < v.x0 - m || car.x > v.x1 + m || car.y < v.y0 - m || car.y > v.y1 + m) return;
         const colour = CAR_COLOURS[carTemplate(content.catalog, car.template).carType] ?? 0x777777;

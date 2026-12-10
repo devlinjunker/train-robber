@@ -8,7 +8,7 @@ import { checkInvariants } from '../bots';
 import { riderCommands } from '../golden';
 
 /** The map's own trains (trainMix `map`), not the default mixed trains. */
-/** The map's own trains, with the preset's settings for that map (big-country keeps 3-car trains). */
+/** The map's own trains, with the preset's settings for that map (its mapVariants and mapValues). */
 const mapTrainsConfig = (map?: string) => loadConfig({ preset: 'map-trains', ...(map ? { map } : {}) });
 type Config = ReturnType<typeof mapTrainsConfig>;
 /** The slowest train speed in tiles per tick, so a lap at it covers every train's route. */
