@@ -629,6 +629,7 @@ export interface SimConfig {
       catchRangeTiles: number;
       thrownOffLootShare: number;
       fellLootShare: number;
+      roofFallLootShare: number;
       suspiciousStepOutside: boolean;
       suspiciousApproach: boolean;
     };

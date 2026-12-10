@@ -50,15 +50,15 @@ describe('rock-cut map with the fall-test preset', () => {
     expect(untilFall(aboard(10.5, -0.05), 20).filter((e) => e.type === 'FellOff')).toEqual([]);
   });
 
-  it('a bad roof jump costs the same as a rock: failure damage, all the loot (issue #85), doors left open', () => {
+  it('a rock and a bad roof jump cost the same damage, doors left open; a rock takes half the loot, a roof fall all of it (issue #85)', () => {
     const rockSim = aboard(10.5, ROWS + 0.05);
     const rock = untilFall(rockSim, 20);
     const run: Command = { type: 'move', x: 127, y: 0 };
     const roofSim = aboard(2.3, 0.5, 'roof');
     const roof = untilFall(roofSim, 2, [run], [{ type: 'jump' }]);
     expect(roof.filter((e) => e.type === 'FellOff')).toEqual([expect.objectContaining({ cause: 'jump' })]);
-    const expected = { damage: [config.values.health.max * config.values.boarding.failure.damageFraction], lootLost: 4, doorsShut: false, thrown: false };
-    expect(cost(rockSim, rock)).toEqual(expected);
-    expect(cost(roofSim, roof)).toEqual(expected);
+    const expected = { damage: [config.values.health.max * config.values.boarding.failure.damageFraction], doorsShut: false, thrown: false };
+    expect(cost(rockSim, rock)).toEqual({ ...expected, lootLost: 2 });
+    expect(cost(roofSim, roof)).toEqual({ ...expected, lootLost: 4 });
   });
 });

@@ -406,7 +406,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // When each guard last heard the player (performance.now ms): an ear shows over its head for a moment.
   const heardAt = new Map<number, number>();
   // Items lost to the last throw off, for its notice.
-  let lostOnThrow: string[] = [], lostValue = 0;
+  let lostOnThrow: string[] = [], lostValue = 0, fallShare = 0;
   // The last good mount's spill, for the "LOST LOOT" floater over the rider.
   let spilled: { detail: string; at: number; title?: string } | null = null;
   // The loot total in the top right after getting off the train with loot (`hud.lootTotalSec`), and the item count it shows.
@@ -500,6 +500,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     else if (e.type === 'ThrownOff') { hitAt = performance.now(); hitFlashSec = HIT_FLASH_SEC; lostOnThrow = []; show('A guard threw you off the train!', 'bad', 2500); }
     else if (e.type === 'FellOff') {
       hitAt = performance.now(); hitFlashSec = HIT_FLASH_SEC; lostOnThrow = [];
+      fallShare = e.cause === 'rock' ? config.values.ai.fellLootShare : config.values.ai.roofFallLootShare;
       const heard = e.cause !== 'rock' && config.values.outside.roof.fallAlert.enabled ? ' The guards nearby heard you fall' : '';
       show(`${e.cause === 'jump' ? 'Bad jump: you fell off the train!' : e.cause === 'slip' ? 'You slipped off the roof!' : 'A rock knocked you off the ledge!'}${heard}`, 'bad', 2500);
     }
@@ -517,8 +518,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     else if (e.type === 'GuardJumped') show(e.short ? 'A guard jumped after you and came down short!' : 'A guard jumped across after you!', e.short ? 'good' : 'warn', 1800);
     else if (e.type === 'LootLost') {
       lostOnThrow.push(itemName(e.item));
-      // Thrown off with `ai.thrownOffLootShare` 1 loses everything: say so over your head (Devlin, PR #36).
-      const all = e.cause === 'thrownOff' && config.values.ai.thrownOffLootShare >= 1;
+      // A share of 1 loses everything: say so over your head (thrown off, Devlin PR #36; a roof fall, issue #85).
+      const all = (e.cause === 'thrownOff' ? config.values.ai.thrownOffLootShare : fallShare) >= 1;
       show(`${e.cause === 'fell' ? 'You fell' : 'A guard threw you off'}: lost ${all ? 'all your loot: ' : ''}${lostOnThrow.join(', ')}`, 'bad', 3000);
       lostValue = (spilled && performance.now() - spilled.at < 100 ? lostValue : 0) + e.value;
       spilled = { title: all ? 'ALL LOOT LOST' : 'LOST LOOT', detail: `-${lostOnThrow.length} item${lostOnThrow.length === 1 ? '' : 's'} ($${lostValue})`, at: performance.now() };

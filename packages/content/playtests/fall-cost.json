@@ -16,19 +16,23 @@
       "id": "half",
       "name": "Lose half",
       "set": {
-        "ai.fellLootShare": 0.5
+        "ai.roofFallLootShare": 0.5
       }
     },
     {
       "id": "none",
       "name": "Keep the loot",
       "set": {
-        "ai.fellLootShare": 0
+        "ai.fellLootShare": 0,
+        "ai.roofFallLootShare": 0
       }
     },
     {
       "id": "all",
-      "name": "Lose it all"
+      "name": "Lose it all",
+      "set": {
+        "ai.fellLootShare": 1
+      }
     }
   ],
   "numbers": [
@@ -38,5 +42,5 @@
     "damage"
   ],
   "status": "done",
-  "conclusion": "A fall should cost all of the loot, otherwise it's kinda an easy way to escape from the train (Devlin, issue #85, 2026-12-10; replaces the PR #61 answer \"half seems like a good compromise\"). ai.fellLootShare is now 1 by default, like being thrown off."
+  "conclusion": "A rock knocking you off the side can still cost half, but falling off the roof (a bad jump or a slip) should cost all of it, otherwise it's kinda an easy way to escape from the train (Devlin, issue #85, 2026-12-10; replaces the PR #61 answer \"half seems like a good compromise\"). New setting ai.roofFallLootShare, 1 by default; ai.fellLootShare (rocks) stays 0.5."
 }
