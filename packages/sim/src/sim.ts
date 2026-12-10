@@ -7,7 +7,7 @@ import { ride } from './world/riding';
 import { couplingBoxes, type CarPose } from './world/cars';
 import { createWorldModel, walkAboard, type WorldModel } from './world/separate';
 import { lootSystem } from './world/loot';
-import { autoCommitSystem, autoSwitchSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, debugHeat, endDay, quickRetry, reject, runEndSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
+import { autoCommitSystem, autoSwitchSystem, startAboardSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, debugHeat, endDay, quickRetry, reject, runEndSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
 import { alertGuardsToFall, guardSystem } from './world/guards';
 import { countdownSystem } from './rules/heat';
 import { extractionSystem, horseIntent } from './extraction';
@@ -134,6 +134,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
           }
         }
       }
+      // A playtest start (`playtest.startAboard`): the first run begins aboard.
+      startAboardSystem(ctx);
       // 2. Train scheduler, then 3. riding against the cars where they now are, and what the crashes cost.
       advanceTrains(state, map, config);
       const speedOf = (id: string) => trainSpeed(config, state.world.trains.find((t) => t.id === id)!.type);

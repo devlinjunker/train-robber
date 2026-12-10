@@ -223,6 +223,7 @@ export type SimEvent =
   | { type: 'GuardClimbing'; tick: number; guard: number; car: number; to: 'roof' | 'deck' }
   /** A guard on a roof slipped on a curve (`outside.roof.slip.guards`); it slides outward and catches itself. */
   | { type: 'GuardSlipped'; tick: number; guard: number; car: number; dir: 1 | -1 }
+  | { type: 'GuardsTalking'; tick: number; guards: [number, number]; car: number }
   /** A guard on a roof jumped the gap toward car `toCar` (`outside.roof.guardJump`); `short` lands it on the platform instead. */
   | { type: 'GuardJumped'; tick: number; guard: number; car: number; toCar: number; short: boolean }
   | { type: 'HorseBoosted'; tick: number; player: PlayerId };
@@ -241,6 +242,13 @@ export type CarEnd = 'front' | 'rear';
  * car's frame like the player's; `fx, fy` is its unit facing in that frame (+x toward the rear,
  * +y toward the right side), turned at `ai.turnRateDegPerSec`.
  */
+/**
+ * Guards walking between cars (Devlin, 2026-10-28): with chance `walkerChance` a train gets one
+ * walker, a patrolling guard that walks the whole train end to end; then `share` of the other
+ * patrolling guards walk rounds to a stop in each car up to `reachCars` either side of their own.
+ */
+export interface RoundsConfig { share: number; reachCars: number; walkerChance: number }
+
 export interface GuardState {
   id: number;
   car: number;
@@ -253,6 +261,16 @@ export interface GuardState {
   post: { car: number; x: number; y: number; fx: number; fy: number };
   /** Patrol route name in the post car's template, or null to stand watch. */
   patrol: string | null;
+  /**
+   * Rounds between cars (`ai.rounds`): a stop in each car it visits (car frame, in train order), or
+   * null for a guard that keeps to its own car's route. With rounds, `waypoint` is the stop it walks toward.
+   */
+  rounds: { car: number; x: number; y: number }[] | null;
+  /** The train's walker (`ai.rounds.walkerChance`): rounds over every car at `ai.rounds.walkerSpeedTilesPerTick`. */
+  walker: boolean;
+  /** Stopped to talk to guard `with` for `ticks` more (`ai.talk`), or null; then `talkCooldownTicks` before it talks again. */
+  talk: { ticks: number; with: number } | null;
+  talkCooldownTicks: number;
   /** The route cell it walks toward, and which way along the route it is going. */
   waypoint: number;
   dir: 1 | -1;
@@ -552,7 +570,7 @@ export interface SimConfig {
      * scope only), only from `offRunMinImpactTilesPerSec`, with no scrapes.
      */
     collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number };
-    playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; edgeGuards: boolean; endDayKey: boolean };
+    playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; edgeGuards: boolean; endDayKey: boolean; startAboard: boolean };
     /** The whistle, the riderless horse and the mount jump (U4, G3, G11, G12, G14, G15, G24). */
     extraction: {
       /** Arrival delay range, seconds; the horse starts delay x (horse.maxSpeed - train speed) behind the last car. */
@@ -668,6 +686,10 @@ export interface SimConfig {
       };
       /** A guard that went alert: more in-car sight and hearing for the rest of the run. */
       guardMemory: { enabled: boolean; sightBonusTiles: number; hearingScale: number };
+      /** Rounds between cars, the defaults a train type's `guards.rounds` can override; see `RoundsConfig`. */
+      rounds: RoundsConfig & { pauseTicks: number; walkerSpeedTilesPerTick: number };
+      /** Guards stop to talk when one on rounds meets another: see `startTalk`. */
+      talk: { enabled: boolean; rangeTiles: number; durationTicks: number; cooldownTicks: number; sightScale: number };
     };
     /**
      * Outside the cars (sneaking PR 2): an end platform `platformDepthTiles` deep at each end of every
@@ -754,7 +776,7 @@ export interface TrainDef {
   countdown: { baseSec: number };
   loot?: { table: string; density: number };
   /** Guards placed on the layouts' guard spawns at commit: `base`, plus the wanted level bonus from M5. */
-  guards?: { base?: number; perCar?: number; perWantedLevel?: number };
+  guards?: { base?: number; perCar?: number; perWantedLevel?: number; rounds?: Partial<RoundsConfig> };
   verbs: readonly string[];
 }
 

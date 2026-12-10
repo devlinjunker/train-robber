@@ -23,7 +23,9 @@
       "sightBonusTiles": [0, 2, 4], "calmBonusSec": [0, 1, 2], "searchBonusSec": [0, 1, 2],
       "hearingScale": [1, 1.15, 1.3], "chaseBonusTilesPerSec": [0, 0.5, 1], "roundsBonusShare": [0, 0.25, 0.5]
     },
-    "guardMemory": { "enabled": true, "sightBonusTiles": 5, "hearingScale": 1.25 }
+    "guardMemory": { "enabled": true, "sightBonusTiles": 5, "hearingScale": 1.25 },
+    "rounds": { "share": 0.5, "reachCars": 1, "walkerChance": 0.5, "pauseSec": 8, "walkerSpeedTilesPerSec": 1.5 },
+    "talk": { "enabled": true, "rangeTiles": 2.5, "durationSec": 8, "cooldownSec": 20, "sightScale": 0.25 }
   },
   "outside": {
     "ledges": true, "platformDepthTiles": 0.5, "couplingGapTiles": 1, "gangwayWidthTiles": 3, "ledgeWidthTiles": 0.1, "seeThroughDoorways": true,
@@ -59,7 +61,7 @@
   },
   "health": { "max": 100, "scope": "day" },
   "collision": { "damageFraction": 0.45, "obstacleDamageFraction": 0.1, "scrapeDamageFraction": 0.01, "minImpactTilesPerSec": 2, "fullImpactTilesPerSec": 8, "offRunMinImpactTilesPerSec": 6, "cooldownSec": 1 },
-  "playtest": { "quickRetry": true, "quickRetryGapTiles": 60, "debugHeatStep": 10, "edgeGuards": false, "endDayKey": true },
+  "playtest": { "quickRetry": true, "quickRetryGapTiles": 60, "debugHeatStep": 10, "edgeGuards": false, "endDayKey": true, "startAboard": false },
   "extraction": {
     "arrivalDelaySec": [5, 20], "paceWindowSec": 10, "rewhistleCooldownSec": 5, "laneOffsetTiles": 2, "dropBackSec": 3,
     "alongsideRangeTiles": 3, "mountRangeTiles": 4, "doorReachTiles": 1.5,

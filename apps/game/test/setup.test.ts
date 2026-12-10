@@ -6,7 +6,7 @@ describe('setup from the URL', () => {
   it('runs all mail trains on alpha-flats, about half blank elsewhere (the line by default)', () => {
     expect(setupFromUrl('?seed=a').config.variants.trainMix).toBe('mixed');
     expect(setupFromUrl('?seed=a&map=alpha-flats').config.variants.trainMix).toBe('all-mail');
-    expect(setupFromUrl('?seed=a&map=tight-loop').config.variants.trainMix).toBe('mixed');
+    expect(setupFromUrl('?seed=a&map=rock-cut').config.variants.trainMix).toBe('mixed');
   });
   it('keeps a preset\'s own trainMix and the URL\'s ?v= on alpha-flats', () => {
     expect(setupFromUrl('?seed=a&map=alpha-flats&preset=map-trains').config.variants.trainMix).toBe('map');
