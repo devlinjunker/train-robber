@@ -325,6 +325,13 @@ export function drawQuestion(g: Graphics, x: number, y: number, colour: number, 
   g.circle(x, y + 6 * s, 1.6 * s).fill(0x111111);
 }
 
+/** A speech bubble with three dots, in screen pixels centred on (x, y): two guards stopped to talk. */
+export function drawTalk(g: Graphics, x: number, y: number, s = 1): void {
+  g.roundRect(x - 13 * s, y - 9 * s, 26 * s, 17 * s, 7 * s).fill({ color: 0xffffff }).stroke({ width: 2 * s, color: 0x111111, alpha: 0.8 });
+  g.moveTo(x - 4 * s, y + 8 * s).lineTo(x - 7 * s, y + 14 * s).lineTo(x + 2 * s, y + 8 * s).closePath().fill({ color: 0xffffff });
+  for (const dx of [-6, 0, 6]) g.circle(x + dx * s, y - 0.5 * s, 2 * s).fill(0x111111);
+}
+
 /** An ear in a round badge, in screen pixels centred on (x, y): a guard heard you. */
 export function drawEar(g: Graphics, x: number, y: number, colour: number, s = 1): void {
   g.circle(x, y, 11 * s).fill({ color: colour }).stroke({ width: 2 * s, color: 0x111111, alpha: 0.8 });
@@ -608,7 +615,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       if (gap && gapCar && glow > 0) drawGapGlow(glowG, gapCar, gap, glow, glowColour);
       const v = input.view, margin = (car: CarPose) => car.halfLength + CAR_HEIGHT + 2;
       input.cars.forEach((car, i) => {
-        // Cars off screen are not drawn at all: big-country has several trains.
+        // Cars off screen are not drawn at all: a map can have several trains.
         const m = margin(car);
         if (car.x < v.x0 - m || car.x > v.x1 + m || car.y < v.y0 - m || car.y > v.y1 + m) return;
         const colour = CAR_COLOURS[carTemplate(content.catalog, car.template).carType] ?? 0x777777;
@@ -808,9 +815,9 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
 
       // Above each guard in view: an ear when it just heard you, an amber ● when suspicious, a red ! when alert, a red ? when it lost you.
       for (const v of [...guardsShown, ...(input.throughGuards ?? [])]) {
-        if (v.state === 'unaware' && !v.heard) continue;
-        const col = GUARD_STATE_COLOURS[v.state];
         const x = isoX(v.x, v.y), y = isoY(v.x, v.y, 2.3 + figureZ(v.roof, v.climb));
+        if (v.state === 'unaware' && !v.heard) { if (v.talking) drawTalk(markers, x, y); continue; }
+        const col = GUARD_STATE_COLOURS[v.state];
         if (v.heard && v.state !== 'alert') drawEar(markers, x, y, GUARD_STATE_COLOURS.suspicious);
         else if (v.searching) drawQuestion(markers, x, y, col);
         else if (v.state === 'alert') {

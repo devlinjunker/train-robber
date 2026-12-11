@@ -1,5 +1,5 @@
 // Static ground drawing split into square cells of tiles, so cells off screen can be hidden and
-// the GPU only draws what is in view. A whole-map Graphics on big-country is hundreds of
+// the GPU only draws what is in view. A whole-map Graphics on a big map is hundreds of
 // thousands of vertices a frame, almost all of them off screen.
 import { Container, Graphics, type ContainerChild } from 'pixi.js';
 
