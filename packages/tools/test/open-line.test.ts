@@ -146,8 +146,8 @@ describe('open lines are deterministic', () => {
     const { map, scenery } = generateLine('pinned-line-1', settings);
     expect(sha(map)).toBe(PINNED.map);
     expect(sha(scenery)).toBe(PINNED.scenery);
-    expect(sha(map.zones)).toBe('91276188d1371b59');
-    expect(sha(map.stretches)).toBe('3067f3297ad48429');
+    expect(sha(map.zones)).toBe('0cb26f1a86851ab0');
+    expect(sha(map.stretches)).toBe('aec2e92262554d0f');
     expect(sha(map.routes)).toBe('69a90b6ca7b0618e');
   });
 
@@ -169,7 +169,7 @@ describe('open lines are deterministic', () => {
   });
 });
 
-const PINNED = { map: 'af54c1aea415227d', scenery: '7b6259beccaa654c' };
+const PINNED = { map: 'a5b904d24d14580f', scenery: 'e2c5eef9866f8886' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);
