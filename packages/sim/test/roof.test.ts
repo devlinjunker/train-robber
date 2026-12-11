@@ -395,9 +395,9 @@ describe("Devlin's PR #36 playtest notes", () => {
     }
   });
 
-  it('a fall loses ai.fellLootShare of what you carry; guards throwing you off take ai.thrownOffLootShare (all, by default)', () => {
+  it('a roof fall loses ai.roofFallLootShare of what you carry; guards throwing you off take ai.thrownOffLootShare (all, by default)', () => {
     for (const [share, kept] of [[0, 2], [1, 0]] as const) {
-      const sim = at(roofConfig({ ai: { fellLootShare: share, thrownOffLootShare: 0 } }), 2.3, 0.5, 'roof');
+      const sim = at(roofConfig({ ai: { roofFallLootShare: share, fellLootShare: 0, thrownOffLootShare: 0 } }), 2.3, 0.5, 'roof');
       rp(sim).carried = ['letter', 'letter'];
       const run = { type: 'move', x: 127, y: 0 } as const;
       step(sim, run);
