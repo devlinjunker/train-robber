@@ -764,6 +764,42 @@ export const GameSchema = z.object({
       hearingScale: positive,
     }).strict(),
     /**
+     * Searching where they lost you (Devlin, PR #58 playtest): an alert guard that loses you always
+     * walks to the last spot it saw or heard you, and does not calm down on the way (up to
+     * `reachTimeoutSec`). There it looks around for `lookAroundSec` (+ the band's `heatGuards.searchBonusSec`):
+     * it checks up to `maxSpots` hiding places within `radiusTiles` of that spot, nearest first, at
+     * `speedTilesPerSec`, peeking `peekSec` at each, then sweeps where it stands until the time is up.
+     * Only then can it calm down. `places` picks the kinds of hiding place. Off, an alert guard that
+     * loses you walks to the spot and sweeps there until `alertCalmSec` runs out, as before.
+     */
+    search: z.object({
+      /** Guards that lose you check the last spot and look round the hiding places near it. */
+      enabled: z.boolean(),
+      /** A guard that remembers you (`guardMemory`) also checks and searches when it is only suspicious (heard or glimpsed you). */
+      whenSuspicious: z.boolean(),
+      /** How long the look-around lasts once it reaches the last spot, before heat bands add `heatGuards.searchBonusSec`. */
+      lookAroundSec: z.number().min(0),
+      /** How long it may take to reach the last spot before it gives up and looks around where it is. */
+      reachTimeoutSec: z.number().min(0),
+      /** How far (walking steps from the last spot) it goes to check hiding places. */
+      radiusTiles: z.number().min(0),
+      /** How many hiding places it checks at most. */
+      maxSpots: z.number().int().min(0),
+      /** How long it stands looking at each hiding place. */
+      peekSec: z.number().min(0),
+      /** Its pace while searching (patrol 1.5, chase 4). */
+      speedTilesPerSec: positive,
+      /** Which hiding places it checks. */
+      places: z.object({
+        /** Doorways: it steps out of a door (end or side) and looks out. */
+        doors: z.boolean(),
+        /** The gap between cars: it steps onto the coupling and looks both ways along the sides. */
+        gaps: z.boolean(),
+        /** Low cover inside (crates, barrels, benches): it walks up beside it and looks behind. */
+        cover: z.boolean(),
+      }).strict(),
+    }).strict(),
+    /**
      * Rounds between cars (Devlin, 2026-10-28): this share of the guards that have a patrol route walk
      * rounds instead, through the end doors and over the platforms to a stop in each car up to
      * `reachCars` either side of their own (cars with guard spawns or routes only), pausing `pauseSec`

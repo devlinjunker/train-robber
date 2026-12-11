@@ -14,7 +14,7 @@
 // cars, so a guard can chase through them and see along a corridor that does not pass a door.
 import { nextInt, type StreamName } from '../rng';
 import { runWantedLevel } from '../rules/outcome';
-import type { CarEnd, GameState, GuardAwareness, GuardState, PlayerState, SimConfig, SimEvent, TrainState } from '../types';
+import type { CarEnd, GameState, GuardAwareness, GuardState, PlayerState, SearchSpot, SimConfig, SimEvent, TrainState } from '../types';
 import { carCatalog, carTemplate, type CarCatalog } from './cars';
 import { curvePull } from './curve';
 import { parseCarFrame } from './frames';
@@ -376,6 +376,8 @@ export interface GuardTuning {
   /** An alert guard with no sign of the player this long gives up searching and drops back to suspicious: the search after `ai.loseSightTicks` lasts the rest. */
   alertCalmTicks: number;
   chaseSpeedTilesPerTick: number;
+  /** How long a guard that lost you looks round the hiding places near the last spot (`ai.search`). */
+  lookAroundTicks: number;
 }
 
 /** The tuning for a guard at run heat `heat`; `remembers` adds `ai.guardMemory` when that is on. */
@@ -390,6 +392,7 @@ export function guardTuning(config: SimConfig, heat: number, remembers = false):
     calmTicks: ai.calmTicks + at(hg.calmBonusTicks, 0),
     alertCalmTicks: ai.alertCalmTicks + at(hg.searchBonusTicks, 0),
     chaseSpeedTilesPerTick: ai.chaseSpeedTilesPerTick + at(hg.chaseBonusTilesPerTick, 0),
+    lookAroundTicks: ai.search.lookAroundTicks + at(hg.searchBonusTicks, 0),
   };
 }
 
@@ -720,7 +723,7 @@ function setState(ctx: GuardCtx, g: GuardState, to: GuardAwareness, cause: 'sigh
   g.sightTicks = 0;
   g.calmTicks = 0;
   g.lostTicks = 0;
-  if (to === 'unaware') { g.spotted = false; g.lastKnown = null; }
+  if (to === 'unaware') { g.spotted = false; g.lastKnown = null; g.search = null; }
   // Going alert raises the alarm, and with `ai.guardMemory` the guard remembers you for the rest of the run (G50).
   if (to === 'alert') {
     if (ctx.config.values.ai.guardMemory.enabled) g.remembers = true;
@@ -896,6 +899,109 @@ export function alertGuardsToLanding(ctx: GuardCtx, car: number, x: number, y: n
   }
 }
 
+/** Whether `g`'s search (if any) is for the spot it last knew the player at. */
+function searchIsFor(g: GuardState): boolean {
+  const s = g.search, k = g.lastKnown;
+  return !!s && !!k && s.from.car === k.car && s.from.x === k.x && s.from.y === k.y && s.from.roof === k.roof;
+}
+
+/** A search under way (not yet over) for the last known spot: the guard does not calm down meanwhile. */
+function searchHolds(ctx: GuardCtx, g: GuardState): boolean {
+  return ctx.config.values.ai.search.enabled && searchIsFor(g) && !g.search!.done;
+}
+
+/**
+ * Whether guard `g` searches this tick (`ai.search`): an alert guard that has given up the chase
+ * (`searching`), or with `whenSuspicious` a suspicious guard that remembers you. Once the
+ * look-around is over it sweeps where it stands until it calms down.
+ */
+function searchesNow(ctx: GuardCtx, g: GuardState, searching: boolean): boolean {
+  const ai = ctx.config.values.ai, s = ai.search;
+  if (!s.enabled || !g.lastKnown) return false;
+  return searching || (g.state === 'suspicious' && s.whenSuspicious && ai.guardMemory.enabled && g.remembers === true);
+}
+
+/**
+ * The hiding places near train point (lx, y) a searching guard checks (`ai.search.places`), within
+ * `radiusTiles` walking steps, nearest first, no two within 3 cells of each other (one per doorway or gap), at most
+ * `maxSpots`: doorways (step out and look out), the gap between cars (look both ways along the
+ * sides) and low cover (look at it).
+ */
+export function searchSpots(g: TrainGrid, config: SimConfig, lx: number, y: number): SearchSpot[] {
+  const ai = config.values.ai, s = ai.search, pl = s.places;
+  const from = gridCell(g, lx, y);
+  if (from < 0 || s.maxSpots <= 0 || !(pl.doors || pl.gaps || pl.cover)) return [];
+  const d = distancesTo(g, from);
+  const found: { i: number; d: number; looks: [number, number][] }[] = [];
+  const n = g.cols * g.rows;
+  for (let i = 0; i < n; i++) {
+    const di = d[i]!;
+    if (di < 0 || di > s.radiusTiles || g.blocksMove[i] !== 0) continue;
+    const c = i % g.cols, sp = g.space[i]!;
+    const near = [c > 0 ? i - 1 : -1, c < g.cols - 1 ? i + 1 : -1, i - g.cols, i + g.cols].filter((k) => k >= 0 && k < n);
+    const dir = (k: number): [number, number] => [colMidX(g, c) - colMidX(g, k % g.cols), cellMidY(g, i) - cellMidY(g, k)];
+    let looks: [number, number][] | null = null;
+    const outside = sp === Space.Platform || sp === Space.Ledge || sp === Space.Coupling;
+    if (pl.gaps && (sp === Space.Coupling || (sp === Space.Platform && near.some((k) => g.space[k] === Space.Coupling)))) looks = [[0, -1], [0, 1]];
+    else if (pl.doors && outside) {
+      const door = near.find((k) => g.space[k] === Space.Inside && g.blocksMove[k] === 0);
+      if (door !== undefined) looks = [dir(door)];
+    } else if (pl.cover && sp === Space.Inside) {
+      const low = near.find((k) => g.space[k] === Space.Inside && g.blocksMove[k] === 1 && g.blocksSight[k] === 0 && g.cover[k]! >= ai.sight.crouchCoverMin);
+      if (low !== undefined) { const [ax, ay] = dir(low); looks = [[-ax, -ay]]; }
+    }
+    if (looks) found.push({ i, d: di, looks });
+  }
+  found.sort((a, b) => a.d - b.d || a.i - b.i);
+  const out: SearchSpot[] = [];
+  const picked: number[] = [];
+  for (const f of found) {
+    if (out.length >= s.maxSpots) break;
+    const c = f.i % g.cols, r = Math.floor(f.i / g.cols);
+    if (picked.some((p) => Math.abs((p % g.cols) - c) + Math.abs(Math.floor(p / g.cols) - r) <= 3)) continue;
+    picked.push(f.i);
+    const at = fromTrain(g, colMidX(g, c));
+    out.push({ car: at.car, x: at.x, y: cellMidY(g, f.i), looks: f.looks });
+  }
+  return out;
+}
+
+/** Sweep the facing one way and the other, as a guard looking round where it stands. */
+function sweep(m: MoveCtx, w: Walker): void {
+  const t = m.ctx.state.tick;
+  if (t % SEARCH_TURN_EVERY !== 0) return;
+  const left = Math.floor(t / SEARCH_SWEEP_TICKS) % 2 === 0;
+  m.turn(w, left ? w.fy : -w.fy, left ? -w.fx : w.fx);
+}
+
+/**
+ * One tick of searching where it lost you (`ai.search`): walk to the last known spot (giving up
+ * after `reachTimeoutTicks`), then for `lookAroundTicks` check the hiding places near it, peeking
+ * `peekTicks` at each, then sweep where it stands. Over, it keeps sweeping until it calms down.
+ */
+function searchStep(m: MoveCtx, g: GuardState, w: Walker, known: { lx: number; y: number; roof: boolean }, tune: GuardTuning): void {
+  const s = m.ctx.config.values.ai.search;
+  if (!searchIsFor(g)) g.search = { from: { ...g.lastKnown! }, phase: 'reach', ticks: 0, spots: [], spot: 0, peek: 0, done: false };
+  const sr = g.search!;
+  if (sr.phase === 'reach') {
+    const arrived = moveGuard(m, g, w, known.lx, known.y, known.roof, s.speedTilesPerTick);
+    if (arrived || ++sr.ticks >= s.reachTimeoutTicks) {
+      Object.assign(sr, { phase: 'look', ticks: tune.lookAroundTicks, spots: g.roof || g.climb || g.jump ? [] : searchSpots(m.grid, m.ctx.config, w.lx, w.y), spot: 0, peek: s.peekTicks });
+      if (sr.ticks <= 0) sr.done = true;
+    }
+    return;
+  }
+  if (sr.done) { sweep(m, w); return; }
+  if (--sr.ticks <= 0) sr.done = true;
+  const spot = sr.spots[sr.spot];
+  if (!spot) { sweep(m, w); return; }
+  if (!moveGuard(m, g, w, toTrain(m.grid, spot.car, spot.x), spot.y, false, s.speedTilesPerTick)) return;
+  const per = Math.max(1, Math.ceil(s.peekTicks / spot.looks.length));
+  const look = spot.looks[Math.min(spot.looks.length - 1, Math.floor((s.peekTicks - sr.peek) / per))]!;
+  m.turn(w, look[0], look[1]);
+  if (--sr.peek <= 0) { sr.spot += 1; sr.peek = s.peekTicks; }
+}
+
 export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerState } | null {
   const { state, config } = ctx;
   const run = state.run;
@@ -944,10 +1050,13 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
         hears = dx * dx + dy * dy <= reach * reach && (!target.roof || g.roof || fromTrain(grid, w.lx).car === target.car);
       }
       if (sees || hears) {
+        g.search = null;
         const at = fromTrain(grid, target.lx);
         g.lastKnown = { car: at.car, x: at.x, y: target.y, roof: target.roof };
       }
     }
+    // Searching where it lost you (`ai.search`), it does not calm down until the look-around is over.
+    const holding = searchHolds(ctx, g);
     // Awareness: unaware, suspicious (spotted or heard), alert after `alertAfterTicks` of sight.
     if (sees && !g.spotted && target) {
       g.spotted = true;
@@ -965,14 +1074,14 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
         if (g.sightTicks > 0) g.sightTicks -= 1;
         // On its way up to check the roof, it does not calm down until it is up there.
         const goingUp = !g.roof && g.lastKnown?.roof === true && config.values.outside.roof.enabled && config.values.outside.roof.guardsClimb;
-        if (hears || goingUp) g.calmTicks = 0;
+        if (hears || goingUp || holding) g.calmTicks = 0;
         else if (++g.calmTicks >= tune.calmTicks) setState(ctx, g, 'unaware', 'calm');
       }
     } else if (sees || hears) { g.calmTicks = 0; g.lostTicks = 0; }
     else {
       // Alert with no sign of the player: after `loseSightTicks` a chasing guard gives up and searches.
       if (++g.lostTicks === ai.loseSightTicks && ai.guardCatch === 'thrown-off') ctx.emit({ type: 'GuardLostTrack', tick: state.tick, guard: g.id });
-      if (++g.calmTicks >= tune.alertCalmTicks) setState(ctx, g, 'suspicious', 'calm');
+      if (++g.calmTicks >= tune.alertCalmTicks && !holding) setState(ctx, g, 'suspicious', 'calm');
     }
     const searching = isSearching(g, config);
 
@@ -994,6 +1103,9 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
         g.climb = null;
       }
       if (sees && target) turn(w, target.lx - w.lx, target.y - w.y);
+    } else if (known && ai.guardCatch === 'thrown-off' && searchesNow(ctx, g, searching)) {
+      // Lost them: check the last spot, then the hiding places round it (`ai.search`).
+      searchStep(m, g, w, known, tune);
     } else if (searching && ai.guardCatch === 'thrown-off' && known) {
       // Lost them: walk to where they were last seen or heard, then look one way and the other.
       if (moveGuard(m, g, w, known.lx, known.y, known.roof, ai.patrolSpeedTilesPerTick) && g.lostTicks % SEARCH_TURN_EVERY === 0) {
