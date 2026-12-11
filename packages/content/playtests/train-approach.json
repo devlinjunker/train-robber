@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "train-approach",
+  "title": "Warning before a train comes into view",
+  "question": "From PR #91: does the rumble, distant whistle and edge glow tell you a train is coming early enough, without being annoying? Which part does the work: the sound, the glow, or both?",
+  "pr": 91,
+  "base": {
+    "map": "line"
+  },
+  "setups": [
+    {
+      "id": "default",
+      "name": "Default (rumble 40, whistle 18)"
+    },
+    {
+      "id": "early",
+      "name": "Earlier (rumble 70, whistle 35)",
+      "set": {
+        "trainApproach.triggerTiles": 70,
+        "trainApproach.whistleTiles": 35
+      }
+    },
+    {
+      "id": "sound-only",
+      "name": "Sound only (no glow)",
+      "set": {
+        "trainApproach.edgeGlow": false
+      }
+    },
+    {
+      "id": "glow-only",
+      "name": "Glow only (no sound)",
+      "set": {
+        "trainApproach.sound": false
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "length"
+  ]
+}
