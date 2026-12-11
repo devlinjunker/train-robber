@@ -122,9 +122,9 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
         paceClockRangeTiles: 5, paceResetTiles: 10, mudSpeedScale: 1, unstick: 'reroute',
       },
       countdown: { enabled: true, startsAt: 'commit', scale: 1, graceTicks: 180, trainClock: 'fixed-countdown' },
-      heat: { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 2, alarmRaised: 15, playerSpotted: 5, actorKilled: 8, lootTaken: 1 }, boardingResistanceAt: null },
+      heat: { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 2, alarmRaised: 15, playerSpotted: 5, actorKilled: 8, lootTaken: 1 }, lootHeatScale: 1, boardingResistanceAt: null },
       // Heat rolls and decay are off here so earlier tests keep their wanted levels; the M6b tests turn them on.
-      wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, decay: 'none', decayPerDay: 1, practiceMoves: false },
+      wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'none', decayPerDay: 1, practiceMoves: false },
       outcomePolicy: {
         died: { bankRunLoot: false, wantedDelta: 0, heatRoll: false, bankLossFraction: 0, reset: [] },
         cancelled: { bankRunLoot: false, wantedDelta: 0, heatRoll: false },

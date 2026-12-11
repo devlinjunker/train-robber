@@ -101,7 +101,7 @@ export function toCsv(runs: readonly RunRecord[]): string {
     const flat: Record<(typeof CSV_COLUMNS)[number], unknown> = {
       ...r, variants: setupKey(r).split(' · ').slice(1).join(' · '), perfect: r.boarding.perfect, good: r.boarding.good, fail: r.boarding.fail,
       rejections: Object.entries(r.rejections ?? {}).map(([k, n]) => `${k} ×${n}`).join(' | '),
-      notes: r.notes.map((n) => n.text).join(' | '), countdownLeftSec: r.countdownLeftSec, heatAtEnd: r.heatAtEnd, heatRollChance: r.heatRoll ? Math.round(r.heatRoll.chance * 100) / 100 : '', heatRollHit: r.heatRoll ? r.heatRoll.hit : '', lootValue: r.lootValue, lootItems: r.lootItems,
+      notes: r.notes.map((n) => n.text).join(' | '), countdownLeftSec: r.countdownLeftSec, heatAtEnd: r.heatAtEnd, heatRollChance: r.heatRoll ? Math.round(r.heatRoll.chance * 100) / 100 : '', heatRollHit: r.heatRoll ? (r.heatRoll.skipped ? 'skipped' : r.heatRoll.hit) : '', lootValue: r.lootValue, lootItems: r.lootItems,
       cashOut: r.cashOut, lootLeftValue: r.lootLeftValue, lootLeftItems: r.lootLeftItems, exp: r.exp, setup: r.setup, pr: r.pr, lootLost: r.lootLost, spotted: r.spotted, thrownOff: r.thrownOff, wantedLevel: r.wantedLevel, wantedAfter: r.wantedAfter, bankAfter: r.bankAfter, practice: r.practice, saveId: r.saveId, day: r.day, resumedFrom: r.resumedFrom,
     };
     return CSV_COLUMNS.map((c) => csvCell(flat[c])).join(',');
@@ -226,7 +226,7 @@ export function experimentNumber(n: ExperimentNumber, rs: readonly RunRecord[]):
     case 'timeLeft': return duration(avgOf(rs, (r) => r.countdownLeftSec));
     case 'heat': { const h = avgOf(rs, (r) => r.heatAtEnd); return h == null ? '–' : h.toFixed(0); }
     case 'heatRoll': {
-      const rolled = rs.flatMap((r) => (r.heatRoll ? [r.heatRoll] : []));
+      const rolled = rs.flatMap((r) => (r.heatRoll && !r.heatRoll.skipped ? [r.heatRoll] : []));
       if (!rolled.length) return '–';
       return `${pct(rolled.reduce((n, h) => n + h.chance, 0) / rolled.length)}, ${rolled.filter((h) => h.hit).length} of ${rolled.length} hit`;
     }

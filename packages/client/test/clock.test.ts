@@ -9,7 +9,7 @@ describe('countdown and heat readouts', () => {
     expect(clockStep(0.19)).toBe('critical');
   });
   it('three heat bands at heat.bandEdgeShares, the same edges the guards use', () => {
-    const cfg = { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 0, alarmRaised: 0, playerSpotted: 0, actorKilled: 0, lootTaken: 0 } };
+    const cfg = { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 0, alarmRaised: 0, playerSpotted: 0, actorKilled: 0, lootTaken: 0 }, lootHeatScale: 1 };
     expect(heatBand(0, cfg)).toBe('cool');
     expect(heatBand(33, cfg)).toBe('cool');
     expect(heatBand(34, cfg)).toBe('warm');

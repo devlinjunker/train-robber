@@ -229,7 +229,8 @@ export type SimEvent =
   | { type: 'HorseBoosted'; tick: number; player: PlayerId };
 
 /** A run end's heat roll: `hit` when `roll` < `chance`. */
-export interface HeatRoll { chance: number; roll: number; hit: boolean }
+/** The run end's heat roll (M6b). `skipped`: the run already gained wanted, so with `wanted.heatRollStacks` off it doesn't roll (hit stays false). */
+export interface HeatRoll { chance: number; roll: number; hit: boolean; skipped?: true }
 
 export type GuardAwareness = 'unaware' | 'suspicious' | 'alert';
 /** What knocked a player off the train: a trackside rock on a ledge, a bad roof jump, or a slip on a curve. */
@@ -611,12 +612,14 @@ export interface SimConfig {
       /** Low / mid / high band edges as shares of maxHeat. */
       bandEdgeShares: readonly number[];
       sources: { shotFired: number; alarmRaised: number; playerSpotted: number; actorKilled: number; lootTaken: number };
+      /** Multiplies each item's own `heat` (or `sources.lootTaken`) when it is taken. */
+      lootHeatScale: number;
       /** Off when null or absent. */
       boardingResistanceAt?: number | null;
     };
     /** Wanted level 0 to `maxLevel` (phase 2 M5). `forceLevel` set: practice runs at that level that save nothing. */
     /** `perHeatRoll`, `decay`, `decayPerDay` and `practiceMoves`: phase 2 M6b. */
-    wanted: { maxLevel: number; guardBonus: readonly number[]; forceLevel?: number | null; perThrowOff: number; perHeatRoll: number; decay: WantedDecay; decayPerDay: number; practiceMoves: boolean };
+    wanted: { maxLevel: number; guardBonus: readonly number[]; forceLevel?: number | null; perThrowOff: number; perHeatRoll: number; heatRollStacks: boolean; decay: WantedDecay; decayPerDay: number; practiceMoves: boolean };
     /** `heatRoll`: the run end rolls heat for +`wanted.perHeatRoll` wanted (G37). */
     outcomePolicy: {
       died: { bankRunLoot: boolean; wantedDelta: number; heatRoll: boolean; bankLossFraction: number; reset: readonly ('wantedLevel' | 'bank' | 'lifetimeEarned' | 'upgrades')[] };
@@ -781,7 +784,7 @@ export interface TrainDef {
 }
 
 export interface CellTypeDef { id: string; blocksMove: boolean; blocksSight: boolean; cover: number; noise?: number; opensOnInteract?: boolean; colour: string }
-export interface ItemDef { name: string; value: number; weight: number; category: string; slotTags: readonly string[]; searchTimeTicks?: number }
+export interface ItemDef { name: string; value: number; weight: number; category: string; slotTags: readonly string[]; searchTimeTicks?: number; heat?: number }
 export interface LootTableDef {
   items: readonly { item: string; weight: number }[];
   prizes?: { count: readonly [number, number]; items: readonly { item: string; weight: number }[] };

@@ -53,6 +53,7 @@ const money = (v: number) => `$${Math.round(v)}`;
 /** The heat roll as the summary shows it: `34% chance: hit, wanted +1`, `34% chance: missed`, or `off`. */
 export function heatRollText(roll: HeatRoll | null, perHit = 1): string {
   if (!roll) return '<span class="muted">off for this outcome</span>';
+  if (roll.skipped) return '<span class="muted">no roll: this run already added wanted</span>';
   const pct = `${Math.round(roll.chance * 100)}% chance`;
   return roll.hit ? `${pct}: <span class="up">hit, wanted +${perHit}</span>` : `${pct}: missed`;
 }

@@ -3,5 +3,5 @@
   "id": "heat-harsh",
   "extends": "alpha-default",
   "variants": {},
-  "values": { "heat": { "sources": { "lootTaken": 3 } }, "ai": { "guardMemory": { "sightBonusTiles": 8, "hearingScale": 1.5 } } }
+  "values": { "heat": { "sources": { "lootTaken": 3 }, "lootHeatScale": 1.5 }, "ai": { "guardMemory": { "sightBonusTiles": 8, "hearingScale": 1.5 } } }
 }

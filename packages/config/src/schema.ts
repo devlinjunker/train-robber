@@ -230,9 +230,11 @@ export const GameSchema = z.object({
       playerSpotted: z.number().min(0),
       /** Heat per guard or player killed (no combat until phase 3). */
       actorKilled: z.number().min(0),
-      /** Heat per loot item taken. */
+      /** Heat per loot item taken, for an item without its own `heat` (items.json). */
       lootTaken: z.number().min(0),
     }).strict(),
+    /** Multiplies each item's own `heat` (or `sources.lootTaken` for an item without one) when it is taken: 1.5 in the heat-harsh preset. */
+    lootHeatScale: z.number().min(0),
     /** Heat from which guards resist boarding once combat exists (G30); null or absent is off. A hook only in phase 2. */
     boardingResistanceAt: z.number().min(0).nullable().optional(),
   }).strict(),
@@ -405,6 +407,11 @@ export const GameSchema = z.object({
     perThrowOff: z.number().int().min(0),
     /** Wanted levels a heat roll that hits adds: at a run's end, heat as a share of maxHeat is the chance (G35, outcomePolicy.<outcome>.heatRoll). */
     perHeatRoll: z.number().int().min(0),
+    /**
+     * Off (Devlin, PR #58 playtest): a run that already gains wanted (caught, thrown off, expired)
+     * doesn't roll heat on top, so that wanted is the only wanted it gains. On: the roll adds to it.
+     */
+    heatRollStacks: z.boolean(),
     /**
      * How wanted comes down at each new day (G36, G46; experiment 6): `none`, `per-day` (by
      * `decayPerDay` every day) or `per-quiet-day` (only after a day where no run added wanted).

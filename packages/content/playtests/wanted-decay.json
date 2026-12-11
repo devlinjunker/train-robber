@@ -31,5 +31,6 @@
     "banked",
     "heat"
   ],
-  "status": "open"
+  "status": "done",
+  "conclusion": "Automatic decay won't stay: wanted should come down by spending money in towns (Devlin, PR #58, 2026-12-10). The heat roll feels fair; a run that already gains wanted (caught, expired) no longer rolls on top."
 }

@@ -2,7 +2,7 @@
 // roll for wanted, the wanted decay rules and the End day key.
 import { describe, it, expect } from 'vitest';
 import {
-  createSim, decayWanted, entryPointWorld, guardTuning, heatBandIndex, heatRollValue, runWantedLevel, tuningFor,
+  createSim, decayWanted, entryPointWorld, guardTuning, heatBandIndex, heatRollValue, rollHeat, runWantedLevel, tuningFor,
   type Command, type GameState, type GuardState, type PersistentState, type Sim, type SimConfig, type SimEvent,
 } from '../src';
 import { asciiCar, TEST_CARS, TEST_MAIL_TRAIN, testConfig, testMap } from './fixtures';
@@ -193,8 +193,26 @@ describe('heat roll at the run end', () => {
     expect(r.changed.after.wantedLevel).toBe(0);
   });
 
-  it('expired still adds its +1 outright on top of the roll', () => {
-    const cfg = rollCfg({ policy: { expired: { bankRunLoot: false, wantedDelta: 1, heatRoll: true } } });
+  it('a run that already gains wanted (expired +1) gets no roll on top; heatRollStacks on adds it', () => {
+    const expireAt100 = (stacks: boolean) => {
+      const sim = committed(rollCfg({ policy: { expired: { bankRunLoot: false, wantedDelta: 1, heatRoll: true } }, wanted: { heatRollStacks: stacks } }));
+      S(sim).run!.heat = 100;
+      S(sim).run!.countdownSec = 0.001;
+      return step(sim);
+    };
+    const once = expireAt100(false);
+    expect(ofType(once, 'RunEnded')[0]).toMatchObject({ outcome: 'expired', heatRoll: { chance: 1, hit: false, skipped: true } });
+    expect(ofType(once, 'PersistentChanged')[0]!.after.wantedLevel).toBe(1);
+  });
+
+  it('rollHeat: wanted from throw-offs counts too (caught after a throw gets no roll)', () => {
+    const sim = committed(rollCfg({ policy: { caught: { bankRunLoot: true, wantedDelta: 0, heatRoll: true } } }));
+    expect(rollHeat(S(sim), rollCfg({ policy: { caught: { bankRunLoot: true, wantedDelta: 0, heatRoll: true } } }), 'caught', 100, 1, 1)).toMatchObject({ hit: false, skipped: true });
+    expect(rollHeat(S(sim), rollCfg({ policy: { caught: { bankRunLoot: true, wantedDelta: 0, heatRoll: true } } }), 'caught', 100, 1, 0)).toMatchObject({ hit: true });
+  });
+
+  it('with heatRollStacks on, expired adds its +1 outright on top of the roll', () => {
+    const cfg = rollCfg({ policy: { expired: { bankRunLoot: false, wantedDelta: 1, heatRoll: true } }, wanted: { heatRollStacks: true } });
     const sim = committed(cfg);
     S(sim).run!.heat = 100;
     S(sim).run!.countdownSec = 0.001;

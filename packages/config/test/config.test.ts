@@ -46,7 +46,7 @@ const base = {
     },
   },
   countdown: { enabled: true, startsAt: 'commit', scale: 1, graceSec: 3, trainClock: 'fixed-countdown' },
-  heat: { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 2, alarmRaised: 15, playerSpotted: 5, actorKilled: 8, lootTaken: 2 }, boardingResistanceAt: null },
+  heat: { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 2, alarmRaised: 15, playerSpotted: 5, actorKilled: 8, lootTaken: 2 }, lootHeatScale: 1, boardingResistanceAt: null },
   loot: { densityScale: 1 },
   trains: { blank: { name: 'Blank', route: 'main', speedTilesPerSec: 9, engine: 'engine', carType: 'blank-car', carCount: 3, requireSideDoors: 'off', countdown: { baseSec: 150 }, verbs: [] } },
   trainMix: { mode: 'map', mailTrain: 'blank', blankTrain: 'blank', trainCount: 3, blankShare: 0 },
@@ -55,7 +55,7 @@ const base = {
   hud: { showTrainNames: true, showTownEta: false, lootTotalSec: 4 },
   camera: { scoutZoomOnlyStill: false, ridingMinZoom: 0.5, stillTilesPerSec: 0.5 },
   audio: { volume: 1, tickVolume: 1, tickEverySec: 30, finalCountdownSec: 30, finalTickEverySec: 1 },
-  wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, decay: 'per-day', decayPerDay: 1, practiceMoves: false },
+  wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'per-day', decayPerDay: 1, practiceMoves: false },
   outcomePolicy: {
     died: { bankRunLoot: false, wantedDelta: 0, heatRoll: true, bankLossFraction: 0, reset: [] },
     cancelled: { bankRunLoot: false, wantedDelta: 0, heatRoll: true },

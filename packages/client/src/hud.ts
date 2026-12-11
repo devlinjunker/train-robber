@@ -132,7 +132,7 @@ const CSS = `
 .tr-hud .clock-rate.town { color: #e8d9a8; font-size: 15px; white-space: nowrap; }
 .tr-hud .heat-row { display: flex; gap: 8px; align-items: center; font-size: 12px; }
 .tr-hud .heat-bar { position: relative; width: 240px; height: 10px; border: 1px solid #fff6; border-radius: 3px; overflow: hidden;
-  background: linear-gradient(90deg, #2c3a2c 0 33.3%, #4a3a1c 33.3% 66.6%, #4a1f1c 66.6% 100%); }
+  background: linear-gradient(90deg, #2c3a2c 0 var(--e0, 33.3%), #4a3a1c var(--e0, 33.3%) var(--e1, 66.6%), #4a1f1c var(--e1, 66.6%) 100%); }
 .tr-hud .heat-bar > div { height: 100%; transition: width .2s, background-color .2s; }
 .tr-hud .heat-bar .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff8; }
 .tr-hud .heat-row.cool .heat-bar > div { background-color: #8bc34a; }
@@ -171,7 +171,7 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
   const clock = q('.clock'), clockTime = q('.clock-time'), clockFill = q<HTMLDivElement>('.clock-bar > div'), clockRate = q('.clock-rate');
   const boostEl = q('.boost'), boostText = q('.boost-text'), boostFill = q<HTMLDivElement>('.boost-bar > div');
   const ask = q('.ask'), askTitle = q('.ask-title'), askBar = q('.ask-bar'), askFill = q<HTMLDivElement>('.ask-bar > div'), askHint = q('.ask-hint');
-  const heatRow = q('.heat-row'), heatLabel = q('.heat-label'), heatFill = q<HTMLDivElement>('.heat-bar > div'), heatNotices = q('.heat-notices'), edge = q('.edge');
+  const heatRow = q('.heat-row'), heatLabel = q('.heat-label'), heatFill = q<HTMLDivElement>('.heat-bar > div'), heatBar = q<HTMLDivElement>('.heat-bar'), heatNotices = q('.heat-notices'), edge = q('.edge');
   const heatTicks = Array.from(root.querySelectorAll<HTMLElement>('.heat-bar > .tick'));
   const setClass = (el: HTMLElement, cls: string) => { if (el.className !== cls) el.className = cls; };
   // Only touch the DOM when a value changes.
@@ -255,7 +255,9 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
         const band = heatBand(s.heat.now, cfg);
         setClass(heatRow, `heat-row ${band}`);
         heatFill.style.width = `${Math.max(0, Math.min(100, (s.heat.now / cfg.maxHeat) * 100))}%`;
+        // The ticks and the band colours behind the fill follow heat.bandEdgeShares.
         heatTicks.forEach((t, i) => { t.style.left = `${(cfg.bandEdgeShares[i] ?? 1) * 100}%`; });
+        cfg.bandEdgeShares.forEach((e, i) => heatBar.style.setProperty(`--e${i}`, `${e * 100}%`));
         set(heatLabel, `HEAT ${Math.round(s.heat.now)} · ${band}`);
       }
       const notices = s.heatNotices.join('\n');

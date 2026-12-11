@@ -36,5 +36,6 @@
     "banked",
     "lootLeft"
   ],
-  "status": "open"
+  "status": "done",
+  "conclusion": "Keep bands and memory on (default); longer sight is the most noticeable. Harsh is too tough and won't be used. Loot heat now scales with item value (Devlin, PR #58, 2026-12-10)."
 }

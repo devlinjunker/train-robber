@@ -65,7 +65,7 @@ export interface RunRecord extends SessionMeta {
   /** Heat when the run ended; missing on older records. */
   heatAtEnd?: number;
   /** The run end's heat roll for +wanted (M6b): the chance (0 to 1) and whether it hit; null when the outcome does not roll, missing on older records. */
-  heatRoll?: { chance: number; hit: boolean } | null;
+  heatRoll?: { chance: number; hit: boolean; skipped?: true } | null;
   /** Dollar value and count of the loot carried when the run ended (picked up minus dropped); missing on records from before loot. */
   lootValue?: number;
   lootItems?: number;
@@ -98,7 +98,7 @@ export interface RunRecord extends SessionMeta {
 
 const PHASE_ORDER: readonly RunPhase[] = ['idle', 'approach', 'boarding', 'aboard', 'extracting', 'ended'];
 
-interface Open { runNumber: number; trainId: string; startTick: number; startedAt: string; boarding: Record<BoardingResult, number>; furthest: RunPhase; damage: number; aboardTick: number | null; rejections: Record<string, number>; notes: RunNote[]; countdownLeftSec: number | null; heat: number; lootValue: number; lootItems: number; cashOut: number; whistles: number; mounts: number; lootLost: number; spotted: number; thrownOff: number; wantedLevel: number; heatRoll?: { chance: number; hit: boolean } | null; day?: number; practice: boolean; resumedFrom?: string; lootLeftValue?: number; lootLeftItems?: number }
+interface Open { runNumber: number; trainId: string; startTick: number; startedAt: string; boarding: Record<BoardingResult, number>; furthest: RunPhase; damage: number; aboardTick: number | null; rejections: Record<string, number>; notes: RunNote[]; countdownLeftSec: number | null; heat: number; lootValue: number; lootItems: number; cashOut: number; whistles: number; mounts: number; lootLost: number; spotted: number; thrownOff: number; wantedLevel: number; heatRoll?: { chance: number; hit: boolean; skipped?: true } | null; day?: number; practice: boolean; resumedFrom?: string; lootLeftValue?: number; lootLeftItems?: number }
 
 export interface RunTracker {
   /**
@@ -176,7 +176,7 @@ export function createRunTracker(meta: SessionMeta): RunTracker {
         else if (ev.type === 'ThrownOff') open.thrownOff++;
         else if (ev.type === 'RunEnded') {
           open.countdownLeftSec = ev.countdownLeftSec; open.heat = ev.heat; open.cashOut = ev.cashOut;
-          if (ev.heatRoll !== undefined) open.heatRoll = ev.heatRoll ? { chance: ev.heatRoll.chance, hit: ev.heatRoll.hit } : null;
+          if (ev.heatRoll !== undefined) open.heatRoll = ev.heatRoll ? { chance: ev.heatRoll.chance, hit: ev.heatRoll.hit, ...(ev.heatRoll.skipped ? { skipped: true as const } : {}) } : null;
           if (ev.lootLeftValue !== undefined) { open.lootLeftValue = ev.lootLeftValue; open.lootLeftItems = ev.lootLeftItems; }
           const rec = close(open, ev.retry ? 'retry' : ev.outcome, ev.durationTicks, now);
           if (ev.outcome === 'cancelled' && !ev.retry) cancelledOn.set(rec.trainId, rec.id); else cancelledOn.delete(rec.trainId);

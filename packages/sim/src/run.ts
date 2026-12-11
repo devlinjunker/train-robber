@@ -248,10 +248,12 @@ export function endDay(ctx: RunCtx, p: PlayerState): void {
  * The run end's heat roll (G35, G37): with the outcome's `heatRoll` on, heat as a share of max is
  * the chance of +`wanted.perHeatRoll` wanted, drawn from the run's own seed so a replay rolls the same.
  */
-export function rollHeat(state: GameState, config: SimConfig, outcome: RunOutcome, heat: number, runNumber: number): HeatRoll | null {
+export function rollHeat(state: GameState, config: SimConfig, outcome: RunOutcome, heat: number, runNumber: number, otherWanted = 0): HeatRoll | null {
   if (!config.values.outcomePolicy[outcome].heatRoll) return null;
   const chance = heatRollChance(heat, config.values.heat);
   const roll = heatRollValue(state.seed, runNumber);
+  // With heatRollStacks off, wanted the run already gains (the outcome's own, throw-offs) is all it gains.
+  if (otherWanted > 0 && !config.values.wanted.heatRollStacks) return { chance, roll, hit: false, skipped: true };
   return { chance, roll, hit: roll < chance };
 }
 
@@ -275,8 +277,9 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
   const practice = isPractice(ctx.config);
   const w = ctx.config.values.wanted;
   const before = state.persistent;
-  const heatRoll = rollHeat(state, ctx.config, outcome, run.heat, run.runNumber);
-  const wantedBonus = run.thrownOffs * w.perThrowOff + (heatRoll?.hit ? w.perHeatRoll : 0);
+  const thrown = run.thrownOffs * w.perThrowOff;
+  const heatRoll = rollHeat(state, ctx.config, outcome, run.heat, run.runNumber, ctx.config.values.outcomePolicy[outcome].wantedDelta + thrown);
+  const wantedBonus = thrown + (heatRoll?.hit ? w.perHeatRoll : 0);
   // In practice the outcome works on the level the run used, so a `practiceMoves` session can carry it on.
   const base = practice ? { ...before, wantedLevel: runWantedLevel(state, ctx.config) } : before;
   const result = applyOutcome(base, outcome, { cashOut, wantedBonus }, ctx.config.values.outcomePolicy, w.maxLevel);

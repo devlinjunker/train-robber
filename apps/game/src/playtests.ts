@@ -802,6 +802,7 @@ function saveCell(r: RunRecord): string {
 function heatRollCell(r: RunRecord): string {
   if (r.heatRoll === undefined) return '–';
   if (r.heatRoll === null) return 'off for this outcome';
+  if (r.heatRoll.skipped) return 'no roll: the run already added wanted';
   return `${Math.round(r.heatRoll.chance * 100)}% chance: ${r.heatRoll.hit ? 'hit, +wanted' : 'missed'}`;
 }
 
