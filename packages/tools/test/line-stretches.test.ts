@@ -48,20 +48,24 @@ describe('stretches of the open line', () => {
     }
   });
 
-  it('lead into each town with the townApproach profile, and not the same profile past it', () => {
-    const approach = settings.line.stretches.townApproach.profile;
-    expect(approach).toBe('flats');
+  it('put a townApproach stretch gapTiles before each town, and not that profile up to or just past it', () => {
+    const ta = settings.line.stretches.townApproach;
+    expect(ta.profile).toBe('flats');
     let towns = 0;
     for (const seed of ['st-1', 'st-2', 'st-3', 'st-4', 'st-5', 'st-6']) {
       const { map } = generateLine(seed, settings, { whole: false });
       const list = map.stretches!;
       for (const t of map.towns!.filter((q) => !q.end)) {
         towns++;
-        // The town sits within a few tiles of the border (it moves along a little when its spot is wet).
+        // The town sits within a few tiles of a border (it moves along a little when its spot is wet).
         const k = list.findIndex((s) => Math.abs(s.d1 - t.d) < 61);
-        expect(k, `${seed} ${t.id}`).toBeGreaterThanOrEqual(0);
-        expect(list[k]!.profile).toBe(approach);
-        expect(list[k + 1]?.profile).not.toBe(approach);
+        expect(k, `${seed} ${t.id}`).toBeGreaterThan(0);
+        const gap = list[k]!, app = list[k - 1]!;
+        expect(gap.profile).not.toBe(ta.profile);
+        expect(app.profile).toBe(ta.profile);
+        expect(gap.d1 - gap.d0).toBeGreaterThanOrEqual(ta.gapTiles[0] - 1);
+        expect(gap.d1 - gap.d0).toBeLessThanOrEqual(ta.gapTiles[1] + 1);
+        expect(list[k + 1]?.profile).not.toBe(ta.profile);
       }
     }
     expect(towns).toBeGreaterThan(5);

@@ -25,7 +25,7 @@
     "centrePull": 0.5, "marginTiles": 70, "minRadiusTiles": 19, "featureTilesPerLoop": 850,
     "trainHeadwayTiles": 850, "trainHeadwaySpreadTiles": 150, "spawnAlong": [0.1, 0.25],
     "stretches": {
-      "enabled": true, "lengthTiles": [200, 500], "blendTiles": 60, "firstPace": "quiet", "quietAfterBig": false, "townApproach": { "profile": "flats", "lengthTiles": [700, 1000] },
+      "enabled": true, "lengthTiles": [200, 500], "blendTiles": 60, "firstPace": "quiet", "quietAfterBig": false, "townApproach": { "profile": "flats", "lengthTiles": [250, 450], "gapTiles": [300, 400] },
       "namePrefixes": ["Coyote", "Rattlesnake", "Dry", "Buzzard", "Lone Pine", "Dead Man's", "Hangman's", "Red", "Bitter", "Broken Wheel", "Whiskey", "Sulphur", "Mule", "Painted", "Copper", "Widow's", "Cholla", "Antelope", "Owl", "Gallows", "Thirsty", "Bone", "Sidewinder", "Two Bit"],
       "riverBesideGapTiles": [20, 30], "riverBesideFordTiles": [40, 80], "riverBesideWidthTiles": [5, 7],
       "profiles": {
