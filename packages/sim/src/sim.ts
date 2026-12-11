@@ -2,7 +2,7 @@ import { seedRng } from './rng';
 import { hashState } from './hash';
 import type { GameState, InputFrame, PersistentState, PlayerId, SimConfig, SimEvent, TickResult } from './types';
 import { prepareMap, type SimMap, type WorldMap } from './world/map';
-import { advanceTrains, allCarPoses, trainSpeed, spawnInitialTrains } from './world/trains';
+import { advanceTrains, allCarPoses, trainSpeedNow, spawnInitialTrains } from './world/trains';
 import { ride } from './world/riding';
 import { couplingBoxes, type CarPose } from './world/cars';
 import { createWorldModel, walkAboard, type WorldModel } from './world/separate';
@@ -10,6 +10,7 @@ import { lootSystem } from './world/loot';
 import { autoCommitSystem, autoSwitchSystem, startAboardSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, debugHeat, endDay, quickRetry, reject, runEndSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
 import { alertGuardsToFall, guardSystem } from './world/guards';
 import { countdownSystem } from './rules/heat';
+import { townLawSystem } from './rules/law';
 import { extractionSystem, horseIntent } from './extraction';
 import { climb, roofJump, roofSystem } from './world/roof';
 
@@ -138,7 +139,7 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
       startAboardSystem(ctx);
       // 2. Train scheduler, then 3. riding against the cars where they now are, and what the crashes cost.
       advanceTrains(state, map, config);
-      const speedOf = (id: string) => trainSpeed(config, state.world.trains.find((t) => t.id === id)!.type);
+      const speedOf = (id: string) => trainSpeedNow(map, config, state.world.trains.find((t) => t.id === id)!);
       // A horse whose rider is aboard is riderless, steered by the extraction AI.
       // The horse runs into a car's end platforms as well as its body.
       const platform = config.values.outside.platformDepthTiles;
@@ -151,6 +152,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
       // `commit.autoSwitch`, a run moves to another train the rider is clearly closer to.
       autoCommitSystem(ctx);
       autoSwitchSystem(ctx);
+      // 3c. Town law: lawmen step onto the committed train in towns, and off at the far sign.
+      townLawSystem(ctx);
       // 4. Boarding, 5. movement aboard, 6-7. guards' perception and AI (an alert guard may throw
       // the player off), 8. extraction (whistles, the horse, mounting), 9. searching and drops,
       // 10. heat and countdown, 11. run end.

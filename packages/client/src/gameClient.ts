@@ -2,8 +2,8 @@
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
 import { Application, Container, Text } from 'pixi.js';
 import {
-  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, carriedValue, carriedWeight, carryRefusal, carrySpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, searchTicksForLoot,
-  HORSE_RADIUS, ladderInReach, trainLadders, trainSpeed, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
+  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, carriedValue, carriedWeight, carryRefusal, carrySpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, searchTicksForLoot,
+  HORSE_RADIUS, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
   isPractice, runWantedLevel,
   type Command, type Sim, type SimEvent, type TrainState,
 } from '@train-robber/sim';
@@ -246,6 +246,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const items = config.values.items;
   const boostDustParam = Number(params.get('boostDust') ?? 1);
   const sceneContent = { catalog: carCatalog(config), cellTypes: config.values.cellTypes, items, outside: config.values.outside, stretchSigns: config.values.hud.stretchSigns,
+    townLimits: config.values.townLaw?.enabled ? { before: config.values.townLaw.limitsBeforeTiles, after: config.values.townLaw.limitsAfterTiles } : null,
     roof: { ...config.values.outside.roof, hasLadder: (trainId: string, index: number, end: 'front' | 'rear') => {
       const t = sim.state.world.trains.find((q) => q.id === trainId);
       return !!t && trainLadders(config, t.cars).some((l) => l.car === index && l.end === end);
@@ -520,6 +521,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       // Up on a roof the guard below is out of sight, so say so.
       if (sim.state.players[0]!.placement.layer === 'roof') show('A guard below heard you on the roof', 'warn', 2000);
     }
+    else if (e.type === 'LawArrived') show(`${townName(e.town)}: ${e.lawmen} lawmen are stepping on as the cars pass the platform. Hide or get off`, 'bad', 3500);
+    else if (e.type === 'LawLeft') show(`The law stepped off at ${townName(e.town)}: you're through. Next stop ${placeName(sim.state.run?.clockTo ?? 'end')}`, 'good', 3000);
+    else if (e.type === 'CommitDeclined') show('Not this one: ride out of range and back to be asked again (E still commits)', 'info', 2000);
     else if (e.type === 'ThrownOff') { hitAt = performance.now(); hitFlashSec = HIT_FLASH_SEC; lostOnThrow = []; show('A guard threw you off the train!', 'bad', 2500); }
     else if (e.type === 'FellOff') {
       hitAt = performance.now(); hitFlashSec = HIT_FLASH_SEC; lostOnThrow = [];
@@ -694,8 +698,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       // train's velocity just enough that the ease does not trail behind the moving car.
       const camTarget = ridden ? lookAheadTarget(ridden.x, ridden.y, ridden.hx, ridden.hy, horseState.speed)
         : aboardAt && aboardCar ? (() => {
-          const type = s.world.trains.find((t) => t.id === aboardCar.trainId)?.type;
-          const v = (type ? trainSpeed(config, type) : 0) / FOLLOW_RATE;
+          const tr = s.world.trains.find((t) => t.id === aboardCar.trainId);
+          const v = (tr ? trainSpeedNow(sim.map, config, tr) : 0) / FOLLOW_RATE;
           return { x: aboardAt.x + aboardCar.ux * v, y: aboardAt.y + aboardCar.uy * v };
         })() : null;
       if (camTarget) follow(cam, camTarget, dt, Math.hypot(camTarget.x - cam.x, camTarget.y - cam.y) > SNAP_TILES);
@@ -950,15 +954,20 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const askTicks = player.commitTimer?.trainId === askTrain ? player.commitTimer!.ticks : 0;
       // The train an in-place cancel just left only commits on E until the rider rides out of range.
       const held = !!target && player.commitHold === target;
-      const askSec = held ? null : target ? commitCfg.timerSec : commitCfg.switchTimerSec;
-      const commitAsk = askTrain ? {
-        title: `${target ? 'Commit to' : 'Switch to'} ${trainName(askTrain) ?? 'this train'}?`,
+      // Town law: inside a town's limits the prompt waits for E and warns you'll be seen; a train with lawmen aboard says so.
+      const askTrainState = askTrain ? s.world.trains.find((t) => t.id === askTrain) : undefined;
+      const inTown = !!askTrainState && !!config.values.townLaw?.promptOnlyInLimits && !!trainInTownLimits(sim.map, config, askTrainState) && phase === 'idle';
+      const lawOn = !!askTrainState && !!lawTownOf(sim.map, config, askTrainState);
+      const askSec = held || inTown ? null : target ? commitCfg.timerSec : commitCfg.switchTimerSec;
+      const declined = !!target && player.commitDeclined === target;
+      const commitAsk = askTrain && !declined ? {
+        title: `${target ? 'Commit to' : 'Switch to'} ${trainName(askTrain) ?? 'this train'}?${lawOn ? '  LAW ABOARD' : ''}${inTown && (config.values.townLaw?.witness.heatShare ?? 0) > 0 ? '  The town will see you: heat starts high' : ''}`,
         progress: !askSec ? null : Math.min(1, askTicks / (askSec * tickRateHz)),
         hint: [
           target ? 'E commit' : 'Tab switch',
           ...(askSec != null && askSec > 0 ? [`auto in ${Math.max(0, askSec - askTicks / tickRateHz).toFixed(1)} s`] : []),
-          ...(commitCfg.closeRangeTiles != null && !held ? [`or ride within ${commitCfg.closeRangeTiles} tiles`] : []),
-          target ? 'ride away to just look' : 'ride away to stay on yours',
+          ...(commitCfg.closeRangeTiles != null && !held && !inTown ? [`or ride within ${commitCfg.closeRangeTiles} tiles`] : []),
+          target ? 'Esc: not this one' : 'ride away to stay on yours',
         ].join('  ·  '),
       } : null;
       const outsideSpace = aboardPhase ? playerSpace(s, config, player) : null;
@@ -1035,7 +1044,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           map: sim.map, config, seed: s.seed, tick: s.tick, towns, clockTo: rs?.clockTo, riderAlong,
           train: rs ? (s.world.trains.find((t) => t.id === rs.trainId) ?? null) : null, typeName: (type) => showNames ? config.values.trains[type]?.name ?? null : null,
         }) : null,
-        clock: rs && config.values.countdown.enabled ? { sec: rs.countdownSec, total: rs.countdownTotalSec, ...(rs.clockTo !== undefined ? { to: placeName(rs.clockTo) } : {}) } : null,
+        clock: rs && config.values.countdown.enabled ? { sec: rs.countdownSec, total: rs.countdownTotalSec, ...(rs.clockTo !== undefined ? { to: placeName(rs.clockTo) } : {}), ...(rs.law ? { law: placeName(rs.law.town) } : {}) } : null,
         heat: rs ? { now: rs.heat, cfg: config.values.heat } : null,
         wanted: { level: runWantedLevel(s, config), max: wantedCfg.maxLevel, practice: isPractice(config) },
         // The saved bank (a replay shows the bank its log started from, as it changed).

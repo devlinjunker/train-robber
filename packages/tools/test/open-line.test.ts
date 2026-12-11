@@ -169,14 +169,15 @@ describe('open lines are deterministic', () => {
   });
 });
 
-const PINNED = { map: 'af54c1aea415227d', scenery: '7b6259beccaa654c' };
+// The map pin moved when the default train gap went to 850 ± 150 for town law (openLine is part of the map), not the generator.
+const PINNED = { map: 'd36576d0b1bf8907', scenery: '0c19c09e0722c2e9' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);
   const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' } });
 
   it('with townClock off (as G6 shipped) counts to the next town at least LINE_CLOCK_MIN_SEC ahead of the engine', () => {
-    const g6 = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' }, overrides: { countdown: { townClock: { enabled: false } } } });
+    const g6 = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' }, overrides: { countdown: { townClock: { enabled: false } }, townLaw: { enabled: false } } });
     const sim = createSim({ config: g6, map, seed: 'line-clock', playerIds: [1] });
     expect(sim.map.towns.length).toBeGreaterThan(0);
     for (const train of sim.state.world.trains) {
@@ -191,7 +192,8 @@ describe('the line clock', () => {
     }
   });
 
-  it('by default counts from the last car to the next town, and refuses commit in the last 30 s before it (Devlin, PR #69)', () => {
+  it('with the PR #69 stopgap on (and town law off) counts from the last car to the next town, and refuses commit in the last 30 s before it', () => {
+    const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' }, overrides: { countdown: { townClock: { enabled: true } }, townLaw: { enabled: false } } });
     const tc = config.values.countdown.townClock!;
     expect(tc).toMatchObject({ from: 'last-car', near: 'refuse' });
     const minSec = tc.minTicks / config.values.sim.tickRateHz;

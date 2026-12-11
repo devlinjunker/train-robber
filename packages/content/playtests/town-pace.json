@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "town-pace",
+  "title": "Town speed, train gap and train length",
+  "question": "Slow towns need trains further apart, or they bunch up crossing a town. Which pace feels best: 3 tiles/s through town with trains ~94 s apart (default), 4 tiles/s with trains ~78 s apart, a wider 1,000-tile gap, or 5-car trains (a shorter sweep)?",
+  "pr": 92,
+  "base": {
+    "map": "line"
+  },
+  "setups": [
+    {
+      "id": "default",
+      "name": "3 t/s in town, gap 850 \u00b1 150 (default)"
+    },
+    {
+      "id": "yard-4",
+      "name": "4 t/s in town, gap 700 \u00b1 150",
+      "set": {
+        "townLaw.yardSpeedTilesPerSec": 4,
+        "mapGen.line.trainHeadwayTiles": 700
+      }
+    },
+    {
+      "id": "gap-1000",
+      "name": "Gap 1,000 \u00b1 150",
+      "set": {
+        "mapGen.line.trainHeadwayTiles": 1000
+      }
+    },
+    {
+      "id": "five-cars",
+      "name": "5-car trains",
+      "set": {
+        "trains.mail-express.carCount": 5,
+        "trains.blank.carCount": 5
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "length",
+    "lootCarried",
+    "banked",
+    "spotted",
+    "thrownOff"
+  ]
+}

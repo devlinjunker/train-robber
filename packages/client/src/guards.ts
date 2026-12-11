@@ -8,7 +8,7 @@ import type { GuardPose } from './interp';
 /** `heard`: the guard just heard the player (an ear shows over its head). `searching`: alert but lost you (a ? shows). */
 /** `roof`: up on a roof (drawn on top of the car); `climb`: how far up a ladder, 0 to 1, or null. */
 /** `remembers`: it went alert this run and remembers you (a red eye shows, unless ?remembers=off). `talking`: stopped to talk to another guard (a speech bubble shows). */
-export interface GuardView { id: number; car: number; x: number; y: number; fx: number; fy: number; state: GuardAwareness; heard: boolean; searching: boolean; roof: boolean; climb: number | null; remembers: boolean; talking?: boolean }
+export interface GuardView { id: number; car: number; x: number; y: number; fx: number; fy: number; state: GuardAwareness; heard: boolean; searching: boolean; roof: boolean; climb: number | null; remembers: boolean; talking?: boolean; law?: boolean }
 
 /** A sight cone as a fan of world points, the guard first. */
 /** `roof`: a guard up on a roof, whose cone lies on the roofs (nothing blocks it up there). */
@@ -30,7 +30,7 @@ export function guardsInWorld(guards: readonly GuardPose[], cars: readonly CarPo
     if (!car) continue;
     const at = carToWorld(car, g.x, g.y);
     const [fx, fy] = carDirToWorld(car, g.fx, g.fy);
-    out.push({ id: g.id, car: g.car, x: at.x, y: at.y, fx, fy, state: g.state, heard: heard(g.id), searching: searching(g.id), roof: g.roof, climb: g.climb, remembers: showMemory && g.remembers, talking: !!g.talking });
+    out.push({ id: g.id, car: g.car, x: at.x, y: at.y, fx, fy, state: g.state, heard: heard(g.id), searching: searching(g.id), roof: g.roof, climb: g.climb, remembers: showMemory && g.remembers, talking: !!g.talking, ...(g.law ? { law: true } : {}) });
   }
   return out;
 }
