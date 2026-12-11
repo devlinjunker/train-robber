@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { resolveMapGen } from '@train-robber/config';
 import { generateLine, generateLineTrack, growLine, LINE_MAP_ID } from '@train-robber/mapgen';
-import { countdownSystem, createSim, lineClock, LINE_CLOCK_MIN_SEC, routeOf, trainSpeed, type RunState } from '@train-robber/sim';
+import { countdownSystem, createSim, lineClock, LINE_CLOCK_MIN_SEC, nearingTown, routeOf, trainLengthOf, trainSpeed, type RunState } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
 import { mapProblems, minRadius } from '../src/maps/checks';
 import { lineRunProblems, lineTrafficProblems } from '../src/maps/simChecks';
@@ -146,8 +146,8 @@ describe('open lines are deterministic', () => {
     const { map, scenery } = generateLine('pinned-line-1', settings);
     expect(sha(map)).toBe(PINNED.map);
     expect(sha(scenery)).toBe(PINNED.scenery);
-    expect(sha(map.zones)).toBe('e2941c908e705394');
-    expect(sha(map.stretches)).toBe('5b7a580e23ccc0c2');
+    expect(sha(map.zones)).toBe('91276188d1371b59');
+    expect(sha(map.stretches)).toBe('3067f3297ad48429');
     expect(sha(map.routes)).toBe('69a90b6ca7b0618e');
   });
 
@@ -169,25 +169,51 @@ describe('open lines are deterministic', () => {
   });
 });
 
-const PINNED = { map: 'f9f1786e787b0a96', scenery: 'a49f8fb75e228b6e' };
+const PINNED = { map: 'af54c1aea415227d', scenery: '7b6259beccaa654c' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);
   const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' } });
 
-  it('counts down to the next town at least LINE_CLOCK_MIN_SEC ahead of the train, or the town at the end of the line', () => {
-    const sim = createSim({ config, map, seed: 'line-clock', playerIds: [1] });
+  it('with townClock off (as G6 shipped) counts to the next town at least LINE_CLOCK_MIN_SEC ahead of the engine', () => {
+    const g6 = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' }, overrides: { countdown: { townClock: { enabled: false } } } });
+    const sim = createSim({ config: g6, map, seed: 'line-clock', playerIds: [1] });
     expect(sim.map.towns.length).toBeGreaterThan(0);
     for (const train of sim.state.world.trains) {
-      const c = lineClock(sim.map, config, train)!;
-      const { route } = routeOf(sim.map, config, train);
+      const c = lineClock(sim.map, g6, train)!;
+      const { route } = routeOf(sim.map, g6, train);
       const d = c.to === 'end' ? route.length : sim.map.towns.find((t) => t.id === c.to)!.d;
-      expect(c.sec).toBeCloseTo((d - train.d) / trainSpeed(config, train.type), 6);
+      expect(c.sec).toBeCloseTo((d - train.d) / trainSpeed(g6, train.type), 6);
       expect(c.to).not.toBe('end');
       if (c.to !== 'line-end') expect(c.sec).toBeGreaterThanOrEqual(LINE_CLOCK_MIN_SEC);
       // No town between the train and the one it counts to, other than ones too close to count.
-      for (const t of sim.map.towns) if (t.d < d && t.d > train.d) expect((t.d - train.d) / trainSpeed(config, train.type)).toBeLessThan(LINE_CLOCK_MIN_SEC);
+      for (const t of sim.map.towns) if (t.d < d && t.d > train.d) expect((t.d - train.d) / trainSpeed(g6, train.type)).toBeLessThan(LINE_CLOCK_MIN_SEC);
     }
+  });
+
+  it('by default counts from the last car to the next town, and refuses commit in the last 30 s before it (Devlin, PR #69)', () => {
+    const tc = config.values.countdown.townClock!;
+    expect(tc).toMatchObject({ from: 'last-car', near: 'refuse' });
+    const minSec = tc.minTicks / config.values.sim.tickRateHz;
+    expect(minSec).toBe(30);
+    const sim = createSim({ config, map, seed: 'line-clock', playerIds: [1] });
+    const train = sim.state.world.trains[0]!;
+    const speed = trainSpeed(config, train.type), len = trainLengthOf(config, train);
+    const town = sim.map.towns.find((t) => !t.end)!;
+    // The last car is 40 s short of the town: that town, 40 s, and commit is allowed.
+    train.d = town.d - 40 * speed + len;
+    expect(lineClock(sim.map, config, train)).toEqual({ to: town.id, sec: expect.closeTo(40, 6) });
+    expect(nearingTown(sim.map, config, train)).toBe(false);
+    // The engine is past the town and the last car 10 s short of it: commit is refused, and the
+    // clock still names this town (a run already going keeps counting to it).
+    train.d = town.d - 10 * speed + len;
+    expect(train.d).toBeGreaterThan(town.d);
+    expect(nearingTown(sim.map, config, train)).toBe(true);
+    expect(lineClock(sim.map, config, train)).toEqual({ to: town.id, sec: expect.closeTo(10, 6) });
+    // Once the last car is through, the next town.
+    train.d = town.d + len + 1;
+    expect(nearingTown(sim.map, config, train)).toBe(false);
+    expect(lineClock(sim.map, config, train)!.to).not.toBe(town.id);
   });
 
   it('is off with countdown.lineClock fixed, and on loops', () => {

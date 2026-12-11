@@ -196,9 +196,10 @@ export const MapGenSchema = z.object({
       quietAfterBig: z.boolean(),
       /**
        * The stretch that runs into a town is this profile (Devlin, PR #69: open flats on the side the
-       * train comes from, not just past a town). Empty: towns fall wherever.
+       * train comes from, not just past a town), `lengthTiles` long: long enough to commit before the
+       * town clock's cutoff (countdown.townClock) with a 6-car train. Empty: towns fall wherever.
        */
-      townApproach: z.object({ profile: z.string() }).strict(),
+      townApproach: z.object({ profile: z.string(), lengthTiles: range(z.number().min(100)) }).strict(),
       /** The first word of a stretch's name ("Coyote", "Dead Man's"). */
       namePrefixes: z.array(z.string().min(1)).min(1),
       /** A river beside the track: how far out its middle runs, and the gap between fords along it. */

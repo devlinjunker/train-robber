@@ -316,7 +316,7 @@ function lineStretches(plan: WorldPlan, routeId: string, west: boolean): NonNull
     while (i < n - 1 && !inMap(i)) i++;
     const tg = tangents[i]!;
     const sx = xs[i]! + tg.y * SIGN_OUT_TILES, sy = ys[i]! - tg.x * SIGN_OUT_TILES;
-    const x0 = Math.max(0, st.x0), x1 = Math.min(cols, st.x1);
+    const x0 = Math.min(cols, Math.max(0, st.x0)), x1 = Math.max(x0, Math.min(cols, st.x1));
     return {
       id: `stretch${st.index + 1}`, name: st.name, profile: st.profileId, pace: st.profile.pace, route: routeId,
       d0: r4(st.d0), d1: r4(st.d1),

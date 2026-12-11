@@ -34,7 +34,8 @@ describe('stretches of the open line', () => {
       expect(new Set(list.map((s) => s.name)).size).toBe(list.length);
       expect(list[0]!.pace).toBe(c.firstPace);
       list.forEach((s, k) => {
-        expect(s.x0).toBeLessThan(s.x1);
+        // A stretch wholly past the map's east edge (after a late town) has no width on the map.
+        if (s.x0 < map.size.cols) expect(s.x0).toBeLessThan(s.x1); else expect(s.x1).toBe(s.x0);
         expect(s.d1 - s.d0).toBeGreaterThan(c.lengthTiles[0] / 2);
         if (k === 0) return;
         const prev = list[k - 1]!;

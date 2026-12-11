@@ -70,7 +70,7 @@
     "passThroughBeyondTiles": 30, "goodMountStunSec": 1,
     "paceClockRangeTiles": 5, "paceResetTiles": 10, "mudSpeedScale": 0.75, "unstick": "off"
   },
-  "countdown": { "enabled": true, "startsAt": "commit", "scale": 1, "graceSec": 3, "trainClock": "fixed-countdown" },
+  "countdown": { "enabled": true, "startsAt": "commit", "scale": 1, "graceSec": 3, "trainClock": "fixed-countdown", "townClock": { "enabled": true, "from": "last-car", "minSec": 30, "near": "refuse" } },
   "heat": {
     "maxHeat": 100,
     "bandEdgeShares": [0.3333, 0.6667],

@@ -208,6 +208,23 @@ export const GameSchema = z.object({
     trainClock: z.enum(['fixed-countdown', 'next-town']),
     /** Before G6 (PR #34): `town` is trainClock `next-town` and `fixed` is `fixed-countdown`. Kept so older logs replay; it wins over trainClock when set. */
     lineClock: z.enum(['town', 'fixed']).optional(),
+    /**
+     * The next-town clock near a town (Devlin, PR #69: a 6-car train's tail can still be in the
+     * approach flats after its engine is past the town). `from`: measure from the `engine` or the
+     * `last-car` (the town stays the target until the last car reaches it). A town closer than
+     * `minSec` is `skip`ped (the clock runs to the town after it) or commit is `refuse`d until the
+     * train is past it. Absent: engine, 30 s, skip (as G6 shipped, so older logs replay).
+     */
+    townClock: z.object({
+      /** Off: the clock works as G6 shipped (engine, 30 s, skip). The one switch for this stopgap until lawmen board in towns. */
+      enabled: z.boolean(),
+      /** Measure the time to the town from the `engine` or the back of the `last-car`. */
+      from: z.enum(['engine', 'last-car']),
+      /** A town closer than this (from where `from` measures) is skipped or refuses commit. */
+      minSec: z.number().min(0),
+      /** `skip`: the clock runs to the town after it. `refuse`: commit and Tab switch are refused until the train is past. */
+      near: z.enum(['skip', 'refuse']),
+    }).strict().optional(),
   }).strict(),
   /**
    * Heat 0 to maxHeat: the record of this robbery (phase 2 M6b). It only rises within a run, never

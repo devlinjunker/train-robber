@@ -48,24 +48,28 @@ export function planStretches(seed: string, c: StretchSettings, xs: readonly num
     for (const id of pool) { roll -= Math.max(c.profiles[id]!.weight, 1e-9); if (roll < 0) return id; }
     return pool[pool.length - 1]!;
   };
-  // Cut the track into lengths; a short last piece joins the one before it. With townApproach a cut
-  // falls on each town, and a piece that would end just short of one runs on to it.
+  // Cut the track into lengths; a short last piece joins the one before it. With townApproach each
+  // town gets an approach piece `townApproach.lengthTiles` long ending at it, and the piece before
+  // runs on to where the approach starts (or joins the one before it when it would be too short).
   const approach = c.townApproach.profile && c.profiles[c.townApproach.profile] ? c.townApproach.profile : '';
-  const towns = approach ? townDs.filter((d) => d > c.lengthTiles[0] / 2 && d < L - c.lengthTiles[0] / 2) : [];
+  const half = c.lengthTiles[0] / 2;
+  const towns = approach ? townDs.filter((d) => d > half && d < L - half) : [];
   const cuts: number[] = [0];
   const townCut = new Set<number>();
-  for (let d = 0; ;) {
-    d += r.range(c.lengthTiles[0], c.lengthTiles[1]);
-    const next = towns.find((t) => t > cuts[cuts.length - 1]!);
-    if (next !== undefined && d > next - c.lengthTiles[0] / 2) {
-      // Too close before the town (or past it): this piece ends at the town instead. A piece that
-      // would be too short merges into the one before it.
-      if (next - cuts[cuts.length - 1]! < c.lengthTiles[0] / 2 && cuts.length > 1 && !townCut.has(cuts.length - 1)) cuts.pop();
-      d = next;
-      cuts.push(d); townCut.add(cuts.length - 1);
-      continue;
+  for (;;) {
+    const last = cuts[cuts.length - 1]!;
+    const next = towns.find((t) => t > last + 1e-9);
+    const d = last + r.range(c.lengthTiles[0], c.lengthTiles[1]);
+    if (next !== undefined) {
+      const start = Math.max(last, next - r.range(c.townApproach.lengthTiles[0], c.townApproach.lengthTiles[1]));
+      if (d > start - half) {
+        if (start - last < half && cuts.length > 1 && !townCut.has(cuts.length - 1)) cuts.pop();
+        if (start > cuts[cuts.length - 1]! + 1e-9) cuts.push(start);
+        cuts.push(next); townCut.add(cuts.length - 1);
+        continue;
+      }
     }
-    if (d >= L - c.lengthTiles[0] / 2) break;
+    if (d >= L - half) break;
     cuts.push(d);
   }
   cuts.push(L);
