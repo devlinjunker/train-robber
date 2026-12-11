@@ -24,7 +24,7 @@ const base = {
   ai: {
     guardCatch: 'heat-only', patrolSpeedTilesPerSec: 1.5, patrolPauseSec: 1.5, chaseSpeedTilesPerSec: 5, turnRateDegPerSec: 240,
     sight: { rangeTiles: 7, ledgeRangeTiles: 30, coneHalfAngleDeg: 40, crouchCoverMin: 0.4 }, noise: { walkRadiusTiles: 1.5, runRadiusTiles: 5, crouchRadiusTiles: 0.3, searchRadiusTiles: 3, stumbleRadiusTiles: 5 },
-    alertAfterSec: 1, calmSec: 4, alertCalmSec: 6, loseSightSec: 3, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, fellLootShare: 0.5, suspiciousStepOutside: true, suspiciousApproach: true,
+    alertAfterSec: 1, calmSec: 4, alertCalmSec: 6, loseSightSec: 3, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, fellLootShare: 0.5, roofFallLootShare: 0.5, suspiciousStepOutside: true, suspiciousApproach: true,
     heatGuards: { enabled: true, sightBonusTiles: [0, 2, 4], calmBonusSec: [0, 1, 2], searchBonusSec: [0, 1, 2], hearingScale: [1, 1.15, 1.3], chaseBonusTilesPerSec: [0, 0.5, 1], roundsBonusShare: [0, 0.25, 0.5] },
     guardMemory: { enabled: true, sightBonusTiles: 5, hearingScale: 1.25 },
     rounds: { share: 0.5, reachCars: 1, walkerChance: 0.5, pauseSec: 8, walkerSpeedTilesPerSec: 1.5 },

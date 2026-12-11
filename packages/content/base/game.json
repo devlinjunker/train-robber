@@ -17,7 +17,7 @@
     "sight": { "rangeTiles": 10, "ledgeRangeTiles": 30, "coneHalfAngleDeg": 55, "crouchCoverMin": 0.25 },
     "noise": { "walkRadiusTiles": 1.5, "runRadiusTiles": 5, "crouchRadiusTiles": 1, "searchRadiusTiles": 3, "stumbleRadiusTiles": 5 },
     "alertAfterSec": 1, "calmSec": 4, "alertCalmSec": 6, "loseSightSec": 3, "catchRangeTiles": 0.8,
-    "thrownOffLootShare": 1, "fellLootShare": 0.5, "suspiciousStepOutside": true, "suspiciousApproach": true,
+    "thrownOffLootShare": 1, "fellLootShare": 0.5, "roofFallLootShare": 1, "suspiciousStepOutside": true, "suspiciousApproach": true,
     "heatGuards": {
       "enabled": true,
       "sightBonusTiles": [0, 2, 4], "calmBonusSec": [0, 1, 2], "searchBonusSec": [0, 1, 2],

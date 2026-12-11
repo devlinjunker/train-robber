@@ -675,6 +675,7 @@ export interface SimConfig {
       catchRangeTiles: number;
       thrownOffLootShare: number;
       fellLootShare: number;
+      roofFallLootShare: number;
       suspiciousStepOutside: boolean;
       suspiciousApproach: boolean;
       /** Per heat band, low / mid / high (phase 2 M6b): see the game.json schema. `roundsBonusShare` raises `ai.rounds.share` (see heatRoundsSystem). */

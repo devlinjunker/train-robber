@@ -563,15 +563,18 @@ async function main() {
   const menu = $<HTMLDetailsElement>('exportMenu');
   document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target as Node)) menu.open = false; });
   const activeFilters = () => [...filters].filter(([, v]) => v !== ALL).map(([k, v]) => `${k.startsWith('v:') ? k.slice(2) : k} ${v}`);
-  /** Experiments worth reporting: ones with runs in view, or an answer written. */
+  /** Finished experiments stay out of exports altogether, runs and answers both (Devlin, PR #87): their conclusion is in the repo already. */
+  const finishedIds = () => new Set(shown().filter((s) => s.done).map((s) => s.exp.id));
+  const unfinished = (rs: readonly RunRecord[]) => { const done = finishedIds(); return rs.filter((r) => !r.exp || !done.has(r.exp)); };
+  /** Open experiments worth reporting: ones with runs in view, or an answer written. */
   const reports = (rs: readonly RunRecord[]): ExperimentReport[] => shown()
-    .filter((s) => rs.some((r) => r.exp === s.exp.id) || Object.values(answers[s.exp.id] ?? {}).some((a) => a.trim()))
+    .filter((s) => !s.done && (rs.some((r) => r.exp === s.exp.id) || Object.values(answers[s.exp.id] ?? {}).some((a) => a.trim())))
     .map((s) => ({
       exp: s.exp, labels: s.exp.setups.map((setup) => selectionLabel(s.base, setup)),
       ...(s.base && Object.keys(s.base).length ? { baseLabel: baseLabel(s.base) } : {}),
       answers: answers[s.exp.id] ?? emptyAnswers(),
     }));
-  const notes = () => { const rs = visible(); return notesMarkdown(rs, activeFilters(), reports(rs)); };
+  const notes = () => { const rs = unfinished(visible()); return notesMarkdown(rs, activeFilters(), reports(rs)); };
   const notesName = () => {
     const v = filters.get('version');
     return `playtest-notes-${v && v !== ALL ? v : 'all'}-${stamp()}.md`;
@@ -587,7 +590,7 @@ async function main() {
   $('csv').addEventListener('click', () => download(`playtests-${stamp()}.csv`, toCsv(visible()), 'text/csv'));
   $('json').addEventListener('click', () => download(`playtests-${stamp()}.json`, JSON.stringify(visible().map((r) => (excluded.has(r.id) ? { ...r, excluded: true } : r)), null, 1), 'application/json'));
   $('github').addEventListener('click', () => {
-    const rs = visible();
+    const rs = unfinished(visible());
     const reps = reports(rs);
     if (rs.length === 0 && reps.length === 0) return;
     const who = getTester() || 'a tester';
