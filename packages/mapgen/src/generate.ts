@@ -13,6 +13,7 @@ import {
 import { hashString, rng } from './dmath';
 import { generateLineTrack } from './line';
 import { generateTrack, r6, type Vec } from './track';
+import { lineTowns, type Town } from './towns';
 import { buildWindow, planWorld, ZONE_INDEX, type WorldPlan, type WorldWindow } from './world';
 
 /** Bump when a change makes the same seed and settings give a different map. */
@@ -21,8 +22,11 @@ export const GENERATOR_VERSION = 4;
 export const GENERATED_MAP_ID = 'gen';
 /** The map id of a generated open line (`?map=line`). */
 export const LINE_MAP_ID = 'line';
-/** Bump when a change makes the same seed and settings give a different open line. */
-export const LINE_GENERATOR_VERSION = 2;
+/**
+ * Bump when a change makes the same seed and settings give a different open line. 3 (G6): towns
+ * got names, sizes, buildings and a town off each end; every tile, route and marker is unchanged.
+ */
+export const LINE_GENERATOR_VERSION = 3;
 
 export interface GeneratedMap {
   /** On an open line, `terrain` builds any chunk of it on demand. */
@@ -121,6 +125,9 @@ type LineChunk = MapChunk & { order: number[] };
  * The chunks of an open line, built on demand from its plan and kept in a small cache (oldest
  * dropped first). `direction: west` builds the mirrored window of the east line.
  */
+/** Rows of a chunk built per step of `prepare`. */
+const PREPARE_ROWS = 8;
+
 class LineChunks implements MapChunks {
   readonly tiles = CHUNK_TILES;
   private cache = new Map<number, LineChunk>();
@@ -138,7 +145,55 @@ class LineChunks implements MapChunks {
     return made;
   }
 
+  /** Chunks part way through `prepare`, with the rows built so far. */
+  private readonly partial = new Map<number, { chunk: LineChunk; rows: number }>();
+
+  /**
+   * The chunk built a strip of rows at a time (a window gives the same tiles whatever window they
+   * are built in), so a client can spread it over frames ahead of first use: the 64 x 64 window
+   * built at once is tens of milliseconds, a visible hitch while riding.
+   */
+  prepare(cx: number, cy: number, keepGoing: () => boolean): boolean {
+    const key = cy * 100_003 + cx;
+    if (this.cache.has(key)) return true;
+    const T = this.tiles, { cols, rows } = this.plan;
+    const x0 = cx * T, y0 = cy * T;
+    const w = Math.min(T, cols - x0), h = Math.min(T, rows - y0);
+    if (cx < 0 || cy < 0 || w <= 0 || h <= 0) { this.chunk(cx, cy); return true; }
+    let p = this.partial.get(key);
+    if (!p) {
+      // A few half-built chunks at most: one left behind by a turn of the view is dropped.
+      if (this.partial.size >= 8) this.partial.delete(this.partial.keys().next().value!);
+      p = { chunk: { cx, cy, zones: new Uint8Array(T * T).fill(ZONE_INDEX.blocked), heights: new Uint8Array(T * T), scenery: { kind: [], x: [], y: [], size: [] }, order: [] }, rows: 0 };
+      this.partial.set(key, p);
+    }
+    const ex0 = this.west ? cols - x0 - w : x0, c = p.chunk;
+    while (p.rows < h) {
+      if (!keepGoing()) return false;
+      const sh = Math.min(PREPARE_ROWS, h - p.rows);
+      const win = buildWindow(this.plan, ex0, y0 + p.rows, w, sh);
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < w; x++) {
+          const from = y * w + (this.west ? w - 1 - x : x), to = (p.rows + y) * T + x;
+          c.zones[to] = win.zones[from]!; c.heights[to] = win.heights[from]!;
+        }
+      }
+      const it = win.items, sc = c.scenery;
+      for (let i = 0; i < it.kind.length; i++) {
+        sc.kind.push(it.kind[i]!); sc.x.push(this.west ? r4(cols - it.x[i]!) : it.x[i]!); sc.y.push(it.y[i]!); sc.size.push(it.size[i]!);
+        c.order.push(it.order[i]!);
+      }
+      p.rows += sh;
+    }
+    this.partial.delete(key);
+    this.built++;
+    this.cache.set(key, c);
+    if (this.cache.size > this.keep) this.cache.delete(this.cache.keys().next().value!);
+    return true;
+  }
+
   private build(cx: number, cy: number): LineChunk {
+    this.partial.delete(cy * 100_003 + cx);
     const T = this.tiles, { cols, rows } = this.plan;
     const zones = new Uint8Array(T * T).fill(ZONE_INDEX.blocked), heights = new Uint8Array(T * T);
     const out: LineChunk = { cx, cy, zones, heights, scenery: { kind: [], x: [], y: [], size: [] }, order: [] };
@@ -214,14 +269,17 @@ export function generateLine(seed: string, given: MapGenSettings, opts: { whole?
   const west = l.direction === 'west';
   const mx = (x: number) => r4(cols - x);
   const route = west ? mirrorRoute(track.route, cols) : track.route;
-  const towns = west ? plan.towns.map((t) => ({ ...t, x: mx(t.x), side: (t.side === 1 ? -1 : 1) as 1 | -1 })) : plan.towns.map((t) => ({ ...t }));
+  // Towns get their names, sizes and buildings from the east line, then are mirrored with it.
+  const eastTowns = lineTowns(seed, plan.towns, track, l.towns);
+  const towns = west ? eastTowns.map((t) => mirrorTown(t, cols)) : eastTowns;
   const playerSpawn = west ? { x: mx(plan.playerSpawn.x), y: plan.playerSpawn.y } : plan.playerSpawn;
   const bridges = west ? plan.bridges.map((b) => ({ ...b, x: r4(cols - b.x - b.w) })) : plan.bridges;
   const settings = lineSettings(given);
   const version = `line${LINE_GENERATOR_VERSION}/${GENERATOR_VERSION}`;
   const source = { file: `line:${seed} ${theme} ${busyness >= 0 ? '+' : ''}${busyness}`, hash: hashString(`${version}/${seed}/${JSON.stringify(settings)}`).toString(16).padStart(8, '0') };
   const markers: Record<string, Vec> = { playerSpawn };
-  for (const t of towns) markers[t.id] = { x: t.x, y: t.y };
+  // A marker for each town in a clearing (the end towns are off the map).
+  for (const t of towns) if (!t.end) markers[t.id] = { x: t.x, y: t.y };
   const terrain = new LineChunks(plan, west);
   const built = whole ? wholeMap(cols, rows, terrain) : null;
   const parsed = MapDefSchema.parse({
@@ -236,8 +294,14 @@ export function generateLine(seed: string, given: MapGenSettings, opts: { whole?
   const scenery = SceneryDefSchema.parse({ schemaVersion: 1, map: map.id, source, kindLegend: [...SCENERY_KINDS], items, bridges });
   return {
     map, scenery, minRadiusTiles: track.minRadiusTiles,
-    info: { controlPoints: track.route.points.length, trackAttempts: 1, rivers: plan.bridges.length, trackLength: track.route.length, theme, busyness, pieces: track.pieces, towns: towns.length },
+    info: { controlPoints: track.route.points.length, trackAttempts: 1, rivers: plan.bridges.length, trackLength: track.route.length, theme, busyness, pieces: track.pieces, towns: towns.filter((t) => !t.end).length },
   };
+}
+
+/** A town mirrored x to cols - x with the line: its side of the track and its buildings flip too. */
+function mirrorTown(t: Town, cols: number): Town {
+  const mx = (x: number) => r4(cols - x);
+  return { ...t, x: mx(t.x), side: (t.side === 1 ? -1 : 1) as 1 | -1, layout: t.layout.map((b) => ({ ...b, x: mx(b.x), ux: r6(-b.ux) + 0 })) };
 }
 
 /** The route mirrored x to cols - x; it keeps its direction of travel, so it now runs west. */

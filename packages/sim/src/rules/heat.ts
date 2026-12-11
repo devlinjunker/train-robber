@@ -1,6 +1,9 @@
-// Heat and the countdown (U1, U2, U3). Heat only ever goes up through raiseHeat, so every gain
-// is one HeatChanged event with its cause; the countdown drains faster as heat rises.
-import type { GameState, HeatCause, HeatSource, PlayerState, RunState, SimConfig, SimEvent, TrainState } from '../types';
+// Heat and the countdown (U1, U3). Heat only ever goes up through raiseHeat, so every gain is one
+// HeatChanged event with its cause. Since phase 2 M6b heat never touches the clock (G34): it is the
+// record of this robbery, read by the guards by band (heatBandIndex) and rolled for wanted at the
+// run's end (heatRollValue).
+import { runSeed, seedRng, nextU32 } from '../rng';
+import type { GameState, HeatBandIndex, HeatCause, HeatSource, PlayerState, RunState, SimConfig, SimEvent, TrainState } from '../types';
 import type { WorldMap } from '../world/map';
 import { escaping } from '../world/mount';
 import { routeOf, trainSpeed } from '../world/trains';
@@ -14,9 +17,24 @@ export interface HeatCtx {
 
 export const HEAT_SOURCES: readonly HeatSource[] = ['shotFired', 'alarmRaised', 'playerSpotted', 'actorKilled', 'lootTaken'];
 
-/** Countdown seconds drained per second of play: `1 + heatDrainFactor x heat/100` (U2). */
-export function drainRate(heat: number, cfg: SimConfig['values']['heat']): number {
-  return 1 + (cfg.heatDrainFactor * heat) / 100;
+/** The heat band for `heat`: 0 low, 1 mid, 2 high, split at `heat.bandEdgeShares` of maxHeat (G52). */
+export function heatBandIndex(heat: number, cfg: SimConfig['values']['heat']): HeatBandIndex {
+  const share = cfg.maxHeat > 0 ? heat / cfg.maxHeat : 0;
+  const [low = 1 / 3, mid = 2 / 3] = cfg.bandEdgeShares;
+  return share < low ? 0 : share < mid ? 1 : 2;
+}
+
+/** The chance a run end's heat roll hits: heat as a share of maxHeat, 0 to 1 (G35). */
+export function heatRollChance(heat: number, cfg: SimConfig['values']['heat']): number {
+  return cfg.maxHeat > 0 ? Math.max(0, Math.min(1, heat / cfg.maxHeat)) : 0;
+}
+
+/**
+ * The heat roll for run `runNumber` of a session seeded `seed`, 0 to 1: from its own stream of the
+ * run's seed, so it never shifts any other draw and a replay rolls the same.
+ */
+export function heatRollValue(seed: string, runNumber: number): number {
+  return nextU32(seedRng(`${runSeed(seed, runNumber)}/heatRoll`), 'misc') / 4294967296;
 }
 
 /** The run's whole countdown: the train's `countdown.baseSec` x `countdown.scale` (U1, U7). */
@@ -27,16 +45,25 @@ export function runCountdownSec(config: SimConfig, trainType: string): number {
 /** A town closer than this many seconds of train travel is skipped, so the clock never starts nearly empty. */
 export const LINE_CLOCK_MIN_SEC = 30;
 
+/** The trainClock variant (G6); the pre-G6 `countdown.lineClock` wins when a config sets it. */
+export function trainClockOf(config: SimConfig): 'fixed-countdown' | 'next-town' {
+  const c = config.values.countdown;
+  if (c.lineClock) return c.lineClock === 'town' ? 'next-town' : 'fixed-countdown';
+  return c.trainClock;
+}
+
 /**
- * The line clock (`countdown.lineClock: town` on an open line): the next town at least
- * LINE_CLOCK_MIN_SEC ahead of the train, or the end of the line, and the train's time to reach it.
- * Null on loops, or when the line clock is `fixed`.
+ * The next-town clock (trainClock `next-town` on an open line): the next town at least
+ * LINE_CLOCK_MIN_SEC ahead of the train, else the town at the end of the line, and the train's time
+ * to reach it. On a line without an end town, `end` (the end of the line) stands in for it. Null on
+ * loops, or under the fixed countdown.
  */
 export function lineClock(map: WorldMap, config: SimConfig, train: TrainState): { to: string; sec: number } | null {
-  if (!map.openLine || (config.values.countdown.lineClock ?? 'town') !== 'town') return null;
+  if (!map.openLine || trainClockOf(config) !== 'next-town') return null;
   const { route } = routeOf(map, config, train);
   const speed = trainSpeed(config, train.type);
-  const town = map.towns.find((t) => t.route === route.id && (t.d - train.d) / speed >= LINE_CLOCK_MIN_SEC);
+  const ahead = map.towns.filter((t) => t.route === route.id && t.d > train.d);
+  const town = ahead.find((t) => (t.d - train.d) / speed >= LINE_CLOCK_MIN_SEC) ?? ahead.find((t) => t.end === 'end');
   const to = town?.id ?? 'end';
   return { to, sec: lineClockSec(map, config, train, to) };
 }
@@ -86,10 +113,10 @@ export function graceApplies(state: GameState, map: WorldMap, config: SimConfig,
 
 /**
  * Before run end each tick: start the clock on boarding when `countdown.startsAt` is `boarding`,
- * add time-aboard heat, and drain the countdown at the heat's rate. Expiry itself is a run end,
- * decided in the run end system with `countdownExpired`.
+ * and drain the countdown one second a second. Expiry itself is a run end, decided in the run end
+ * system with `countdownExpired`.
  */
-export function countdownSystem(ctx: HeatCtx): void {
+export function countdownSystem(ctx: HeatCtx & { map?: WorldMap }): void {
   const { state, config } = ctx;
   const run = state.run;
   if (!run || run.phase === 'ended') return;
@@ -97,18 +124,12 @@ export function countdownSystem(ctx: HeatCtx): void {
   // Extracting is still aboard: the player is on the train until the mount lands.
   const aboard = run.phase === 'aboard' || run.phase === 'extracting';
   if (!run.clockRunning && aboard) run.clockRunning = v.countdown.enabled;
-  if (aboard && v.heat.sources.timeAboardPerTick > 0) {
-    run.pendingHeat += v.heat.sources.timeAboardPerTick;
-    if (run.pendingHeat >= 1) {
-      const whole = Math.floor(run.pendingHeat);
-      run.pendingHeat -= whole;
-      raiseHeat(ctx, whole, 'timeAboard');
-    }
-  }
   if (run.clockRunning && run.countdownSec > 0) {
-    // The line clock counts down to a place: heat does not speed the train up.
-    const rate = run.clockTo !== undefined ? 1 : drainRate(run.heat, v.heat);
-    run.countdownSec = Math.max(0, run.countdownSec - rate / v.sim.tickRateHz);
+    // The next-town clock counts down to a place: it is the train's time to get there. Worked out from
+    // where the train is, so it reads right however the clock started. Heat never changes any clock (M6b).
+    const train = run.clockTo !== undefined && ctx.map ? state.world.trains.find((t) => t.id === run.trainId) : undefined;
+    if (train && ctx.map) run.countdownSec = lineClockSec(ctx.map, config, train, run.clockTo!);
+    else run.countdownSec = Math.max(0, run.countdownSec - 1 / v.sim.tickRateHz);
   }
 }
 

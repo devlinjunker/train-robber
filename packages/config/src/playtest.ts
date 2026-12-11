@@ -19,11 +19,14 @@ export const EXPERIMENT_NUMBERS = {
   wanted: 'Average wanted level at the start and after the outcome',
   timeLeft: 'Average countdown left',
   heat: 'Average heat at the end',
+  heatRoll: 'Heat roll at the end (M6b): average chance of +wanted and how many hit',
   aboard: 'Share of runs that got aboard',
   toBoard: 'Median seconds from commit to aboard',
   jumps: 'Average jumps and perfect / good / fail',
   damage: 'Average damage taken',
   whistles: 'Average whistles',
+  spotted: 'Average times a guard spotted you',
+  thrownOff: 'Average times a guard threw you off',
   mounts: 'Average mount jumps and perfect / good / fail',
 } as const;
 export type ExperimentNumber = keyof typeof EXPERIMENT_NUMBERS;
@@ -40,7 +43,7 @@ const selection = {
   variants: z.record(id).optional(),
   /** Config values (`?set=path=value`). */
   set: setValues.optional(),
-  /** Map id (`?map=`), e.g. `line` or `big-country`. */
+  /** Map id (`?map=`), e.g. `line` or `rock-cut`. */
   map: z.string().regex(/^[a-z0-9-]+$/).optional(),
 };
 
