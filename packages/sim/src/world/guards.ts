@@ -896,6 +896,26 @@ export function alertGuardsToLanding(ctx: GuardCtx, car: number, x: number, y: n
   }
 }
 
+/**
+ * Town law (Devlin, PR #92): the town's lawmen aboard see you out on the train inside its limits.
+ * Each goes alert (once: the alarm's heat comes with it) and knows where you are, at car `car`, x, y
+ * (`roof` up top), so he comes after you; called every tick you stay out there. Returns how many
+ * newly went alert.
+ */
+export function lawmenSeeOutside(ctx: GuardCtx, town: string, car: number, x: number, y: number, roof: boolean): number {
+  const run = ctx.state.run;
+  if (!run) return 0;
+  let n = 0;
+  for (const g of run.guards) {
+    if (g.law !== town) continue;
+    if (g.state !== 'alert') { setState(ctx, g, 'alert', 'sight'); n += 1; }
+    g.lastKnown = { car, x, y, roof };
+    g.calmTicks = 0;
+    g.lostTicks = 0;
+  }
+  return n;
+}
+
 export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerState } | null {
   const { state, config } = ctx;
   const run = state.run;
@@ -1075,7 +1095,7 @@ function patrol(grid: TrainGrid, g: GuardState, w: Walker, ai: SimConfig['values
   // A patrol stays inside its car, but a guard left in another car (after a chase) goes back by any
   // route: through the doors, over the platforms (Devlin, PR #36 playtest: guards forgot their routes).
   const inside: Keep = fromTrain(grid, w.lx).car === g.post.car ? 'inside' : 'any';
-  if (g.rounds && g.rounds.length > 1) { walkRounds(grid, g, w, g.rounds, ai, turn, config.values.townLaw?.pauseTicks ?? 0); return; }
+  if (g.rounds && g.rounds.length > 1) { walkRounds(grid, g, w, g.rounds, ai, turn, config.values.townLaw?.pauseTicks ?? 0, lawWalkSpeed(config)); return; }
   if (!route || route.length === 0) {
     const px = off + g.post.x;
     if (Math.abs(w.lx - px) > 1e-6 || Math.abs(w.y - g.post.y) > 1e-6) walkToward(grid, w, px, g.post.y, ai.patrolSpeedTilesPerTick, turn, inside);
@@ -1140,7 +1160,7 @@ function talk(grid: TrainGrid, guards: readonly GuardState[], g: GuardState, w: 
  * over the platforms and couplings (never the ledges), back and forth along the stops, pausing
  * `rounds.pauseTicks` at each to look along the car toward the next one.
  */
-function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullable<GuardState['rounds']>, ai: SimConfig['values']['ai'], turn: (w: Walker, x: number, y: number) => void, lawPauseTicks = 0): void {
+function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullable<GuardState['rounds']>, ai: SimConfig['values']['ai'], turn: (w: Walker, x: number, y: number) => void, lawPauseTicks = 0, lawSpeed = ai.patrolSpeedTilesPerTick): void {
   const at = (i: number) => ({ lx: toTrain(grid, stops[i]!.car, stops[i]!.x), y: stops[i]!.y });
   if (g.waitTicks > 0) {
     g.waitTicks -= 1;
@@ -1150,7 +1170,9 @@ function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullabl
   }
   const s = at(g.waypoint);
   // The walker covers the whole train, so it walks at its own, quicker pace (Devlin, PR #51 playtest).
-  if (!walkToward(grid, w, s.lx, s.y, g.walker ? ai.rounds.walkerSpeedTilesPerTick : ai.patrolSpeedTilesPerTick, turn, 'deck')) return;
+  // Lawmen walk at `townLaw.walkTilesPerSec` (Devlin, PR #92: 1.75).
+  const pace = g.law !== undefined ? lawSpeed : g.walker ? ai.rounds.walkerSpeedTilesPerTick : ai.patrolSpeedTilesPerTick;
+  if (!walkToward(grid, w, s.lx, s.y, pace, turn, 'deck')) return;
   let next = g.waypoint + g.dir;
   if (next < 0 || next >= stops.length) { g.dir = g.dir === 1 ? -1 : 1; next = g.waypoint + g.dir; }
   g.waypoint = next;
@@ -1219,6 +1241,11 @@ export function lawmanCar(config: SimConfig, cars: readonly string[], share: num
   return guarded[Math.max(0, Math.min(guarded.length - 1, Math.floor(share * guarded.length)))]!;
 }
 
+/** How fast lawmen walk back through the train, tiles per tick: `townLaw.walkTilesPerSec`, else the patrol pace. */
+export function lawWalkSpeed(config: SimConfig): number {
+  return config.values.townLaw?.walkTilesPerTick ?? config.values.ai.patrolSpeedTilesPerTick;
+}
+
 /**
  * A lawman of town `town` stepping onto car `car` (town law): he walks back through the train car by
  * car, pausing `townLaw.pauseSec` at each car's stop, sees and hears like a guard, and chases what he
@@ -1233,10 +1260,10 @@ export function makeLawman(config: SimConfig, train: Pick<TrainState, 'cars'>, c
   const post = { car, x: cell[0] + 0.5, y: cell[1] + 0.5, fx: 1, fy: 0 };
   const all = roundsStops(config, grid, train as TrainState, post, train.cars.length);
   const stops = all ? all.filter((q) => q.car >= car) : null;
-  const ai = config.values.ai;
   let at = 0;
-  if (stops && stops.length > 1 && walkedTicks > 0 && ai.patrolSpeedTilesPerTick > 0) {
-    const perStop = grid.carCols[car]! / ai.patrolSpeedTilesPerTick + (config.values.townLaw?.pauseTicks ?? 0);
+  const pace = lawWalkSpeed(config);
+  if (stops && stops.length > 1 && walkedTicks > 0 && pace > 0) {
+    const perStop = grid.carCols[car]! / pace + (config.values.townLaw?.pauseTicks ?? 0);
     at = Math.min(stops.length - 1, Math.floor(walkedTicks / perStop));
   }
   const start = stops && stops.length > 0 ? stops[at]! : post;

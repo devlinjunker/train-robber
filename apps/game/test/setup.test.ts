@@ -12,10 +12,10 @@ describe('setup from the URL', () => {
     expect(setupFromUrl('?seed=a&map=alpha-flats&preset=map-trains').config.variants.trainMix).toBe('map');
     expect(setupFromUrl('?seed=a&map=alpha-flats&v=trainMix:mixed').config.variants.trainMix).toBe('mixed');
   });
-  it('defaults trains to 6 cars', () => {
+  it('defaults trains to 5 cars (Devlin, PR #92 playtest)', () => {
     const { trains } = setupFromUrl('?seed=a').config.values;
-    expect(trains['mail-express']!.carCount).toBe(6);
-    expect(trains.blank!.carCount).toBe(6);
+    expect(trains['mail-express']!.carCount).toBe(5);
+    expect(trains.blank!.carCount).toBe(5);
   });
 });
 

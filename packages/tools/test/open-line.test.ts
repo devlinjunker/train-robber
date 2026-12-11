@@ -169,8 +169,8 @@ describe('open lines are deterministic', () => {
   });
 });
 
-// The map pin also moves with the default train gap (850 ± 150 for town law): openLine is part of the map.
-const PINNED = { map: '2f48833a05e937d8', scenery: '032cab4ef934499b' };
+// The map pin also moves with the default train gap (900 ± 100 for town law, Devlin's PR #92 playtest): openLine is part of the map.
+const PINNED = { map: '8c23644d8210538f', scenery: '2987e4d1ebc8f11d' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);

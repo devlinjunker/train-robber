@@ -74,6 +74,25 @@ export function drawBuilding(g: Graphics, b: TownBuilding, town: Town, z: number
   }
 }
 
+/** A town-limits sign: which town, near (before the platform) or far, where it stands, and the track there. */
+export interface TownLimitSign { town: string; name: string; which: 'near' | 'far'; d: number; x: number; y: number; at: { x: number; y: number; tx: number; ty: number } }
+
+/** Where the town-limits signs stand: on the town's side of the track, 4.5 tiles out, at each end of its limits. */
+export function townLimitSigns(map: MapDef, limits: { before: number; after: number }): TownLimitSign[] {
+  const out: TownLimitSign[] = [];
+  for (const t of map.towns ?? []) {
+    if (t.end || !t.layout.length) continue;
+    const route = map.routes.find((r) => r.id === t.route);
+    if (!route) continue;
+    for (const [which, d] of [['near', t.d - limits.before], ['far', t.d + limits.after]] as const) {
+      if (d < 0 || d > route.length) continue;
+      const at = trackAt(route, d);
+      out.push({ town: t.id, name: t.name, which, d, x: at.x - at.ty * 4.5 * t.side, y: at.y + at.tx * 4.5 * t.side, at });
+    }
+  }
+  return out;
+}
+
 /**
  * Every town's flat pieces as one static layer (the street and the platforms), and each building as
  * its own Graphics with zIndex at its depth, for the sorted `land` layer. Towns off the ends of the
@@ -110,18 +129,12 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
   }
   // Town limits (town law): a white board with a red band on a post at each end, on the town's side
   // of the track, 4 tiles out. Lawmen step off at the far one.
-  for (const t of limits ? map.towns ?? [] : []) {
-    if (t.end || !t.layout.length) continue;
-    const route = map.routes.find((r) => r.id === t.route);
-    if (!route) continue;
-    for (const d of [t.d - limits!.before, t.d + limits!.after]) {
-      if (d < 0 || d > route.length) continue;
-      const at = trackAt(route, d);
-      const x = at.x - at.ty * 4.5 * t.side, y = at.y + at.tx * 4.5 * t.side, z = surfaceZ(x, y);
-      drawBox(flat, { x, y, ux: 1, uy: 0, halfLength: 0.1, halfWidth: 0.1, z0: z, z1: z + SIGN_TOP_Z + 0.4 }, POST);
-      drawBox(flat, { x, y, ux: at.tx, uy: at.ty, halfLength: 0.06, halfWidth: 1.1, z0: z + SIGN_TOP_Z - 0.6, z1: z + SIGN_TOP_Z + 0.4 }, LIMITS_BOARD);
-      drawBox(flat, { x, y, ux: at.tx, uy: at.ty, halfLength: 0.07, halfWidth: 1.1, z0: z + SIGN_TOP_Z - 0.25, z1: z + SIGN_TOP_Z - 0.05 }, LIMITS_BAND);
-    }
+  // Its name and "town limits" are drawn over it on screen (screenOverlay `signs`).
+  for (const { x, y, at } of limits ? townLimitSigns(map, limits) : []) {
+    const z = surfaceZ(x, y);
+    drawBox(flat, { x, y, ux: 1, uy: 0, halfLength: 0.1, halfWidth: 0.1, z0: z, z1: z + SIGN_TOP_Z + 0.4 }, POST);
+    drawBox(flat, { x, y, ux: at.tx, uy: at.ty, halfLength: 0.06, halfWidth: 1.1, z0: z + SIGN_TOP_Z - 0.6, z1: z + SIGN_TOP_Z + 0.4 }, LIMITS_BOARD);
+    drawBox(flat, { x, y, ux: at.tx, uy: at.ty, halfLength: 0.07, halfWidth: 1.1, z0: z + SIGN_TOP_Z - 0.25, z1: z + SIGN_TOP_Z - 0.05 }, LIMITS_BAND);
   }
   return { flat, buildings };
 }

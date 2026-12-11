@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "town-law",
   "title": "Town law: lawmen sweep the train in town",
-  "question": "Reaching a town no longer ends the run: trains slow to 3 tiles/s, two lawmen step on at the front and one at the middle car, walk back and step off at the far limits sign; still aboard unseen, the clock runs to the next town. Is surviving a town tense and fair, and better than the PR #69 stopgap?",
+  "question": "Reaching a town no longer ends the run: trains ease down to 3.5 tiles/s, two lawmen step on at the front and one at the middle car, walk back and step off at the far limits sign; still aboard unseen, the clock runs to the next town. Is surviving a town tense and fair, and better than the PR #69 stopgap?",
   "pr": 92,
   "base": {
     "map": "line"

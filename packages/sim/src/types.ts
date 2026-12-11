@@ -227,6 +227,8 @@ export type SimEvent =
   | { type: 'GuardsTalking'; tick: number; guards: [number, number]; car: number }
   /** Town law: the engine reached town `town`'s platform; its lawmen step on as the cars roll past. The clock now runs to `next`. */
   | { type: 'LawArrived'; tick: number; town: string; lawmen: number; next: string }
+  /** Town law: out on the train inside town `town`'s limits for `townLaw.outsideSeenSec`, the lawmen aboard saw you (`alerted`: how many went alert). */
+  | { type: 'LawSawYou'; tick: number; player: PlayerId; town: string; alerted: number }
   /** A lawman stepped onto car `car`; `late` when the run began after he did. */
   | { type: 'LawmanBoarded'; tick: number; guard: number; car: number; town: string; late?: true }
   /** A lawman stepped off at town `town`'s far sign. */
@@ -393,7 +395,7 @@ export interface RunState {
    * a share along the guarded cars (`townLaw.boardAt` plus the heat band's extra, fixed when the law
    * arrived); `boarded`: which of them have stepped on (or were already off when the run began).
    */
-  law?: { town: string; boardAt: number[]; boarded: boolean[] };
+  law?: { town: string; boardAt: number[]; boarded: boolean[]; outsideTicks?: number };
   /** Ticks expiry has waited in the grace window so far (U3), up to `countdown.graceTicks`. */
   graceTicks: number;
   /** Times a guard threw the player off this run; each adds `wanted.perThrowOff` at the run's end. */
@@ -631,6 +633,7 @@ export interface SimConfig {
     /** Town limits, yard speed and lawmen (see the game.json schema). Absent or off: towns end the run as G6 shipped. */
     townLaw?: {
       enabled: boolean; limitsBeforeTiles: number; limitsAfterTiles: number; yardTailTiles: number; yardSpeedTilesPerTick: number;
+      easeTiles?: number; walkTilesPerTick?: number; outsideSeenTicks?: number;
       boardAt: readonly number[]; boardAtByHeatBand: readonly (readonly number[])[]; pauseTicks: number; catchEndsRun: boolean;
       witness: { heatShare: number }; promptOnlyInLimits: boolean;
     };

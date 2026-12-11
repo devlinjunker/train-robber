@@ -29,8 +29,8 @@ import { guardsInWorld, sightCones } from './guards';
 import { climbPose, jumpLanding } from './roof';
 import { CAR_HEIGHT } from './iso/worldScene';
 import { createSummaryPanel, createSummaryTracker, type BestRun } from './summary';
-import { createStretchTracker, stretchAt } from './stretches';
-import { SIGN_TOP_Z } from './iso/towns';
+import { createStretchTracker, createTownLimitsTracker, stretchAt, type TownZone } from './stretches';
+import { SIGN_TOP_Z, townLimitSigns } from './iso/towns';
 
 /** Pixels per tile in the top-down debug view at zoom 1 (as before M4, so zoom values mean the same there). */
 export type ViewMode = 'iso' | 'topdown';
@@ -69,6 +69,8 @@ const HOOF_RHYTHM = [0.09, 0.09, 0.27];
 export const RIDE_HOOF_VOLUME = 0.3;
 /** Stretch sign names show while the rider is within this many tiles of the sign. */
 const SIGN_LABEL_TILES = 40;
+/** The town-limits signs' label colour: the red of their band, lightened to read on sand. */
+const TOWN_LIMITS_LABEL = 0xffa08a;
 /** How long "LOST LOOT" floats over the rider after a good mount spills loot. */
 export const LOST_LOOT_SEC = 2;
 
@@ -398,6 +400,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const stretchList = map.stretches ?? [];
   const hudCfg = config.values.hud;
   const stretches = createStretchTracker(stretchList, { bannerSec: hudCfg.stretchBannerSec, zoom: hudCfg.stretchZoom, zoomOut: hudCfg.stretchZoomOut, easeSec: hudCfg.stretchZoomEaseSec });
+  // Town limits (town law): a banner on the way in (Devlin, PR #92) and the town's name over each limits sign.
+  const limitSigns = sceneContent.townLimits ? townLimitSigns(map, sceneContent.townLimits) : [];
+  const townZones: TownZone[] = [];
+  for (const sg of limitSigns) {
+    if (sg.which !== 'near') continue;
+    const far = limitSigns.find((o) => o.town === sg.town && o.which === 'far');
+    if (far) townZones.push({ id: sg.town, name: sg.name, x0: Math.min(sg.at.x, far.at.x), x1: Math.max(sg.at.x, far.at.x) });
+  }
+  const townLimits = createTownLimitsTracker(townZones, hudCfg.stretchBannerSec);
   const placeOf = () => { const h = sim.state.world.horses[0]; return h ? stretchAt(stretchList, h.x)?.name ?? null : null; };
   let runFrom: string | null = null;
   // The end-of-run summary (phase 2 M5); not while watching a log, and ?summary=off hides it.
@@ -523,6 +534,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     }
     else if (e.type === 'LawArrived') show(`${townName(e.town)}: ${e.lawmen} lawmen are stepping on as the cars pass the platform. Hide or get off`, 'bad', 3500);
     else if (e.type === 'LawLeft') show(`The law stepped off at ${townName(e.town)}: you're through. Next stop ${placeName(sim.state.run?.clockTo ?? 'end')}`, 'good', 3000);
+    else if (e.type === 'LawSawYou') show(`The law saw you out on the train in ${townName(e.town)}: get inside or get off`, 'bad', 2500);
     else if (e.type === 'CommitDeclined') show('Not this one: ride out of range and back to be asked again (E still commits)', 'info', 2000);
     else if (e.type === 'ThrownOff') { hitAt = performance.now(); hitFlashSec = HIT_FLASH_SEC; lostOnThrow = []; show('A guard threw you off the train!', 'bad', 2500); }
     else if (e.type === 'FellOff') {
@@ -592,6 +604,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       noticeUntil = 0; zoneSec = 0; heatNotices = []; alarmAt = -Infinity; lastTick = null;
       stretches.reset();
+      townLimits.reset();
     },
     afterTick(events) {
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
@@ -683,6 +696,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       // `auto` also moves the zoom there off the train when you ride into a new stretch.
       const focusX = ridden?.x ?? aboardAt?.x ?? cam.x;
       const place = stretches.update(focusX, now / 1000, dt);
+      const townBanner = townLimits.update(focusX, now / 1000);
       if (mode === 'iso' && hudCfg.stretchZoom !== 'off' && place.zoomFloor > 0) {
         if (hudCfg.stretchZoom === 'auto' && !zoomLocked && place.entered) autoZoomTo = hudCfg.stretchZoomOut[place.current!.profile] ?? null;
         // Ease to it over stretchZoomEaseSec rather than jumping (Devlin, PR #69: the auto change felt jumpy).
@@ -876,8 +890,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const graceSec = config.values.countdown.graceTicks / tickRateHz;
       const overtimeText = inGrace ? `OUT OF TIME: jump now! ${(Math.max(0, graceMax - s.run!.graceTicks) / tickRateHz).toFixed(1)} s` : null;
       // Stretch signs near the rider: the name over the board.
-      const signs = iso && hudCfg.stretchSigns ? stretchList.filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
+      const signs: { text: string; sx: number; sy: number; colour?: number }[] = iso && hudCfg.stretchSigns ? stretchList.filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
         .map((st) => { const p = project(st.sign.x, st.sign.y, SIGN_TOP_Z + 0.6 + isoWorld.groundZ(st.sign.x, st.sign.y)); return { text: st.name, sx: p.x, sy: p.y }; }) : [];
+      if (iso) {
+        for (const sg of limitSigns) {
+          if (Math.hypot(sg.x - focusX, sg.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) >= SIGN_LABEL_TILES) continue;
+          const p = project(sg.x, sg.y, SIGN_TOP_Z + 0.9 + isoWorld.groundZ(sg.x, sg.y));
+          signs.push({ text: `${sg.name.toUpperCase()}\nTOWN LIMITS`, sx: p.x, sy: p.y, colour: TOWN_LIMITS_LABEL });
+        }
+      }
       overlay.update({
         width: W, height: H, signs,
         // The meter's anchor: the horse while riding, you aboard for the mount meter.
@@ -1044,7 +1065,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           map: sim.map, config, seed: s.seed, tick: s.tick, towns, clockTo: rs?.clockTo, riderAlong,
           train: rs ? (s.world.trains.find((t) => t.id === rs.trainId) ?? null) : null, typeName: (type) => showNames ? config.values.trains[type]?.name ?? null : null,
         }) : null,
-        clock: rs && config.values.countdown.enabled ? { sec: rs.countdownSec, total: rs.countdownTotalSec, ...(rs.clockTo !== undefined ? { to: placeName(rs.clockTo) } : {}), ...(rs.law ? { law: placeName(rs.law.town) } : {}) } : null,
+        clock: rs && config.values.countdown.enabled ? { sec: rs.countdownSec, total: rs.countdownTotalSec, ...(rs.clockTo !== undefined ? { to: placeName(rs.clockTo) } : {}), ...(rs.clockTo !== undefined && rs.clockTo !== 'end' && townZones.some((z) => z.id === rs.clockTo) ? { label: `law boards at ${placeName(rs.clockTo)}` } : {}), ...(rs.law ? { law: placeName(rs.law.town) } : {}) } : null,
         heat: rs ? { now: rs.heat, cfg: config.values.heat } : null,
         wanted: { level: runWantedLevel(s, config), max: wantedCfg.maxLevel, practice: isPractice(config) },
         // The saved bank (a replay shows the bank its log started from, as it changed).
@@ -1053,7 +1074,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         alarm: now - alarmAt < ALARM_EDGE_MS,
         horse: horseLine,
         lootTotal: lootTotal && (now - lootTotal.at) / 1000 < lootTotalSec ? { title: lootTotal.title, detail: lootTotal.detail } : null,
-        place: place.banner,
+        place: townBanner ?? place.banner,
         debug: !showDebug ? null : [
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
           // While capped at 30 fps every frame takes about 33 ms, so count frames that missed the cap instead.

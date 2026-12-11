@@ -8,7 +8,8 @@
 // Committing while any car is inside a town's limits is witnessed: the run's heat starts at
 // `townLaw.witness.heatShare` of maxHeat. A train with lawmen aboard can still be committed to.
 import type { GameState, PlayerState, RunState, SimConfig, SimEvent, TrainState } from '../types';
-import { lawmanCar, makeLawman, toTrain, trainGrid } from '../world/guards';
+import { Space, lawmanCar, lawmenSeeOutside, makeLawman, toTrain, trainGrid } from '../world/guards';
+import { parseCarFrame, playerSpace } from '../world/separate';
 import type { MapTown, WorldMap } from '../world/map';
 import { routeOf, trainLengthOf } from '../world/trains';
 import { townInLimits } from '../world/yard';
@@ -142,10 +143,44 @@ export function townLawSystem(ctx: LawCtx): void {
     run.guards.splice(i, 1);
     ctx.emit({ type: 'LawmanSteppedOff', tick: state.tick, guard: g.id, town: town.id });
   }
+  lawSeesOutside(ctx, run, train, town);
   if (sweep.boarded.every(Boolean) && !run.guards.some((g) => g.law === town.id)) {
     delete run.law;
     ctx.emit({ type: 'LawLeft', tick: state.tick, town: town.id });
   }
+}
+
+/** The outside of a train: where the town sees you (inside a car it does not). */
+const OUTSIDE = new Set<number>([Space.Platform, Space.Ledge, Space.Coupling, Space.Roof]);
+
+/**
+ * Out on the train in town (Devlin, PR #92: too easy to dodge the lawmen out there): the player on a
+ * platform, the coupling, a ledge or a roof of a car inside the town's limits for
+ * `townLaw.outsideSeenSec` is seen, and the lawmen aboard come after them for as long as they stay out.
+ */
+function lawSeesOutside(ctx: LawCtx, run: RunState, train: TrainState, town: MapTown): void {
+  const { state, config } = ctx;
+  const law = config.values.townLaw!;
+  const sweep = run.law!;
+  if (law.outsideSeenTicks === undefined || (run.phase !== 'aboard' && run.phase !== 'extracting')) { sweep.outsideTicks = 0; return; }
+  const grid = trainGrid(config, train.cars);
+  let out: { p: PlayerState; car: number } | null = null;
+  for (const p of state.players) {
+    const f = parseCarFrame(p.placement.frame);
+    if (!f || f.trainId !== train.id || !run.players[p.id]) continue;
+    const space = playerSpace(state, config, p);
+    if (space === null || !OUTSIDE.has(space)) continue;
+    const d = train.d - toTrain(grid, f.car, p.placement.x);
+    if (d < town.d - law.limitsBeforeTiles || d > town.d + law.limitsAfterTiles) continue;
+    out = { p, car: f.car };
+    break;
+  }
+  if (!out) { sweep.outsideTicks = 0; return; }
+  sweep.outsideTicks = (sweep.outsideTicks ?? 0) + 1;
+  if (sweep.outsideTicks < Math.max(1, law.outsideSeenTicks)) return;
+  const { p, car } = out;
+  const alerted = lawmenSeeOutside(ctx, town.id, car, p.placement.x, p.placement.y, p.placement.layer === 'roof');
+  if (alerted > 0) ctx.emit({ type: 'LawSawYou', tick: state.tick, player: p.id, town: town.id, alerted });
 }
 
 /** A lawman caught this player: with `townLaw.catchEndsRun` the run ends `caught` once they are thrown off. */

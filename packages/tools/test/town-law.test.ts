@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { resolveMapGen, type MapDef } from '@train-robber/config';
 import { generateLine } from '@train-robber/mapgen';
 import {
-  createSim, heatBandIndex, lineTicksTo, lineDistanceAfter, routeOf, townYards, trackAt, trainLengthOf, trainSpeedNow,
+  carFrame, createSim, heatBandIndex, lineTicksTo, lineDistanceAfter, routeOf, townYards, trackAt, trainLengthOf, trainSpeedNow,
   type GameState, type SimEvent,
 } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -37,9 +37,13 @@ function ride(m: MapDef, pick: (s: GameState) => string, ticks: number, until?: 
 const towns = map.towns!.filter((t) => !t.end);
 
 describe('town law', () => {
-  it('is on in alpha-default with Devlin\'s numbers: 3 tiles/s through town, two lawmen at the front and one at the middle, a fourth at high heat', () => {
+  it('is on in alpha-default with Devlin\'s numbers: 3.5 tiles/s through town, lawmen at 1.75 tiles/s, two at the front and one at the middle, a fourth at high heat', () => {
     expect(law.enabled).toBe(true);
-    expect(law.yardSpeedTilesPerTick * config.values.sim.tickRateHz).toBe(3);
+    expect(law.yardSpeedTilesPerTick * config.values.sim.tickRateHz).toBeCloseTo(3.5, 9);
+    expect(law.walkTilesPerSec).toBe(1.75);
+    expect(law.outsideSeenSec).toBe(1.5);
+    expect(law.easeTiles).toBe(60);
+    expect(config.values.trains['mail-express']!.carCount).toBe(5);
     expect(law.boardAt).toEqual([0, 0, 0.5]);
     expect(law.boardAtByHeatBand[2]).toEqual([0.67]);
     // The PR #69 stopgap is off by default.
@@ -54,12 +58,29 @@ describe('town law', () => {
     expect(y.b).toBe(t.d + law.limitsAfterTiles + law.yardTailTiles);
     const sim = createSim({ config, map, seed, playerIds: [1] });
     const train = (sim.state as GameState).world.trains[0]!;
-    expect(trainSpeedNow(sim.map, config, { ...train, d: y.a - 1 })).toBeCloseTo(9, 9);
-    expect(trainSpeedNow(sim.map, config, { ...train, d: t.d })).toBeCloseTo(3, 9);
-    expect(trainSpeedNow(sim.map, config, { ...train, d: y.b + 1 })).toBeCloseTo(9, 9);
+    const ease = law.easeTiles!, yard = law.yardSpeedTilesPerTick * 60;
+    const speed = (d: number) => trainSpeedNow(sim.map, config, { ...train, d });
+    expect(speed(y.a - ease - 1)).toBeCloseTo(9, 9);
+    expect(speed(y.a)).toBeCloseTo(yard, 6);
+    expect(speed(t.d)).toBeCloseTo(yard, 9);
+    expect(speed(y.b)).toBeCloseTo(yard, 6);
+    expect(speed(y.b + ease + 1)).toBeCloseTo(9, 9);
+    // It eases (Devlin, PR #92): slowing down steadily before the near sign, speeding up steadily after the yard.
+    let last = Infinity;
+    for (let d = y.a - ease; d <= y.a; d += 5) { const v = speed(d); expect(v).toBeLessThanOrEqual(last + 1e-9); expect(v).toBeGreaterThanOrEqual(yard - 1e-9); last = v; }
+    expect(speed(y.a - ease / 2)).toBeGreaterThan(yard + 1);
+    expect(speed(y.a - ease / 2)).toBeLessThan(9 - 1);
+    // Step by step, the train never jumps more than a little speed between ticks.
+    const v0 = config.values.trains['mail-express']!.speedTilesPerTick;
+    let d = y.a - ease - 30, prev = v0;
+    while (d < y.b + ease + 30) {
+      const nd = lineDistanceAfter(map, config, v0, lineTicksTo(map, config, v0, d) + 1);
+      expect(Math.abs((nd - d) - prev)).toBeLessThan(0.002);
+      prev = nd - d; d = nd;
+    }
     // Time and distance agree through a yard.
     const v = config.values.trains['mail-express']!.speedTilesPerTick;
-    for (const d of [y.a - 50, y.a + 10, t.d, y.b - 1, y.b + 300]) expect(lineDistanceAfter(map, config, v, lineTicksTo(map, config, v, d))).toBeCloseTo(d, 6);
+    for (const d of [y.a - 50, y.a - ease / 2, y.a + 10, t.d, y.b - 1, y.b + ease / 3, y.b + 300]) expect(lineDistanceAfter(map, config, v, lineTicksTo(map, config, v, d))).toBeCloseTo(d, 6);
     expect(lineTicksTo(map, config, v, y.b) - lineTicksTo(map, config, v, y.a)).toBeCloseTo((y.b - y.a) / law.yardSpeedTilesPerTick, 6);
   });
 
@@ -87,7 +108,7 @@ describe('town law', () => {
     expect(s.run?.law).toBeUndefined();
     expect(s.run?.guards.some((g) => g.law !== undefined)).toBe(false);
     // Each stepped off at the far sign, inside the town's yard: the train was still slow.
-    expect(trainSpeedNow(createSim({ config, map, seed, playerIds: [1] }).map, config, train)).toBeCloseTo(3, 9);
+    expect(trainSpeedNow(createSim({ config, map, seed, playerIds: [1] }).map, config, train)).toBeCloseTo(3.5, 9);
     // About a minute aboard each, walking ~3 cars (Devlin's numbers).
     const lastOn = boarded[0]!.tick, firstOff = off[0]!.tick;
     expect((firstOff - lastOn) / 60).toBeGreaterThan(30);
@@ -147,6 +168,36 @@ describe('town law', () => {
     expect(cars.length).toBe(4);
     expect(Math.max(...cars)).toBeGreaterThan(cars[2]!);
   }, 60_000);
+
+  it('out on the train inside a town\'s limits, the lawmen aboard see you after outsideSeenSec and come after you; inside the car they do not', () => {
+    const town = towns[0]!;
+    const aboard = (y: number) => {
+      const r = ride(map, (st) => {
+        const t = st.world.trains[0]!;
+        st.world.trains.splice(1);
+        // The front lawmen are aboard; the last mail car is still inside the near sign.
+        t.d = town.d + 110;
+        return t.id;
+      }, 1);
+      r.s.run!.phase = 'aboard';
+      r.s.world.horses[0]!.mode = 'away';
+      // The last car, far from the lawmen at the front: only the town law rule can see you there.
+      const last = r.train.cars.length - 2;
+      r.s.players[0]!.placement = { frame: carFrame(r.train.id, last), x: 10.5, y, layer: 'interior' };
+      const ev: SimEvent[] = [];
+      const from = r.s.tick;
+      for (let i = 0; i < 60 * 2.5; i++) ev.push(...r.sim.step([]).events);
+      return { ...r, ev, from };
+    };
+    const out = aboard(-0.05);
+    const saw = out.ev.find((e): e is Extract<SimEvent, { type: 'LawSawYou' }> => e.type === 'LawSawYou');
+    expect(saw).toMatchObject({ town: town.id });
+    // Not at once: long enough to cross a coupling first.
+    expect(saw!.tick - out.from + 1).toBeGreaterThanOrEqual(law.outsideSeenSec! * config.values.sim.tickRateHz);
+    expect(out.s.run!.guards.filter((g) => g.law === town.id).every((g) => g.state === 'alert')).toBe(true);
+    const inside = aboard(3.5);
+    expect(inside.ev.some((e) => e.type === 'LawSawYou')).toBe(false);
+  });
 
   it('the commit prompt waits for E inside a town\'s limits: no timer, no close-range commit', () => {
     expect(heldInTown(config)).toBe(true);
