@@ -221,6 +221,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Toggles; the view can start top-down with ?view=topdown.
   let mode: ViewMode = params.get('view') === 'topdown' ? 'topdown' : 'iso';
   let zoom = DEFAULT_ZOOM;
+  /** hud.stretchZoom `auto`: the zoom the view is easing to after riding into a stretch; a zoom key or the wheel drops it. */
+  let autoZoomTo: number | null = null;
   // The debug panel and the minimap are alpha and debugging aids, so they start hidden
   // (Devlin, 2026-10-13): ` and M toggle them, and ?debug=on / ?minimap=on start them shown.
   let showDebug = params.get('debug') === 'on';
@@ -306,6 +308,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const onView = (a: ViewAction) => {
     if (a === 'zoomIn' || a === 'zoomOut') {
       const dir = a === 'zoomIn' ? 1 : -1;
+      autoZoomTo = null;
       zoom = zoomLocked ? stepRunZoom(zoom, dir, runZoom(mode), runZoomRange) : Math.max(ridingFloor, stepZoom(zoom, dir));
     }
     else if (a === 'toggleView') { mode = mode === 'iso' ? 'topdown' : 'iso'; if (zoomLocked) zoom = runZoom(mode); }
@@ -337,6 +340,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const keyboard = new KeyboardSource(onView);
   addEventListener('wheel', (e) => {
     const z = zoom * (e.deltaY > 0 ? 0.9 : 1 / 0.9);
+    autoZoomTo = null;
     zoom = zoomLocked ? clampRunZoom(z, runZoom(mode), runZoomRange) : Math.max(ridingFloor, clampZoom(z));
   }, { passive: true });
   const mapper = new InputMapper();
@@ -667,6 +671,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const focus: TrainFocus = { committed: s.run?.trainId ?? null, candidate, switchAge: switchAge < SWITCH_FLASH_SEC ? switchAge : null };
       if ((phase !== 'idle') !== zoomLocked) {
         zoomLocked = phase !== 'idle';
+        autoZoomTo = null;
         if (zoomLocked) { ridingZoom = zoom; zoom = runZoom(mode); } else zoom = ridingZoom;
       }
 
@@ -675,7 +680,13 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const focusX = ridden?.x ?? aboardAt?.x ?? cam.x;
       const place = stretches.update(focusX, now / 1000, dt);
       if (mode === 'iso' && hudCfg.stretchZoom !== 'off' && place.zoomFloor > 0) {
-        if (hudCfg.stretchZoom === 'auto' && !zoomLocked && place.entered) zoom = hudCfg.stretchZoomOut[place.current!.profile] ?? zoom;
+        if (hudCfg.stretchZoom === 'auto' && !zoomLocked && place.entered) autoZoomTo = hudCfg.stretchZoomOut[place.current!.profile] ?? null;
+        // Ease to it over stretchZoomEaseSec rather than jumping (Devlin, PR #69: the auto change felt jumpy).
+        if (autoZoomTo !== null && !zoomLocked) {
+          const ease = hudCfg.stretchZoomEaseSec;
+          zoom = ease > 0 ? zoom + (autoZoomTo - zoom) * (1 - Math.exp(-(3 / ease) * dt)) : autoZoomTo;
+          if (Math.abs(zoom - autoZoomTo) < 1e-3) { zoom = autoZoomTo; autoZoomTo = null; }
+        }
         if (zoom < place.zoomFloor) zoom = place.zoomFloor;
       }
 
