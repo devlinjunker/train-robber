@@ -55,6 +55,7 @@ const base = {
   hud: { showTrainNames: true, showTownEta: false, lootTotalSec: 4 },
   camera: { scoutZoomOnlyStill: false, ridingMinZoom: 0.5, stillTilesPerSec: 0.5 },
   audio: { volume: 1, tickVolume: 1, tickEverySec: 30, finalCountdownSec: 30, finalTickEverySec: 1 },
+  trainApproach: { sound: true, volume: 1, triggerTiles: 40, whistle: true, whistleTiles: 18, edgeGlow: true, holdSec: 1.5 },
   wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'per-day', decayPerDay: 1, practiceMoves: false },
   outcomePolicy: {
     died: { bankRunLoot: false, wantedDelta: 0, heatRoll: true, bankLossFraction: 0, reset: [] },

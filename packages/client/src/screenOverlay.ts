@@ -2,6 +2,7 @@
 // and speed readout above the horse, and edge arrows with distances to trains and the next town.
 import { Container, Graphics, Text } from 'pixi.js';
 import type { BoardingCheck } from '@train-robber/sim';
+import type { ApproachCue } from './approach';
 import { COMMITTED_COLOUR, GOOD_COLOUR, landingCue, LANDING_CUE_SEC, speedLabel, SWITCH_CANDIDATE_COLOUR } from './cues';
 
 /**
@@ -84,6 +85,10 @@ export interface ScreenOverlayInput {
   lostLoot?: { x: number; y: number; detail: string; ageSec: number; sec: number; title?: string } | null;
   /** The grace text ("OUT OF TIME: jump now! 2.1 s") over the mount meter while grace holds expiry, or null. */
   overtime?: string | null;
+  /** Glows on the screen edge where a train is about to come into view (approach.ts). */
+  approach?: readonly ApproachCue[];
+  /** A clock in seconds, for the glow's pulse. */
+  timeSec?: number;
 }
 
 const style = (size: number, fill = 0xffffff) => ({ fill, fontSize: size, fontFamily: 'monospace', fontWeight: 'bold' as const, stroke: { color: 0x000000, width: 4 } });
@@ -95,6 +100,7 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   const speed = new Text({ text: '', style: style(18) });
   speed.anchor.set(0.5, 0);
   const arrows = new Graphics();
+  const approachGlow = new Graphics();
   const labels: Text[] = [];
   // The landing banner over the player: big green PERFECT or smaller amber GOOD, then the stumble bar.
   const banner = new Text({ text: '', style: style(40) });
@@ -112,12 +118,13 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   lostDetail.anchor.set(0.5, 0);
   const overtime = new Text({ text: '', style: style(22, 0xff3b30) });
   overtime.anchor.set(0.5, 1);
-  root.addChild(cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail);
+  root.addChild(approachGlow, cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail);
 
   return {
     root,
     update(input) {
       drawDistanceCue(cueLine, cueLabel, input.distanceCue ?? null);
+      drawApproachGlow(approachGlow, input.approach ?? [], input.width, input.height, input.timeSec ?? 0);
       meter.clear();
       speed.visible = false;
       overtime.visible = false;
@@ -269,6 +276,34 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
 }
 
 const CUE_COLOUR = 0xffffff;
+/**
+ * The approach glow: engine-lamp orange over a dark shadow, so it reads on pale sand and dark
+ * ground alike, pulsing like an engine's chuff.
+ */
+const APPROACH_COLOUR = 0xff8a1e, APPROACH_PULSE_HZ = 1.6, APPROACH_SPAN = 200, APPROACH_DEPTH = 40;
+
+/**
+ * A glow hugging the screen edge where a train is about to come in: a dark shadow, stacked orange
+ * half-ellipses brighter toward the edge, and a bright bar on the edge itself. It grows and brightens
+ * as the train nears.
+ */
+export function drawApproachGlow(g: Graphics, cues: readonly ApproachCue[], w: number, h: number, timeSec: number): void {
+  g.clear();
+  const pulse = 0.7 + 0.3 * Math.sin(timeSec * Math.PI * 2 * APPROACH_PULSE_HZ);
+  for (const c of cues) {
+    const s = Math.max(0, Math.min(1, c.strength));
+    // Which edge: the one the point sits on (a corner counts as a side edge).
+    const vertical = c.x <= 0 || c.x >= w;
+    const span = APPROACH_SPAN * (0.6 + 0.4 * s), depth = APPROACH_DEPTH * (0.6 + 0.4 * s);
+    const ell = (k: number) => g.ellipse(c.x, c.y, vertical ? depth * k : span * k, vertical ? span * k : depth * k);
+    ell(1.15).fill({ color: 0x000000, alpha: 0.12 + 0.18 * s });
+    for (let i = 3; i >= 1; i--) ell(i / 3).fill({ color: APPROACH_COLOUR, alpha: (0.12 + 0.2 * s) * pulse });
+    const bar = 4 + 3 * s, half = span * 0.6;
+    if (vertical) g.rect(c.x <= 0 ? 0 : w - bar, c.y - half, bar, half * 2);
+    else g.rect(c.x - half, c.y <= 0 ? 0 : h - bar, half * 2, bar);
+    g.fill({ color: 0xffd27a, alpha: (0.5 + 0.5 * s) * pulse });
+  }
+}
 
 /** Slide a centred label back inside the screen, with a small margin. */
 function keepOnScreen(label: Text, w: number, h: number): void {

@@ -385,6 +385,27 @@ export const GameSchema = z.object({
     /** Tick spacing in the final countdown. */
     finalTickEverySec: z.number().min(0),
   }).strict(),
+  /**
+   * Warning that a train is about to come into view (client only; U still mutes): a low rumble
+   * that grows as an off-screen train closes on the edge of the view, one distant whistle when it
+   * is close, and a soft glow on the screen edge where it will come in (Devlin, 2026-12-11).
+   */
+  trainApproach: z.object({
+    /** Play the rumble and whistle (false: silent warning, the glow alone if it is on). */
+    sound: z.boolean(),
+    /** Rumble and whistle loudness at the edge of the view, times `audio.volume` (1 = normal). */
+    volume: z.number().min(0),
+    /** A train closing on the view starts to rumble this many tiles beyond the screen edge. */
+    triggerTiles: positive,
+    /** Sound the distant whistle once per approach. */
+    whistle: z.boolean(),
+    /** The whistle sounds this many tiles beyond the screen edge (at most `triggerTiles`). */
+    whistleTiles: z.number().min(0),
+    /** Glow on the screen edge where the train will come in. */
+    edgeGlow: z.boolean(),
+    /** Seconds the rumble takes to fade after the train comes on screen (0: stops at once). */
+    holdSec: z.number().min(0),
+  }).strict(),
   /** Catalogs merged in from cell-types.json, items.json, loot-tables.json and car-templates.json. */
   cellTypes: z.array(CellTypeSchema).min(1),
   items: z.record(ItemSchema),
