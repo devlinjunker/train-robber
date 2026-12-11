@@ -51,7 +51,8 @@ describe('experiments in the browser', () => {
     expect([q.get('exp'), q.get('setup')]).toEqual(['towns-abcd', 'mid']);
     expect(decodeExperiment(q.get('xp')!)).toEqual(exp);
     const repo = new URLSearchParams(playQuery(exp, 'tight', { preset: 'medium-run' }, false));
-    expect([repo.get('preset'), repo.getAll('set'), repo.get('map'), repo.has('xp')]).toEqual(['medium-run', ['countdown.scale=2'], null, false]);
+    // A setup naming no map plays on alpha-flats, not the game's default open line.
+    expect([repo.get('preset'), repo.getAll('set'), repo.get('map'), repo.has('xp')]).toEqual(['medium-run', ['countdown.scale=2'], 'alpha-flats', false]);
     expect(() => playQuery(exp, 'nope', undefined, false)).toThrow(/no setup nope/);
     // A page opened from a PR link passes the PR on, so the runs are tagged with it.
     expect(new URLSearchParams(playQuery(exp, 'tight', undefined, false, 46)).get('pr')).toBe('46');
@@ -70,6 +71,10 @@ describe('experiments in the browser', () => {
     expect(experimentNumber('wanted', rs)).toBe('2.0 → 2.5');
     expect(experimentNumber('lootLost', rs)).toBe('$20');
     expect(experimentNumber('wanted', [{ wantedLevel: 2, wantedAfter: 2 }] as unknown as RunRecord[])).toBe('2.0');
+    // M6b: the heat roll counts only runs that rolled (null = off for that outcome, missing = older record).
+    const rolls = [{ heatRoll: { chance: 0.2, hit: false } }, { heatRoll: { chance: 0.6, hit: true } }, { heatRoll: null }, {}] as unknown as RunRecord[];
+    expect(experimentNumber('heatRoll', rolls)).toBe('40%, 1 of 2 hit');
+    expect(experimentNumber('heatRoll', rolls.slice(2))).toBe('–');
   });
 
   it('an incoming experiment is added once, asks on a clash, and a repo one stays put', () => {

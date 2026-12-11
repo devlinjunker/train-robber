@@ -46,6 +46,6 @@
           "rivers": [0, 0], "riverBeside": 0, "cuts": [1, 1], "besideTrack": [1, 2], "ridges": [1, 3] }
       }
     },
-    "towns": { "count": [1, 2], "along": [0.3, 0.9], "minGapTiles": 1200, "clearingRadiusTiles": 18, "gapTiles": 8 }
+    "towns": { "count": [1, 2], "along": [0.3, 0.9], "minGapTiles": 1200, "clearingRadiusTiles": 18, "gapTiles": 8, "sizeWeights": { "halt": 1, "village": 2, "town": 1 }, "endTowns": true }
   }
 }

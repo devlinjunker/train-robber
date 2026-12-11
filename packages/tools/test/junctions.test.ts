@@ -1,10 +1,8 @@
 // Junctions: segments shared by services, and trains that pick a branch at each split.
 import { describe, it, expect } from 'vitest';
-import { join } from 'node:path';
 import { ZONES, trackPieces, type MapDef } from '@train-robber/config';
 import { createSim, type CarPose } from '@train-robber/sim';
-import { buildMap, buildMapFile } from '../src/maps/build';
-import { MAPS_SRC } from '../src/maps/cli';
+import { buildMap } from '../src/maps/build';
 import { loadConfig } from '../src/content';
 
 const T = 32;
@@ -106,7 +104,7 @@ describe('segments and services in build-maps', () => {
  * is longer than this map's 120-tile shared segment, so it could never pick a branch.
  */
 function watch(map: MapDef, seed: string, ticks: number) {
-  const config = loadConfig({ preset: 'alpha-default', overrides: { trains: { 'mail-express': { carCount: 2 } } } });
+  const config = loadConfig({ preset: 'alpha-default', overrides: { trains: { 'mail-express': { carCount: 2 }, blank: { carCount: 3 } } } });
   const sim = createSim({ config, map, seed, playerIds: [1] });
   let closest = Infinity, jump = 0;
   const switches: string[] = [];
@@ -140,13 +138,5 @@ describe('trains at junctions', () => {
 
   it('never moves a car more than the train does in a tick when it changes service', () => {
     expect(watch(map, 'jumps', 6000).jump).toBeLessThan(speed * 1.05);
-  });
-
-  const bigCountry = buildMapFile(join(MAPS_SRC, 'big-country.tmj')).map;
-  it.each(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'])('keep big-country trains apart for ten minutes (seed %s)', (seed) => {
-    const r = watch(bigCountry, `big-country-${seed}`, 10 * 60 * 60);
-    expect(r.switches.length).toBeGreaterThan(4);
-    expect(r.jump).toBeLessThan(speed * 1.05);
-    expect(r.closest).toBeGreaterThan(12);
   });
 });

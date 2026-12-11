@@ -12,7 +12,7 @@ import { createSceneryLayers } from './scenery';
 import { mapTiles, type MapTiles } from '../tiles';
 import { createGroundCover } from './groundCover';
 import { createRocks } from './rocks';
-import { DepthBands, freshlyBuilt, regionSize, type Chunk, type TileBox } from './cells';
+import { BuildPacer, DepthBands, regionSize, setWarmUp, type Chunk, type TileBox } from './cells';
 import { Overdraw, type Mover } from './overdraw';
 import { createHeightField, createHeightLayer } from './height';
 import { createMud } from './mud';
@@ -41,14 +41,15 @@ function urlNumber(name: string, fallback: number, min: number): number {
 }
 /**
  * `?farDetail=off` hides grass, scrub, bushes and flowers at zoom 0.35 and below (the farthest Q
- * step, and the wheel past it); `?farDetail=<zoom>` hides them at that zoom and below. Shown at
- * every zoom by default (Devlin's PR #42 playtest: a setting to try).
+ * step, and the wheel past it); `?farDetail=<zoom>` hides them at that zoom and below. Given in the
+ * URL it wins over the graphics level's `farDetailZoom` (graphics.ts); null when not given.
  */
 const urlFlag = (name: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(name));
 const FAR_DETAIL_ZOOM = (() => {
   const raw = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('farDetail');
   if (raw === 'off') return 0.35;
-  const v = raw === null ? NaN : Number(raw);
+  if (raw === null) return null;
+  const v = Number(raw);
   return Number.isFinite(v) && v > 0 ? v : 0;
 })();
 export const CAR_COLOURS: Record<string, number> = { engine: 0x4a4a58, caboose: 0xa83a2a, 'mail-car': 0x9a5534, 'blank-car': 0x86604a, 'small-mail-car': 0x9a5534, 'small-blank-car': 0x86604a };
@@ -80,11 +81,14 @@ const CULL_SNAP = 12, CULL_MARGIN = 6;
  * faster (riding fast at 0.25x, worst repack 67 ms with 48 and one at a time, 27 ms with 16 and two).
  */
 const LAND_BAND_DEPTH = 16, LAND_BANDS_PER_FRAME = 2;
+/**
+ * How far past the culled view a streamed map's chunks, and the heights over them, are made ready
+ * ahead of time. Regions are built up to 24 tiles past the view (cells.ts LazyChunks), are 48
+ * tiles across and read a dozen tiles round themselves, so heights are ready 96 tiles out; working
+ * those out reads tiles a few further still, so the chunks are ready a chunk beyond that.
+ */
+const CHUNK_PREFETCH_TILES = 160, HEIGHT_PREFETCH_TILES = 96;
 const overlapsBox = (a: TileBox, b: TileBox) => a.x1 >= b.x0 && a.x0 <= b.x1 && a.y1 >= b.y0 && a.y0 <= b.y1;
-/** On big maps, how long a frame may spend building regions that are near the view but not on it yet. */
-const BUILD_MS_PER_FRAME = 4;
-/** Milliseconds a frame may spend triangulating freshly built pieces ahead of drawing them. */
-const WARM_MS_PER_FRAME = 2;
 const HIDDEN_HEIGHTS = [0.6, 1.6], CUTOUT_RADIUS = 2.55;
 /**
  * Seeing the gap to the train (Devlin, 2026-10-12, in place of a line and a number): within
@@ -118,6 +122,8 @@ export interface WorldSceneInput {
   trainId: string | null;
   rangeTiles: number;
   timeSec: number;
+  /** How long the last frame took, in milliseconds (the ticker's elapsedMS): paces building ahead of the view. */
+  frameMs?: number;
   /**
    * The car the player is aboard, drawn open, and the player's world position in it. Up on its roof
    * (`roof`) or on a ladder (`climb`, 0 at the foot to 1 at the top) the car stays closed and the
@@ -189,6 +195,10 @@ export interface WorldScene {
   /** What the blocked ground nearest a world point, within `reach` tiles, is drawn as: for the crash notice. */
   obstacleAt(x: number, y: number, reach: number): ObstacleKind;
   update(input: WorldSceneInput): void;
+  /** The ground and the land layers, children of `root`, that the graphics level may draw at a lower resolution. */
+  back: { ground: Container; land: Container; front: Container };
+  /** Grass, scrub, bushes and flowers are hidden at this zoom and below (0: always shown); set by the graphics level, `?farDetail=` overrides it. */
+  farDetailZoom: number;
 }
 
 /** Whether a slice's screen box (roughly) can overlap the hole, so it needs the hole cut in it. */
@@ -315,6 +325,13 @@ export function drawQuestion(g: Graphics, x: number, y: number, colour: number, 
   g.circle(x, y + 6 * s, 1.6 * s).fill(0x111111);
 }
 
+/** A speech bubble with three dots, in screen pixels centred on (x, y): two guards stopped to talk. */
+export function drawTalk(g: Graphics, x: number, y: number, s = 1): void {
+  g.roundRect(x - 13 * s, y - 9 * s, 26 * s, 17 * s, 7 * s).fill({ color: 0xffffff }).stroke({ width: 2 * s, color: 0x111111, alpha: 0.8 });
+  g.moveTo(x - 4 * s, y + 8 * s).lineTo(x - 7 * s, y + 14 * s).lineTo(x + 2 * s, y + 8 * s).closePath().fill({ color: 0xffffff });
+  for (const dx of [-6, 0, 6]) g.circle(x + dx * s, y - 0.5 * s, 2 * s).fill(0x111111);
+}
+
 /** An ear in a round badge, in screen pixels centred on (x, y): a guard heard you. */
 export function drawEar(g: Graphics, x: number, y: number, colour: number, s = 1): void {
   g.circle(x, y, 11 * s).fill({ color: colour }).stroke({ width: 2 * s, color: 0x111111, alpha: 0.8 });
@@ -326,6 +343,14 @@ export function drawEar(g: Graphics, x: number, y: number, colour: number, s = 1
   // The inner fold.
   g.moveTo(x - 0.5 * s, y - 2 * s).bezierCurveTo(x, y - 5 * s, x + 3.5 * s, y - 4 * s, x + 3 * s, y - 1 * s)
     .stroke({ width: 2 * s, color: 0x111111, cap: 'round' });
+}
+
+/** A red eye in a small dark badge, in screen pixels centred on (x, y): this guard went alert and remembers you for the rest of the run (M6b). */
+export function drawEye(g: Graphics, x: number, y: number, s = 1): void {
+  g.circle(x, y, 8 * s).fill({ color: 0x1b1b1b }).stroke({ width: 1.5 * s, color: 0xff3b30 });
+  g.moveTo(x - 6 * s, y).bezierCurveTo(x - 3 * s, y - 4.5 * s, x + 3 * s, y - 4.5 * s, x + 6 * s, y)
+    .bezierCurveTo(x + 3 * s, y + 4.5 * s, x - 3 * s, y + 4.5 * s, x - 6 * s, y).fill({ color: 0xffffff });
+  g.circle(x, y, 2.4 * s).fill({ color: 0xff3b30 });
 }
 
 /** A guard: a dark uniform turned the way it faces, a hat with a brim toward its face, and its shadow. */
@@ -354,6 +379,8 @@ function drawHorse(g: Graphics, h: ActorPose, flash: number | null, muddiness: n
 export function createWorldScene(map: MapDef, content: SceneContent, scenery: SceneryDef | null = null, groundCover: number | null = null, warmUp: ((ctx: GraphicsContext) => void) | null = null): WorldScene {
   const root = new Container();
   root.label = 'iso-world';
+  // Regions built ahead of the view are triangulated before they join it (cells.ts setWarmUp).
+  setWarmUp(warmUp ? (g) => warmUp(g.context) : null);
   // What moves (the horse, the player, cars) sorts in `objects`. Static pieces that sort with
   // them (hills, mesas, boulders, trees) sort once in `land`, drawn under it, with copies over
   // the movers where they cover them (see overdraw.ts).
@@ -372,11 +399,12 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   // Pieces that sort with the movers get copies over them (overdraw.ts); it hears about pieces built and dropped later.
   let overdraw: Overdraw | null = null;
   const sortedHooks = { onBuild: (cs: Chunk[]) => overdraw?.add(cs.map((c) => c.g)), onDrop: (cs: Chunk[]) => overdraw?.remove(cs.map((c) => c.g)) };
+  const groundHooks = { ...sortedHooks, onBuild: (cs: Chunk[]) => overdraw?.add(cs.map((c) => c.g), true) };
   const treeHooks = { onBuild: (gs: Graphics[]) => overdraw?.add(gs), onDrop: (gs: Graphics[]) => overdraw?.remove(gs) };
   const sceneryLayers = scenery ? createSceneryLayers(map, scenery, land, field.raised ? field.surfaceZ : undefined, region, treeHooks, tiles) : null;
   const cover = groundCover === null ? null : createGroundCover(map, groundCover, region, tiles);
   const ground = new Container();
-  if (cover) ground.addChild(cover.layer);
+  if (cover) ground.addChild(cover.layer, cover.simpleLayer);
   if (sceneryLayers) ground.addChild(sceneryLayers.ground);
   // Raised tiles get their spots and puddles from the height layer, on the slope.
   const { layer: terrain, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles);
@@ -390,14 +418,35 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   mapOverlay.visible = false;
   // Forest tiles are blocked too, but draw as trees on forest floor, not boulders.
   const forest = scenery ? (x: number, y: number) => tiles.forest(x, y) : undefined;
-  const heights = createHeightLayer(map, field, land, forest, region, sortedHooks, tiles);
+  const heights = createHeightLayer(map, field, land, forest, region, groundHooks, tiles);
   const rocks = createRocks(map, land, field, forest, region, sortedHooks, tiles);
   const mesas = createMesas(map, field, land, () => rocks.chunks, objects, lazyDraw, sortedHooks);
   const mud = createMud();
+  // Towns (G6): the street and platforms flat under everything, the buildings sorted in `land`.
   const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined);
-  root.addChild(terrain, mapOverlay, mud.prints, shadows, floors, towns, land, objects, zoneOverlay, markers, mesas.masks);
-  overdraw = new Overdraw(objects, mesas.masks);
-  overdraw.add([...heights.chunks, ...rocks.chunks, ...mesas.chunks].map((c) => c.g));
+  // The edge glow lies under the cars' platforms and ledges; cones, rings and the open car's floor over them.
+  const glowG = new Graphics();
+  // The ground and the land are each one container, so the graphics level can draw them at a lower
+  // resolution than the trains, figures and text (gameClient.ts, LowResPass): the ground under
+  // everything, the land (towns, hills, rocks, mesas, trees) between the cars' floors and the cars.
+  // The overdraw copies in `objects` get their own masks.
+  const groundBack = new Container(), landBack = new Container(), overdrawMasks = new Container();
+  groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';
+  groundBack.addChild(terrain, mapOverlay, mud.prints);
+  landBack.addChild(towns.flat, land);
+  if (towns.buildings.length) land.addChild(...towns.buildings);
+  // What moves and the marks over it (cars, horse, figures, overdraw copies, cones, markers) are one
+  // container too, with every mask they use, keeping their masks in one place (tried lowering it too; it saved little, Devlin, PR #83).
+  const frontBack = new Container(), holeMasks = new Container();
+  frontBack.label = 'iso-front-back'; holeMasks.label = 'hole-masks';
+  // The mesa hole's masks go with `objects`, where a cut mesa piece moves while cut: a mask in the
+  // lowered land's texture pass no longer reached it and the hole vanished (Devlin, PR #83).
+  frontBack.addChild(objects, zoneOverlay, markers, overdrawMasks, holeMasks, mesas.masks);
+  root.addChild(groundBack, shadows, glowG, floors, landBack, frontBack);
+  overdraw = new Overdraw(objects, overdrawMasks);
+  overdraw.add(heights.chunks.map((c) => c.g), true);
+  overdraw.add([...rocks.chunks, ...mesas.chunks].map((c) => c.g));
+  overdraw.add(towns.buildings);
   if (sceneryLayers) overdraw.add(sceneryLayers.trees);
   const dust = createDust(content.boostDust ?? 1);
   objects.addChild(mud.clods, dust.puffs);
@@ -420,7 +469,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       g = new Graphics(); slicePool.push(g); objects.addChild(g);
       // Remember the piece's own context now: it may show shared cached car drawings later.
       owned.set(g, g.context);
-      const m = new Graphics(); holes.push(m); holed.push(false); root.addChild(m);
+      const m = new Graphics(); holes.push(m); holed.push(false); holeMasks.addChild(m);
     }
     const m = holes[used]!;
     m.clear();
@@ -439,42 +488,63 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
     if (g.context !== ctx) { g.context = ctx; g.position.set(0, 0); }
     ctx.clear();
   };
-  // Car slice drawings by template, slice, colour, door state and angle (to SLICE_ANGLE_STEP),
-  // drawn round the slice centre. Ones unused for a while go once there are too many.
-  const sliceCache = new Map<string, { ctx: GraphicsContext; frame: number }>();
+  // Drawings that only turn with their car (slices, ladders, platforms, interior boxes), cached
+  // by shape and angle (to SLICE_ANGLE_STEP) and drawn round the origin: the piece showing one is
+  // moved to its place, so nothing is triangulated or uploaded again. Ones unused for a while go
+  // once there are too many.
+  const drawCache = new Map<string, { ctx: GraphicsContext; frame: number }>();
   let frameNo = 0;
-  const sliceContext = (template: string, s: CarSlice, colour: number, doors: DoorSpan[], shut: boolean): GraphicsContext => {
-    const step = SLICE_ANGLE_STEP, k = Math.round(Math.atan2(s.box.uy, s.box.ux) / step);
-    const key = `${template}|${s.along0}|${s.along1}|${s.box.halfWidth}|${colour}|${shut ? 1 : 0}|${k}`;
-    let e = sliceCache.get(key);
+  const angleStep = (ux: number, uy: number) => Math.round(Math.atan2(uy, ux) / SLICE_ANGLE_STEP);
+  const cached = (key: string, draw: (ctx: GraphicsContext) => void): GraphicsContext => {
+    let e = drawCache.get(key);
     if (!e) {
       const ctx = new GraphicsContext();
-      const box: Box = { ...s.box, x: 0, y: 0, ux: Math.cos(k * step), uy: Math.sin(k * step) };
-      drawSliceBody(ctx, s, box, colour, doors, shut);
-      sliceCache.set(key, e = { ctx, frame: frameNo });
-      if (sliceCache.size > SLICE_CACHE_MAX) {
-        for (const [k2, v] of sliceCache) if (frameNo - v.frame > 2) { v.ctx.destroy(); sliceCache.delete(k2); }
+      draw(ctx);
+      drawCache.set(key, e = { ctx, frame: frameNo });
+      if (drawCache.size > SLICE_CACHE_MAX) {
+        for (const [k2, v] of drawCache) if (frameNo - v.frame > 2) { v.ctx.destroy(); drawCache.delete(k2); }
       }
     }
     e.frame = frameNo;
     return e.ctx;
   };
+  const sliceContext = (template: string, s: CarSlice, colour: number, doors: DoorSpan[], shut: boolean): GraphicsContext => {
+    const k = angleStep(s.box.ux, s.box.uy);
+    return cached(`${template}|${s.along0}|${s.along1}|${s.box.halfWidth}|${colour}|${shut ? 1 : 0}|${k}`, (ctx) => {
+      const box: Box = { ...s.box, x: 0, y: 0, ux: Math.cos(k * SLICE_ANGLE_STEP), uy: Math.sin(k * SLICE_ANGLE_STEP) };
+      drawSliceBody(ctx, s, box, colour, doors, shut);
+    });
+  };
+  /** A car at the origin, turned to its angle step: what the cached drawings are drawn against. */
+  const atOrigin = (car: CarPose, k: number): CarPose => ({ ...car, x: 0, y: 0, ux: Math.cos(k * SLICE_ANGLE_STEP), uy: Math.sin(k * SLICE_ANGLE_STEP) });
+  // Each car's platforms, ledges and coupling: its own piece under the cars, showing a cached drawing.
+  const outsides = new Container();
+  const outsidePool: Graphics[] = [];
+  let usedOutsides = 0;
+  root.addChildAt(outsides, root.getChildIndex(floors));
   let used = 0;
   let lastFadeSec = 0;
 
   let culledView: TileBox | null = null, building = false;
+  const pacer = new BuildPacer();
   const blockedZone = map.zoneLegend.indexOf('blocked');
   const obstacleTiles: ObstacleTiles = {
     blocked: (x, y) => x >= 0 && y >= 0 && x < tiles.cols && y < tiles.rows && tiles.zone(x, y) === blockedZone,
     forest: (x, y) => tiles.forest(x, y),
     mesa: (x, y) => field.plateauOf(x, y) >= 0,
   };
-  return {
+  const scene: WorldScene = {
+    farDetailZoom: 0,
+    back: { ground: groundBack, land: landBack, front: frontBack },
     root, mapOverlay, zoneOverlay, tiles,
     groundZ: field.groundZ,
     obstacleAt: (x, y, reach) => obstacleNear(obstacleTiles, x, y, reach),
     update(input) {
       frameNo++;
+      // How long this frame may spend building (and triangulating) regions near the view but not on
+      // it yet. Builds stop and pick up again between rows of tiles (cells.ts BuildSteps), so a frame
+      // overshoots this by a fraction of a millisecond, not by a whole region.
+      const buildMs = pacer.next(input.frameMs ?? 1000 / 60);
       // Re-cull only once the view leaves the last culled box, or zooming in leaves it far too big.
       const iv = input.cullView ?? input.view, slack = 2 * (CULL_SNAP + CULL_MARGIN);
       const recull = !culledView || iv.x0 < culledView.x0 || iv.y0 < culledView.y0 || iv.x1 > culledView.x1 || iv.y1 > culledView.y1
@@ -485,30 +555,27 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         // Regions near the view but off screen build a few milliseconds' worth a frame; the ones on screen build at once.
         // Only what is on screen now must be built at once; the rest of a zoom's target waits for budget.
         const sv = input.view, must = { x0: sv.x0 - CULL_MARGIN, y0: sv.y0 - CULL_MARGIN, x1: sv.x1 + CULL_MARGIN, y1: sv.y1 + CULL_MARGIN };
-        const budget = { until: performance.now() + BUILD_MS_PER_FRAME, must };
+        const budget = { until: performance.now() + buildMs, must };
         // A view that jumped (the first frame, a switch far away) or is zooming gets its land at once; a sliding
         // one gets it a few bands a frame (DepthBands.flush below), well inside the cull margin.
         const jumped = !culledView || !overlapsBox(culledView, iv) || !!input.zooming;
         culledView = view;
         land.deferred = !jumped;
-        building = [cullTerrain(view, budget), cover?.cull(view, budget), sceneryLayers?.cull(view, budget), rocks.cull(view, budget), heights.cull(view, budget), mesas.cull(view, budget)].some(Boolean);
+        // First the map's chunks and the heights over them, a strip at a time, well ahead of the regions
+        // that read them: a chunk generated whole the first time a region asks for a tile is one long frame.
+        const more = () => performance.now() < budget.until;
+        const ahead = (m: number) => ({ x0: view.x0 - m, y0: view.y0 - m, x1: view.x1 + m, y1: view.y1 + m });
+        const ready = jumped || (tiles.prefetch(ahead(CHUNK_PREFETCH_TILES), more) && field.prefetch(ahead(HEIGHT_PREFETCH_TILES), more));
+        building = [cullTerrain(view, budget), cover?.cull(view, budget), sceneryLayers?.cull(view, budget), rocks.cull(view, budget), heights.cull(view, budget), mesas.cull(view, budget)].some(Boolean) || !ready;
         if (jumped) land.flush();
         land.deferred = true;
-        overdraw.refresh();
       }
-      if (land.flush(LAND_BANDS_PER_FRAME)) overdraw.refresh();
+      land.flush(LAND_BANDS_PER_FRAME);
       // Far out, grass, scrub, bushes and flowers can go (?farDetail=).
-      const detail = !(input.zoom !== undefined && input.zoom <= FAR_DETAIL_ZOOM);
-      if (cover) cover.layer.visible = detail;
-      if (sceneryLayers) sceneryLayers.cover.visible = detail;
-      // Triangulate freshly built pieces while the frame's budget lasts, before they come into view.
-      if (warmUp && freshlyBuilt.length) {
-        const until = performance.now() + WARM_MS_PER_FRAME;
-        while (freshlyBuilt.length && performance.now() < until) {
-          const g = freshlyBuilt.pop()!;
-          if (!g.destroyed) warmUp(g.context);
-        }
-      } else freshlyBuilt.length = 0;
+      const detail = !(input.zoom !== undefined && input.zoom <= (FAR_DETAIL_ZOOM ?? scene.farDetailZoom));
+      // Far out they are drawn plainly instead: a triangle per tuft, an oval per scrub, bush or clump of flowers.
+      if (cover) { cover.layer.visible = detail; cover.simpleLayer.visible = !detail; }
+      if (sceneryLayers) { sceneryLayers.cover.visible = detail; sceneryLayers.coverSimple.visible = !detail; }
       // Trees in front of the horse (or you aboard) fade so you stay in view.
       const seen = input.aboard ? { x: input.aboard.x, y: input.aboard.y, z: 1 } : input.horse ? { x: input.horse.x, y: input.horse.y, z: 1 } : null;
       sceneryLayers?.fade(seen, Math.min(0.1, Math.max(0, input.timeSec - lastFadeSec)));
@@ -520,6 +587,8 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       dust.update({ horse: input.horse, boosting: !!input.boosting, speed: input.horseSpeed, timeSec: input.timeSec, groundZ: horseZ });
       shadows.clear();
       floors.clear();
+      glowG.clear();
+      usedOutsides = 0;
       // Who to keep in sight: the player aboard, or the horse by its nose, middle and tail.
       const actor = input.aboard ?? input.horse;
       const keep: [number, number][] = [];
@@ -551,10 +620,10 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       }
       const glow = gap && gapCar && gap.distance <= GAP_GLOW_TILES ? 1 - gap.distance / GAP_GLOW_TILES : 0;
       const glowColour = gap && gap.distance <= GAP_DANGER_TILES ? GAP_DANGER_COLOUR : GAP_GLOW_COLOUR;
-      if (gap && gapCar && glow > 0) drawGapGlow(floors, gapCar, gap, glow, glowColour);
+      if (gap && gapCar && glow > 0) drawGapGlow(glowG, gapCar, gap, glow, glowColour);
       const v = input.view, margin = (car: CarPose) => car.halfLength + CAR_HEIGHT + 2;
       input.cars.forEach((car, i) => {
-        // Cars off screen are not drawn at all: big-country has several trains.
+        // Cars off screen are not drawn at all: a map can have several trains.
         const m = margin(car);
         if (car.x < v.x0 - m || car.x > v.x1 + m || car.y < v.y0 - m || car.y > v.y1 + m) return;
         const colour = CAR_COLOURS[carTemplate(content.catalog, car.template).carType] ?? 0x777777;
@@ -564,15 +633,25 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         const shadow = boxCorners({ ...car, x: car.x + 0.5, y: car.y + 0.5, halfWidth: car.halfWidth + 0.4, z0: 0, z1: 0 });
         shadows.poly(isoPoly(shadow)).fill({ color: 0x000000, alpha: 0.22 });
         // Platforms, ledges and the coupling to the next car of the same train.
-        if (content.outside) drawCarOutside(floors, car, content.outside, input.cars[i + 1]?.trainId === car.trainId);
+        const turn = angleStep(car.ux, car.uy), carX = isoX(car.x, car.y), carY = isoY(car.x, car.y);
+        if (content.outside) {
+          const dims = content.outside, coupled = input.cars[i + 1]?.trainId === car.trainId;
+          let g = outsidePool[usedOutsides];
+          if (!g) { g = new Graphics(); outsidePool.push(g); outsides.addChild(g); }
+          usedOutsides++;
+          g.visible = true;
+          g.context = cached(`outside|${car.halfLength}|${car.halfWidth}|${coupled ? 1 : 0}|${turn}`, (ctx) => drawCarOutside(ctx as unknown as Graphics, atOrigin(car, turn), dims, coupled));
+          g.position.set(carX, carY);
+        }
         // Ladders up each end (sneaking PR 3), each sorting on its own so the car hides the far one.
         const rc = content.roof;
         if (rc?.enabled && (content.outside?.platformDepthTiles ?? 0) > 0) {
           for (const end of ['front', 'rear'] as const) {
             if (rc.ladderEnds !== 'both' && rc.ladderEnds !== end) continue;
             if (rc.hasLadder && !rc.hasLadder(car.trainId, car.index, end)) continue;
-            const g = piece();
-            drawLadder(g, car, end, rc.ladderRow, CAR_HEIGHT);
+            const g = piece(false, false);
+            g.context = cached(`ladder|${car.halfLength}|${car.halfWidth}|${end}|${rc.ladderRow}|${turn}`, (ctx) => drawLadder(ctx as unknown as Graphics, atOrigin(car, turn), end, rc.ladderRow, CAR_HEIGHT));
+            g.position.set(carX, carY);
             const a = end === 'front' ? car.halfLength + 0.1 : -car.halfLength - 0.1;
             g.zIndex = depthOf(car.x + car.ux * a, car.y + car.uy * a);
           }
@@ -583,6 +662,12 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
           drawInterior(floors, () => piece(), {
             car, template: carTemplate(content.catalog, car.template), cellTypes: content.cellTypes, items: content.items,
             loot: input.loot, searching: input.searching, inReach: input.inReach, timeSec: input.timeSec,
+          }, (b, boxColour) => {
+            // Every cell of the same shape and colour shows one cached box, moved to its place.
+            const g = piece(false, false);
+            g.context = cached(`box|${b.halfLength}|${b.halfWidth}|${b.z1}|${boxColour}|${turn}`, (ctx) => drawBox(ctx as unknown as Graphics, { ...b, x: 0, y: 0, ux: Math.cos(turn * SLICE_ANGLE_STEP), uy: Math.sin(turn * SLICE_ANGLE_STEP) }, boxColour));
+            g.position.set(isoX(b.x, b.y), isoY(b.x, b.y));
+            return g;
           });
           return;
         }
@@ -616,6 +701,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         }
       });
       for (let i = used; i < slicePool.length; i++) slicePool[i]!.visible = false;
+      for (let i = usedOutsides; i < outsidePool.length; i++) outsidePool[i]!.visible = false;
 
       // The player aboard, walking in the open car.
       playerG.clear();
@@ -676,8 +762,9 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         if (car.x < v.x0 - m || car.x > v.x1 + m || car.y < v.y0 - m || car.y > v.y1 + m) continue;
         // One mover per slice: a long car's screen box is mostly empty ground, and each slice sorts on its own.
         for (const s of carSlices(car)) {
-          const mv: Mover = { zIndex: depthOf(s.box.x, s.box.y), minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+          const mv: Mover = { zIndex: depthOf(s.box.x, s.box.y), front: -Infinity, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
           for (const [x, y] of boxCorners({ ...s.box, z0: 0, z1: 0 })) {
+            mv.front = Math.max(mv.front!, depthOf(x, y));
             const sx = isoX(x, y), top = isoY(x, y, CAR_HEIGHT), bottom = isoY(x, y);
             mv.minX = Math.min(mv.minX, sx - pad); mv.maxX = Math.max(mv.maxX, sx + pad);
             mv.minY = Math.min(mv.minY, top - pad); mv.maxY = Math.max(mv.maxY, bottom + pad);
@@ -696,11 +783,14 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
 
       // Debug zones: the boarding range around every entry point (B toggles).
       zoneOverlay.clear();
-      for (const car of input.cars) {
-        if (input.closedTrains?.has(car.trainId)) continue;
-        for (const ep of carEntryPoints(car, content.catalog)) groundEllipse(zoneOverlay, ep.x, ep.y, input.rangeTiles);
+      // Only while it shows (B): an ellipse per door of every car on the map is not free.
+      if (zoneOverlay.visible) {
+        for (const car of input.cars) {
+          if (input.closedTrains?.has(car.trainId)) continue;
+          for (const ep of carEntryPoints(car, content.catalog)) groundEllipse(zoneOverlay, ep.x, ep.y, input.rangeTiles);
+        }
+        zoneOverlay.stroke({ width: 2, color: 0xffffff, alpha: 0.45 });
       }
-      zoneOverlay.stroke({ width: 2, color: 0xffffff, alpha: 0.45 });
 
       markers.clear();
       // Roofs: the committed train flashes gold just after a commit or switch (no lasting
@@ -731,11 +821,13 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       }
       for (const v of input.throughGuards ?? []) drawGuard(markers, v);
 
-      // Above each guard in view: an ear when it just heard you, an amber ● when suspicious, a red ! when alert, a red ? when it lost you.
+      // Above each guard in view: an ear when it just heard you, an amber ● when suspicious, a red ! when alert, a red ? when it lost you;
+      // beside it, a lasting red eye on a guard that remembers you (M6b).
       for (const v of [...guardsShown, ...(input.throughGuards ?? [])]) {
-        if (v.state === 'unaware' && !v.heard) continue;
-        const col = GUARD_STATE_COLOURS[v.state];
         const x = isoX(v.x, v.y), y = isoY(v.x, v.y, 2.3 + figureZ(v.roof, v.climb));
+        if (v.remembers) drawEye(markers, v.state === 'unaware' && !v.heard ? x : x + 18, y);
+        if (v.state === 'unaware' && !v.heard) { if (v.talking) drawTalk(markers, v.remembers ? x - 30 : x, y); continue; }
+        const col = GUARD_STATE_COLOURS[v.state];
         if (v.heard && v.state !== 'alert') drawEar(markers, x, y, GUARD_STATE_COLOURS.suspicious);
         else if (v.searching) drawQuestion(markers, x, y, col);
         else if (v.state === 'alert') {
@@ -771,4 +863,5 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       }
     },
   };
+  return scene;
 }
