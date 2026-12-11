@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "guard-search",
+  "title": "Guards search where they lost you",
+  "question": "From PR #90 (PR #58 playtest, question 3): a guard that loses you checks the last spot, then looks out nearby doors and into the gap between cars for about 5 s. Each setup starts you aboard. Get spotted, then hide. Does the guard feel smarter without making hiding pointless? Is 5 s and 3 places right?",
+  "pr": 90,
+  "base": {
+    "set": {
+      "playtest.startAboard": true
+    }
+  },
+  "setups": [
+    {
+      "id": "search",
+      "name": "Search 5 s, doors and gaps"
+    },
+    {
+      "id": "off",
+      "name": "No search (old)",
+      "set": {
+        "ai.search.enabled": false
+      }
+    },
+    {
+      "id": "thorough",
+      "name": "Search 8 s, 5 places, cover too",
+      "set": {
+        "ai.search.lookAroundSec": 8,
+        "ai.search.maxSpots": 5,
+        "ai.search.radiusTiles": 12,
+        "ai.search.places.cover": true
+      }
+    }
+  ],
+  "numbers": [
+    "spotted",
+    "thrownOff",
+    "outcomes",
+    "lootCarried",
+    "length"
+  ]
+}

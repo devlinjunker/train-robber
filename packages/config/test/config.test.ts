@@ -27,6 +27,7 @@ const base = {
     alertAfterSec: 1, calmSec: 4, alertCalmSec: 6, loseSightSec: 3, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, fellLootShare: 0.5, suspiciousStepOutside: true, suspiciousApproach: true,
     heatGuards: { enabled: true, sightBonusTiles: [0, 2, 4], calmBonusSec: [0, 1, 2], searchBonusSec: [0, 1, 2], hearingScale: [1, 1.15, 1.3], chaseBonusTilesPerSec: [0, 0.5, 1], roundsBonusShare: [0, 0.25, 0.5] },
     guardMemory: { enabled: true, sightBonusTiles: 5, hearingScale: 1.25 },
+    search: { enabled: true, whenSuspicious: true, lookAroundSec: 5, reachTimeoutSec: 10, radiusTiles: 8, maxSpots: 3, peekSec: 1, speedTilesPerSec: 2.5, places: { doors: true, gaps: true, cover: false } },
     rounds: { share: 0.5, reachCars: 1, walkerChance: 0.5, pauseSec: 8, walkerSpeedTilesPerSec: 1.5 },
     talk: { enabled: true, rangeTiles: 2.5, durationSec: 8, cooldownSec: 20, sightScale: 0.25 },
   },

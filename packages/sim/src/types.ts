@@ -301,6 +301,26 @@ export interface GuardState {
   jump: { ticks: number; total: number; fromLx: number; toLx: number; toRoof: boolean; toCar: number } | null;
   /** Set once it has gone alert this run with `ai.guardMemory` on: it remembers you (more sight and hearing) until the run ends. */
   remembers?: true;
+  /**
+   * Searching where it lost you (`ai.search`), for the `lastKnown` it was started from (`from`):
+   * `reach` walking to that spot (`ticks` spent so far), then `look` checking `spots` in order
+   * (`spot` is the next; `peek` ticks left looking at it) with `ticks` left of the look-around.
+   * `done` once the look-around is over; a new sight or sound of the player clears it.
+   */
+  search?: GuardSearch | null;
+}
+
+/** A hiding place a searching guard checks: where it stands (car frame) and the ways it looks from there. */
+export interface SearchSpot { car: number; x: number; y: number; looks: [number, number][] }
+
+export interface GuardSearch {
+  from: { car: number; x: number; y: number; roof: boolean };
+  phase: 'reach' | 'look';
+  ticks: number;
+  spots: SearchSpot[];
+  spot: number;
+  peek: number;
+  done: boolean;
 }
 
 export interface PersistentState { wantedLevel: number; bank: number; lifetimeEarned: number }
@@ -689,6 +709,11 @@ export interface SimConfig {
       };
       /** A guard that went alert: more in-car sight and hearing for the rest of the run. */
       guardMemory: { enabled: boolean; sightBonusTiles: number; hearingScale: number };
+      /** Searching where a guard lost you: see `searchStep`. */
+      search: {
+        enabled: boolean; whenSuspicious: boolean; lookAroundTicks: number; reachTimeoutTicks: number; radiusTiles: number; maxSpots: number;
+        peekTicks: number; speedTilesPerTick: number; places: { doors: boolean; gaps: boolean; cover: boolean };
+      };
       /** Rounds between cars, the defaults a train type's `guards.rounds` can override; see `RoundsConfig`. */
       rounds: RoundsConfig & { pauseTicks: number; walkerSpeedTilesPerTick: number };
       /** Guards stop to talk when one on rounds meets another: see `startTalk`. */

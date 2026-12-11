@@ -151,6 +151,8 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
           hearingScale: [1, 1.15, 1.3], chaseBonusTilesPerTick: [0, 0.5 / 60, 1 / 60], roundsBonusShare: [0, 0.25, 0.5],
         },
         guardMemory: { enabled: false, sightBonusTiles: 5, hearingScale: 1.25 },
+        // Off here so earlier guard tests keep their numbers; the search tests turn it on.
+        search: { enabled: false, whenSuspicious: true, lookAroundTicks: 300, reachTimeoutTicks: 600, radiusTiles: 8, maxSpots: 3, peekTicks: 60, speedTilesPerTick: 2.5 / 60, places: { doors: true, gaps: true, cover: false } },
         rounds: { share: 0, reachCars: 1, walkerChance: 0, pauseTicks: 120, walkerSpeedTilesPerTick: 3 / 60 },
         talk: { enabled: false, rangeTiles: 2.5, durationTicks: 300, cooldownTicks: 1200, sightScale: 0.5 },
       },
