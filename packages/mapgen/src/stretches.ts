@@ -28,13 +28,19 @@ export interface StretchPlan {
   blendTiles: number;
 }
 
-/** Lay out the stretches along a track of `n` samples `spacing` apart whose sample x's are `xs`. */
-export function planStretches(seed: string, c: StretchSettings, xs: readonly number[], spacing: number): StretchPlan {
+/**
+ * Lay out the stretches along a track of `n` samples `spacing` apart whose sample x's are `xs`.
+ * `townDs` (with `townApproach.profile` set): towns at these distances along the track. A stretch
+ * ends at each one and is that profile, so the land opens up as the train comes into a town; the
+ * stretch past the town can't be the same profile (no two alike in a row).
+ */
+export function planStretches(seed: string, c: StretchSettings, xs: readonly number[], spacing: number, townDs: readonly number[] = []): StretchPlan {
   const n = xs.length, L = (n - 1) * spacing;
   const r = rng(`${seed}/stretches`);
   const ids = Object.keys(c.profiles);
-  const pick = (allowed: (id: string) => boolean): string => {
+  const pick = (allowed: (id: string) => boolean, looser?: (id: string) => boolean): string => {
     let pool = ids.filter((id) => allowed(id) && c.profiles[id]!.weight > 0);
+    if (!pool.length && looser) pool = ids.filter((id) => looser(id) && c.profiles[id]!.weight > 0);
     if (!pool.length) pool = ids.filter((id) => c.profiles[id]!.weight > 0);
     if (!pool.length) pool = ids;
     const total = pool.reduce((t, id) => t + Math.max(c.profiles[id]!.weight, 1e-9), 0);
@@ -42,10 +48,23 @@ export function planStretches(seed: string, c: StretchSettings, xs: readonly num
     for (const id of pool) { roll -= Math.max(c.profiles[id]!.weight, 1e-9); if (roll < 0) return id; }
     return pool[pool.length - 1]!;
   };
-  // Cut the track into lengths; a short last piece joins the one before it.
+  // Cut the track into lengths; a short last piece joins the one before it. With townApproach a cut
+  // falls on each town, and a piece that would end just short of one runs on to it.
+  const approach = c.townApproach.profile && c.profiles[c.townApproach.profile] ? c.townApproach.profile : '';
+  const towns = approach ? townDs.filter((d) => d > c.lengthTiles[0] / 2 && d < L - c.lengthTiles[0] / 2) : [];
   const cuts: number[] = [0];
+  const townCut = new Set<number>();
   for (let d = 0; ;) {
     d += r.range(c.lengthTiles[0], c.lengthTiles[1]);
+    const next = towns.find((t) => t > cuts[cuts.length - 1]!);
+    if (next !== undefined && d > next - c.lengthTiles[0] / 2) {
+      // Too close before the town (or past it): this piece ends at the town instead. A piece that
+      // would be too short merges into the one before it.
+      if (next - cuts[cuts.length - 1]! < c.lengthTiles[0] / 2 && cuts.length > 1 && !townCut.has(cuts.length - 1)) cuts.pop();
+      d = next;
+      cuts.push(d); townCut.add(cuts.length - 1);
+      continue;
+    }
     if (d >= L - c.lengthTiles[0] / 2) break;
     cuts.push(d);
   }
@@ -55,13 +74,16 @@ export function planStretches(seed: string, c: StretchSettings, xs: readonly num
   let prev: { id: string; pace: StretchPace } | null = null;
   for (let k = 0; k + 1 < cuts.length; k++) {
     const p: { id: string; pace: StretchPace } | null = prev;
-    const id = pick((q) => {
+    // The stretch that runs into a town is the approach profile.
+    const rules = (q: string) => {
       const pace = c.profiles[q]!.pace;
       if (k === 0 && c.firstPace) return pace === c.firstPace;
       if (p && q === p.id) return false;
       if (p?.pace === 'big' && (pace === 'big' || (c.quietAfterBig && pace !== 'quiet'))) return false;
       return true;
-    });
+    };
+    // Not the approach profile just before a town's approach (two alike in a row), unless nothing else fits.
+    const id = townCut.has(k + 1) ? approach : pick((q) => rules(q) && !(q === approach && townCut.has(k + 2)), rules);
     const profile = c.profiles[id]!;
     // A name not used on this line yet, with a first word not used yet while there are some left.
     let name = '', prefix = '';

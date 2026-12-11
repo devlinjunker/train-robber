@@ -243,7 +243,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
 
   const items = config.values.items;
   const boostDustParam = Number(params.get('boostDust') ?? 1);
-  const sceneContent = { catalog: carCatalog(config), cellTypes: config.values.cellTypes, items, outside: config.values.outside,
+  const sceneContent = { catalog: carCatalog(config), cellTypes: config.values.cellTypes, items, outside: config.values.outside, stretchSigns: config.values.hud.stretchSigns,
     roof: { ...config.values.outside.roof, hasLadder: (trainId: string, index: number, end: 'front' | 'rear') => {
       const t = sim.state.world.trains.find((q) => q.id === trainId);
       return !!t && trainLadders(config, t.cars).some((l) => l.car === index && l.end === end);
@@ -860,7 +860,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const graceSec = config.values.countdown.graceTicks / tickRateHz;
       const overtimeText = inGrace ? `OUT OF TIME: jump now! ${(Math.max(0, graceMax - s.run!.graceTicks) / tickRateHz).toFixed(1)} s` : null;
       // Stretch signs near the rider: the name over the board.
-      const signs = iso ? stretchList.filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
+      const signs = iso && hudCfg.stretchSigns ? stretchList.filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
         .map((st) => { const p = project(st.sign.x, st.sign.y, SIGN_TOP_Z + 0.6 + isoWorld.groundZ(st.sign.x, st.sign.y)); return { text: st.name, sx: p.x, sy: p.y }; }) : [];
       overlay.update({
         width: W, height: H, signs,

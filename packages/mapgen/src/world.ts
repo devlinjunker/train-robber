@@ -251,6 +251,23 @@ function riversBeside(p: WorldPlan, seed: string, distAt: (q: Vec) => number, st
 }
 
 /** Lay out the world round a track: see the file comment. Same seed, settings and track, same plan. */
+/** How far a town may move along the track from its slot when the slot itself is wet. */
+const TOWN_SLOT_SHIFT_TILES = 60;
+
+/** Where the towns of an open line go along the track (distances, ascending), before anything else is planned. */
+function pickTownSlots(seed: string, c: MapGenSettings['line']['towns'], xs: ArrayLike<number>, spacing: number, cols: number): number[] {
+  const n = xs.length, r = rng(`${seed}/town-slots`);
+  const inMap = (i: number) => xs[i]! >= 40 && xs[i]! < cols - 40;
+  const count = r.int(c.count[0], c.count[1]);
+  const slots: number[] = [];
+  for (let attempt = 0; attempt < 40 && slots.length < count; attempt++) {
+    const i = Math.round(r.range(c.along[0], c.along[1]) * (n - 1));
+    if (!inMap(i) || slots.some((d) => Math.abs(d - i * spacing) < c.minGapTiles)) continue;
+    slots.push(i * spacing);
+  }
+  return slots.sort((a, b) => a - b);
+}
+
 export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldPlan {
   const { cols, rows, track, closed } = o;
   const salt = (what: string) => hashString(`${seed}/${what}`) & 0xfffff;
@@ -267,6 +284,10 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
   const sampleIndex = new CellIndex(SAMPLE_CELL);
   for (let i = 0; i < n; i++) sampleIndex.add(i, Math.floor(xs[i]!), Math.floor(ys[i]!), Math.floor(xs[i]!), Math.floor(ys[i]!));
 
+  // With stretches that lead into towns (townApproach), the towns' places along the track are picked
+  // first so the stretches can be cut there; the towns go in those places further down.
+  const townSlots = !closed && o.towns && o.stretches?.enabled && o.stretches.townApproach.profile
+    ? pickTownSlots(seed, o.towns, xs, spacing, cols) : null;
   const p: WorldPlan = {
     seed, s, cols, rows, closed, xs, ys, tangents, n, spacing, band, sampleIndex,
     stretches: [], stretchOf: new Int32Array(n).fill(-1),
@@ -275,7 +296,7 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
     bridges: [], towns: [],
     puts: { x: [], y: [], minD: [] }, putIndex: new CellIndex(PUT_CELL),
     spawnClear: new Set(), playerSpawn: { x: 0, y: 0 },
-    stretchPlan: !closed && o.stretches?.enabled ? planStretches(seed, o.stretches, xs, spacing) : null,
+    stretchPlan: !closed && o.stretches?.enabled ? planStretches(seed, o.stretches, xs, spacing, townSlots ?? []) : null,
     salts: {
       mud: salt('mud'), rocks: salt('rocks'), forest: salt('forest'), lakes: salt('lakes'), hills: salt('hills'), strips: salt('strips'),
       mesas: salt('mesas'), mesaTops: salt('mesa-tops'), scenery: salt('scenery'), ground: salt('ground'),
@@ -421,11 +442,9 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
   const towns = p.towns;
   if (o.towns) {
     const c = o.towns, r = rng(`${seed}/towns`);
-    const count = r.int(c.count[0], c.count[1]);
     const reach = c.gapTiles + c.clearingRadiusTiles;
-    for (let attempt = 0; attempt < 40 && towns.length < count; attempt++) {
-      const i = Math.round(r.range(c.along[0], c.along[1]) * (n - 1));
-      if (!inMap(i) || towns.some((t) => Math.abs(t.d - i * spacing) < c.minGapTiles)) continue;
+    /** Put a town at sample i if one side is clear of rivers and on the map; false when neither is. */
+    const trySpot = (i: number): boolean => {
       const first: 1 | -1 = r.next() < 0.5 ? -1 : 1;
       for (const side of [first, first === 1 ? -1 : 1] as const) {
         const tg = tangents[i]!;
@@ -451,7 +470,27 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
         towns.push({ id: `town${towns.length + 1}`, route: route.id, d: r4(i * spacing), x: r4(x), y: r4(y), side, radiusTiles: c.clearingRadiusTiles });
         // Both lanes open along the station.
         for (let j = 0; j < n; j++) if (Math.abs(j - i) * spacing < reach + 30) stretchOf[j] = -1;
-        break;
+        return true;
+      }
+      return false;
+    };
+    if (townSlots) {
+      // The stretches were cut at these spots (townApproach); a town that can't sit right there
+      // moves a little either way along the track.
+      const steps = Math.ceil(TOWN_SLOT_SHIFT_TILES / spacing);
+      for (const d of townSlots) {
+        const i0 = Math.round(d / spacing);
+        for (let k = 0; k <= 2 * steps; k++) {
+          const i = i0 + (k % 2 ? (k + 1) / 2 : -k / 2);
+          if (i >= 0 && i < n && inMap(i) && trySpot(i)) break;
+        }
+      }
+    } else {
+      const count = r.int(c.count[0], c.count[1]);
+      for (let attempt = 0; attempt < 40 && towns.length < count; attempt++) {
+        const i = Math.round(r.range(c.along[0], c.along[1]) * (n - 1));
+        if (!inMap(i) || towns.some((t) => Math.abs(t.d - i * spacing) < c.minGapTiles)) continue;
+        trySpot(i);
       }
     }
     towns.sort((a, b) => a.d - b.d);

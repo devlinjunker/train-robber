@@ -194,6 +194,11 @@ export const MapGenSchema = z.object({
       firstPace: z.enum([...STRETCH_PACES, '']),
       /** After a `big` stretch the next one is `quiet`; two `big` ones never meet anyway. */
       quietAfterBig: z.boolean(),
+      /**
+       * The stretch that runs into a town is this profile (Devlin, PR #69: open flats on the side the
+       * train comes from, not just past a town). Empty: towns fall wherever.
+       */
+      townApproach: z.object({ profile: z.string() }).strict(),
       /** The first word of a stretch's name ("Coyote", "Dead Man's"). */
       namePrefixes: z.array(z.string().min(1)).min(1),
       /** A river beside the track: how far out its middle runs, and the gap between fords along it. */

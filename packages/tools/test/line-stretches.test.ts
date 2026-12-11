@@ -41,9 +41,29 @@ describe('stretches of the open line', () => {
         expect(s.d0).toBe(prev.d1);
         expect(s.x0).toBe(prev.x1);
         expect(s.profile).not.toBe(prev.profile);
-        if (prev.pace === 'big') expect(s.pace).toBe('quiet');
+        expect(s.pace === 'big' && prev.pace === 'big').toBe(false);
+        if (c.quietAfterBig && prev.pace === 'big') expect(s.pace).toBe('quiet');
       });
     }
+  });
+
+  it('lead into each town with the townApproach profile, and not the same profile past it', () => {
+    const approach = settings.line.stretches.townApproach.profile;
+    expect(approach).toBe('flats');
+    let towns = 0;
+    for (const seed of ['st-1', 'st-2', 'st-3', 'st-4', 'st-5', 'st-6']) {
+      const { map } = generateLine(seed, settings, { whole: false });
+      const list = map.stretches!;
+      for (const t of map.towns!.filter((q) => !q.end)) {
+        towns++;
+        // The town sits within a few tiles of the border (it moves along a little when its spot is wet).
+        const k = list.findIndex((s) => Math.abs(s.d1 - t.d) < 61);
+        expect(k, `${seed} ${t.id}`).toBeGreaterThanOrEqual(0);
+        expect(list[k]!.profile).toBe(approach);
+        expect(list[k + 1]?.profile).not.toBe(approach);
+      }
+    }
+    expect(towns).toBeGreaterThan(5);
   });
 
   it('give open flats far more open land than busy or big stretches', () => {

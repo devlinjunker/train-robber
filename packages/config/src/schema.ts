@@ -368,6 +368,8 @@ export const GameSchema = z.object({
      * train. Client only.
      */
     stretchBannerSec: z.number().min(0),
+    /** Draw a sign with the stretch's name where each stretch begins (Devlin, PR #69: a setting to remove them). */
+    stretchSigns: z.boolean(),
     /** off, cap or auto: how a stretch limits the zoom (see above). */
     stretchZoom: z.enum(['off', 'cap', 'auto']),
     /** The furthest zoom out (smaller is wider) per stretch profile id; a profile not listed has no limit. */

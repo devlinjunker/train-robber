@@ -25,9 +25,10 @@ export const LINE_MAP_ID = 'line';
 /**
  * Bump when a change makes the same seed and settings give a different open line. 3 (G6): towns
  * got names, sizes, buildings and a town off each end; every tile, route and marker is unchanged.
- * 4 (G10a): the line is cut into named stretches.
+ * 4 (G10a): the line is cut into named stretches. 5: shorter stretches, fewer flats, denser timber,
+ * and the stretch into each town is open flats (towns placed first).
  */
-export const LINE_GENERATOR_VERSION = 4;
+export const LINE_GENERATOR_VERSION = 5;
 
 export interface GeneratedMap {
   /** On an open line, `terrain` builds any chunk of it on demand. */

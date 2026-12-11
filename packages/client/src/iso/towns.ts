@@ -78,7 +78,7 @@ export function drawBuilding(g: Graphics, b: TownBuilding, town: Town, z: number
  * its own Graphics with zIndex at its depth, for the sorted `land` layer. Towns off the ends of the
  * line have no layout and draw nothing.
  */
-export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => number = () => 0): { flat: Graphics; buildings: Graphics[] } {
+export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => number = () => 0, signs = true): { flat: Graphics; buildings: Graphics[] } {
   const flat = new Graphics();
   flat.label = 'iso-towns';
   const buildings: Graphics[] = [];
@@ -102,7 +102,7 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
   }
   // Stretch signs (G10a): one post and a board where each named stretch begins; the name is drawn
   // over it on screen (screenOverlay `signs`).
-  for (const st of map.stretches ?? []) {
+  for (const st of signs ? map.stretches ?? [] : []) {
     const { x, y } = st.sign, z = surfaceZ(x, y);
     drawBox(flat, { x, y, ux: 1, uy: 0, halfLength: 0.08, halfWidth: 0.08, z0: z, z1: z + SIGN_TOP_Z }, POST);
     drawBox(flat, { x, y, ux: 0.7071, uy: -0.7071, halfLength: 0.9, halfWidth: 0.05, z0: z + SIGN_TOP_Z - 0.7, z1: z + SIGN_TOP_Z }, BOARD);
