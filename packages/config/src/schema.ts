@@ -397,14 +397,16 @@ export const GameSchema = z.object({
     volume: z.number().min(0),
     /** A train closing on the view starts to rumble this many tiles beyond the screen edge. */
     triggerTiles: positive,
-    /** Sound the distant whistle once per approach. */
+    /** Sound the distant whistle on the way in (at each of `whistleTiles`). */
     whistle: z.boolean(),
-    /** The whistle sounds this many tiles beyond the screen edge (at most `triggerTiles`). */
-    whistleTiles: z.number().min(0),
-    /** Glow on the screen edge where the train will come in. */
+    /** The whistle sounds once as the train passes each of these distances beyond the screen edge, in tiles (Devlin, PR #91: at 40 and 18). */
+    whistleTiles: z.array(z.number().min(0)),
+    /** Glow on the screen edge where the train will come in (off by default after Devlin's PR #91 playtest). */
     edgeGlow: z.boolean(),
-    /** Seconds the rumble takes to fade after the train comes on screen (0: stops at once). */
+    /** Seconds the rumble takes to ease down to `onScreenVolume` after the train comes on screen (0: at once). */
     holdSec: z.number().min(0),
+    /** A train on screen keeps rumbling at this share of `volume` (0: silent once it is in view). */
+    onScreenVolume: z.number().min(0),
   }).strict(),
   /** Catalogs merged in from cell-types.json, items.json, loot-tables.json and car-templates.json. */
   cellTypes: z.array(CellTypeSchema).min(1),

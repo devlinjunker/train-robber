@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApproachTracker, tilesOutside, type ApproachConfig } from '../src/approach';
 
-const cfg: ApproachConfig = { sound: true, volume: 1, triggerTiles: 40, whistle: true, whistleTiles: 18, edgeGlow: true, holdSec: 1.5 };
+const cfg: ApproachConfig = { sound: true, volume: 1, triggerTiles: 40, whistle: true, whistleTiles: [18], edgeGlow: true, holdSec: 1.5, onScreenVolume: 0 };
 const W = 1000, H = 600, PX = 10;
 /** A one-point train `tiles` beyond the right edge, halfway down. */
 const right = (id: string, tiles: number) => ({ id, points: [{ x: W + tiles * PX, y: H / 2 }] });
@@ -55,13 +55,39 @@ describe('ApproachTracker', () => {
     expect(back.whistles).toEqual([]);
   });
 
-  it('whistles again on a later approach once the train went beyond triggerTiles', () => {
+  it('whistles again on a later approach once the train went well beyond triggerTiles', () => {
     const tr = new ApproachTracker(cfg);
     tr.update([right('a', 20)], W, H, PX, 0);
     expect(tr.update([right('a', 15)], W, H, PX, 0.1).whistles).toHaveLength(1);
-    tr.update([right('a', 50)], W, H, PX, 0.2);
+    tr.update([right('a', 60)], W, H, PX, 0.2);
     tr.update([right('a', 30)], W, H, PX, 0.3);
     expect(tr.update([right('a', 15)], W, H, PX, 0.4).whistles).toHaveLength(1);
+  });
+
+  it('whistles at each whistleTiles distance once, even when a frame passes several', () => {
+    const tr = new ApproachTracker({ ...cfg, whistleTiles: [40, 18] });
+    tr.update([right('a', 50)], W, H, PX, 0);
+    expect(tr.update([right('a', 39)], W, H, PX, 0.1).whistles).toHaveLength(1);
+    expect(tr.update([right('a', 30)], W, H, PX, 0.2).whistles).toEqual([]);
+    expect(tr.update([right('a', 17)], W, H, PX, 0.3).whistles).toHaveLength(1);
+    expect(tr.update([right('a', 10)], W, H, PX, 0.4).whistles).toEqual([]);
+    // A train that jumps past both in one frame whistles once.
+    const fast = new ApproachTracker({ ...cfg, whistleTiles: [40, 18] });
+    fast.update([right('b', 45)], W, H, PX, 0);
+    expect(fast.update([right('b', 10)], W, H, PX, 0.1).whistles).toHaveLength(1);
+  });
+
+  it('keeps a train on screen rumbling at onScreenVolume, easing down to it after it comes in', () => {
+    const tr = new ApproachTracker({ ...cfg, onScreenVolume: 0.25 });
+    tr.update([right('a', 10)], W, H, PX, 0);
+    tr.update([right('a', 5)], W, H, PX, 0.1);
+    expect(tr.update([right('a', -5)], W, H, PX, 1).rumble.level).toBe(1);
+    expect(tr.update([right('a', -10)], W, H, PX, 1.75).rumble.level).toBeCloseTo(0.625);
+    expect(tr.update([right('a', -15)], W, H, PX, 3).rumble.level).toBeCloseTo(0.25);
+    // A train seen on screen from the start rumbles quietly too (after its first frame).
+    const still = new ApproachTracker({ ...cfg, onScreenVolume: 0.25, volume: 0.9 });
+    still.update([right('b', -20)], W, H, PX, 0);
+    expect(still.update([right('b', -20)], W, H, PX, 0.1).rumble.level).toBeCloseTo(0.225);
   });
 
   it('follows the config: no sound, no glow, volume', () => {

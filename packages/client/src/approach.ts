@@ -10,9 +10,10 @@ export interface ApproachConfig {
   volume: number;
   triggerTiles: number;
   whistle: boolean;
-  whistleTiles: number;
+  whistleTiles: readonly number[];
   edgeGlow: boolean;
   holdSec: number;
+  onScreenVolume: number;
 }
 
 /** One train's car ends on screen this frame. */
@@ -43,7 +44,8 @@ export interface ApproachFrame {
 interface TrainMemo {
   outside: number;
   closing: boolean;
-  whistled: boolean;
+  /** The whistleTiles distances already whistled at on this approach. */
+  whistled: Set<number>;
   /** When a closing train came on screen, in seconds, for the hold; null otherwise. */
   enteredAt: number | null;
 }
@@ -60,7 +62,11 @@ export function tilesOutside(p: { x: number; y: number }, w: number, h: number, 
 export class ApproachTracker {
   private memo = new Map<string, TrainMemo>();
 
-  constructor(private cfg: ApproachConfig) {}
+  private resetTiles: number;
+
+  constructor(private cfg: ApproachConfig) {
+    this.resetTiles = Math.max(cfg.triggerTiles, ...cfg.whistleTiles) * 1.25;
+  }
 
   /**
    * One frame: `w` by `h` screen pixels, `pxPerTile` the screen size of a tile at the view's centre,
@@ -82,7 +88,7 @@ export class ApproachTracker {
       const m = this.memo.get(t.id);
       if (!m) {
         // First sight: no direction yet, so no warning on this frame.
-        this.memo.set(t.id, { outside, closing: false, whistled: outside <= cfg.whistleTiles, enteredAt: null });
+        this.memo.set(t.id, { outside, closing: false, whistled: new Set(cfg.whistleTiles.filter((d) => outside <= d)), enteredAt: null });
         continue;
       }
       const delta = outside - m.outside;
@@ -92,20 +98,27 @@ export class ApproachTracker {
       }
       if (outside > 0) m.enteredAt = null;
       else if (m.outside > 0 && m.closing) m.enteredAt = nowSec;
-      if (outside > cfg.triggerTiles) m.whistled = false;
+      // Far enough out again (with some slack, so a train hovering at a distance never re-whistles): a new approach.
+      if (outside > this.resetTiles) m.whistled.clear();
       m.outside = outside;
 
-      let strength = 0;
+      // On screen a train keeps a quiet rumble (onScreenVolume); one that just came in eases down to it.
+      const floor = outside === 0 ? cfg.onScreenVolume : 0;
+      let strength = floor;
       if (outside > 0 && m.closing && outside < cfg.triggerTiles) strength = 1 - outside / cfg.triggerTiles;
-      else if (outside === 0 && m.enteredAt !== null && cfg.holdSec > 0) strength = Math.max(0, 1 - (nowSec - m.enteredAt) / cfg.holdSec);
+      else if (outside === 0 && m.enteredAt !== null && cfg.holdSec > 0) strength = Math.max(floor, 1 - (nowSec - m.enteredAt) / cfg.holdSec * (1 - floor));
       if (strength <= 0) continue;
       const edge = { x: Math.min(w, Math.max(0, near.x)), y: Math.min(h, Math.max(0, near.y)) };
       if (cfg.edgeGlow && outside > 0) out.cues.push({ id: t.id, ...edge, strength });
       const level = cfg.sound ? cfg.volume * strength : 0;
       if (level > out.rumble.level) out.rumble = { level, pan: pan(edge.x) };
-      if (cfg.sound && cfg.whistle && !m.whistled && outside > 0 && m.closing && outside <= cfg.whistleTiles) {
-        m.whistled = true;
-        out.whistles.push({ id: t.id, pan: pan(edge.x) });
+      // One whistle per whistleTiles distance crossed on the way in, however many it passed this frame.
+      if (cfg.sound && cfg.whistle && outside > 0 && m.closing) {
+        const due = cfg.whistleTiles.filter((d) => outside <= d && !m.whistled.has(d));
+        if (due.length) {
+          for (const d of due) m.whistled.add(d);
+          out.whistles.push({ id: t.id, pan: pan(edge.x) });
+        }
       }
     }
     for (const id of [...this.memo.keys()]) if (!seen.has(id)) this.memo.delete(id);

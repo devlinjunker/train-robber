@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "train-approach",
   "title": "Warning before a train comes into view",
-  "question": "From PR #91: does the rumble, distant whistle and edge glow tell you a train is coming early enough, without being annoying? Which part does the work: the sound, the glow, or both?",
+  "question": "From PR #91: does the rumble and distant whistle tell you a train is coming early enough, without being annoying? Round 2 (after Devlin's first answers): two whistles at 40 and 18 tiles, a steam-whistle sound, rumble at 90%, a quiet rumble for trains on screen, edge glow off by default.",
   "pr": 91,
   "base": {
     "map": "line"
@@ -10,28 +10,28 @@
   "setups": [
     {
       "id": "default",
-      "name": "Default (rumble 40, whistle 18)"
+      "name": "Default (whistles 40 + 18, no glow)"
     },
     {
       "id": "early",
-      "name": "Earlier (rumble 70, whistle 35)",
+      "name": "Earlier (rumble 70, whistles 70 + 35)",
       "set": {
         "trainApproach.triggerTiles": 70,
-        "trainApproach.whistleTiles": 35
+        "trainApproach.whistleTiles": "[70,35]"
       }
     },
     {
-      "id": "sound-only",
-      "name": "Sound only (no glow)",
+      "id": "glow",
+      "name": "With the edge glow",
       "set": {
-        "trainApproach.edgeGlow": false
+        "trainApproach.edgeGlow": true
       }
     },
     {
-      "id": "glow-only",
-      "name": "Glow only (no sound)",
+      "id": "silent-on-screen",
+      "name": "No rumble once on screen",
       "set": {
-        "trainApproach.sound": false
+        "trainApproach.onScreenVolume": 0
       }
     }
   ],

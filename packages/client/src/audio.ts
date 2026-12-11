@@ -4,16 +4,10 @@
 
 export type SoundId = 'tick' | 'tickFast' | 'heat' | 'alarm' | 'expired' | 'whistle' | 'hoof' | 'trainWhistle';
 
-interface Tone {
-  type: OscillatorType; from: number; to: number; sec: number; gain: number; repeat?: number;
-  /** Extra notes sounded together with the first, as multiples of its frequency (a chord). */
-  chord?: number[];
-  /** Seconds to swell in, for a sound that should not start with a click (default instant). */
-  attack?: number;
-}
+interface Tone { type: OscillatorType; from: number; to: number; sec: number; gain: number; repeat?: number }
 
 /** Each sound as one or more tones: a frequency sweep with a quick decay. */
-const TONES: Record<SoundId, Tone> = {
+const TONES: Record<Exclude<SoundId, 'trainWhistle'>, Tone> = {
   tick: { type: 'square', from: 1100, to: 1100, sec: 0.03, gain: 0.05 },
   tickFast: { type: 'square', from: 1600, to: 1600, sec: 0.03, gain: 0.07 },
   heat: { type: 'triangle', from: 520, to: 780, sec: 0.12, gain: 0.12 },
@@ -24,9 +18,17 @@ const TONES: Record<SoundId, Tone> = {
   whistle: { type: 'sine', from: 1400, to: 2300, sec: 0.18, gain: 0.12, repeat: 2 },
   // One hoofbeat, a low thud; the client plays them in a gallop rhythm while the horse is close.
   hoof: { type: 'triangle', from: 140, to: 70, sec: 0.06, gain: 0.12 },
-  // A distant steam whistle for a train about to come into view: a low, sagging chord, far below
-  // the horse whistle so the two never read alike.
-  trainWhistle: { type: 'triangle', from: 392, to: 370, sec: 1.1, gain: 0.07, chord: [1.26, 1.5], attack: 0.12 },
+};
+
+/**
+ * A distant steam chime whistle (`trainWhistle`): three pipes sounding a minor chord, each a soft
+ * fundamental with a faint octave, scooping up into pitch as the steam builds, with a slow wobble
+ * and a breath of steam hiss, then sagging as it is let go; all through a lowpass so it sounds far
+ * off. Devlin (PR #91 playtest) found the first plain chord "a computer alarm".
+ */
+const STEAM = {
+  baseHz: 311, chord: [1, 1.19, 1.5], sec: 1.3, attack: 0.18, release: 0.35, gain: 0.05,
+  scoop: 0.93, sag: 0.96, wobbleHz: 5.5, wobble: 0.004, hissHz: 1800, hissGain: 0.18, lowpassHz: 2200,
 };
 
 /** The rumble's lowpass corner and its chuff: the rumble swells and fades this many times a second. */
@@ -49,6 +51,71 @@ export interface AudioBus {
 
 /** A bus that plays nothing, for pages without Web Audio. */
 export const silentBus = (): AudioBus => ({ play() {}, rumble() {}, muted: true });
+
+/** The destination, through a stereo panner when `pan` is not centre. */
+function output(ctx: AudioContext, pan: number): AudioNode {
+  if (!pan || typeof ctx.createStereoPanner !== 'function') return ctx.destination;
+  const p = ctx.createStereoPanner();
+  p.pan.value = Math.max(-1, Math.min(1, pan));
+  p.connect(ctx.destination);
+  return p;
+}
+
+/** Plays STEAM into `out`. */
+function steamWhistle(ctx: AudioContext, volume: number, out: AudioNode): void {
+  const w = STEAM, t0 = ctx.currentTime, end = t0 + w.sec, rel = end - w.release;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = w.lowpassHz;
+  const amp = ctx.createGain();
+  const peak = Math.max(0.0002, w.gain * volume);
+  amp.gain.setValueAtTime(0.0001, t0);
+  amp.gain.exponentialRampToValueAtTime(peak, t0 + w.attack);
+  amp.gain.setValueAtTime(peak, rel);
+  amp.gain.exponentialRampToValueAtTime(0.0001, end);
+  amp.connect(lp).connect(out);
+  // The wobble: one slow oscillator bending every pipe's pitch a little.
+  const wob = ctx.createOscillator();
+  wob.frequency.value = w.wobbleHz;
+  wob.start(t0);
+  wob.stop(end + 0.05);
+  for (const k of w.chord) {
+    for (const [mult, g] of [[1, 1], [2, 0.18]] as const) {
+      const f = w.baseHz * k * mult;
+      const osc = ctx.createOscillator(), og = ctx.createGain(), wg = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f * w.scoop, t0);
+      osc.frequency.exponentialRampToValueAtTime(f, t0 + w.attack * 1.5);
+      osc.frequency.setValueAtTime(f, rel);
+      osc.frequency.exponentialRampToValueAtTime(f * w.sag, end);
+      wg.gain.value = f * w.wobble;
+      wob.connect(wg).connect(osc.frequency);
+      og.gain.value = g;
+      osc.connect(og).connect(amp);
+      osc.start(t0);
+      osc.stop(end + 0.05);
+    }
+  }
+  // Steam hiss: noise through a band around hissHz, under the pipes.
+  const hiss = ctx.createBufferSource();
+  hiss.buffer = whiteNoise(ctx, w.sec + 0.1);
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = w.hissHz;
+  bp.Q.value = 1.2;
+  const hg = ctx.createGain();
+  hg.gain.value = w.hissGain;
+  hiss.connect(bp).connect(hg).connect(amp);
+  hiss.start(t0);
+  hiss.stop(end + 0.05);
+}
+
+function whiteNoise(ctx: AudioContext, sec: number): AudioBuffer {
+  const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * sec), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return buf;
+}
 
 /** Two seconds of brown noise (random walk), the rumble's source. */
 function brownNoise(ctx: AudioContext): AudioBuffer {
@@ -113,30 +180,19 @@ export function createAudioBus(target: Pick<Window, 'addEventListener'> = window
     },
     play(id, volume = 1, pan = 0) {
       if (bus.muted || volume <= 0 || !ctx || ctx.state !== 'running') return;
+      if (id === 'trainWhistle') { steamWhistle(ctx, volume, output(ctx, pan)); return; }
       const t = TONES[id];
       for (let i = 0; i < (t.repeat ?? 1); i++) {
         const start = ctx.currentTime + i * t.sec;
-        const amp = ctx.createGain();
-        const peak = Math.max(0.0002, t.gain * volume);
-        if (t.attack) {
-          amp.gain.setValueAtTime(0.0001, start);
-          amp.gain.exponentialRampToValueAtTime(peak, start + t.attack);
-        } else amp.gain.setValueAtTime(peak, start);
+        const osc = ctx.createOscillator(), amp = ctx.createGain();
+        osc.type = t.type;
+        osc.frequency.setValueAtTime(t.from, start);
+        osc.frequency.linearRampToValueAtTime(t.to, start + t.sec);
+        amp.gain.setValueAtTime(Math.max(0.0002, t.gain * volume), start);
         amp.gain.exponentialRampToValueAtTime(0.0001, start + t.sec);
-        if (pan && typeof ctx.createStereoPanner === 'function') {
-          const p = ctx.createStereoPanner();
-          p.pan.value = Math.max(-1, Math.min(1, pan));
-          amp.connect(p).connect(ctx.destination);
-        } else amp.connect(ctx.destination);
-        for (const k of [1, ...(t.chord ?? [])]) {
-          const osc = ctx.createOscillator();
-          osc.type = t.type;
-          osc.frequency.setValueAtTime(t.from * k, start);
-          osc.frequency.linearRampToValueAtTime(t.to * k, start + t.sec);
-          osc.connect(amp);
-          osc.start(start);
-          osc.stop(start + t.sec + 0.02);
-        }
+        osc.connect(amp).connect(output(ctx, pan));
+        osc.start(start);
+        osc.stop(start + t.sec + 0.02);
       }
     },
   };
