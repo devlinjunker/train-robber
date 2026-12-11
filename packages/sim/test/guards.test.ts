@@ -253,6 +253,26 @@ describe('rounds between cars', () => {
     }
   });
 
+  it('heat bands send more guards on rounds (M6b roundsBonusShare): +25% at mid, +50% at high, none with heatGuards off', () => {
+    const withHeat = (enabled: boolean) => {
+      const base = rounds({});
+      return guardConfig({ ai: { ...base.values.ai, heatGuards: { ...base.values.ai.heatGuards, enabled, roundsBonusShare: [0, 0.25, 0.5] } }, train: { carCount: 3, guards: { base: 3 } } });
+    };
+    const onRounds = (sim: Sim) => S(sim).run!.guards.filter((g) => g.rounds).length;
+    const sim = committed(withHeat(true));
+    step(sim);
+    expect(onRounds(sim)).toBe(0); // low band: share 0
+    S(sim).run!.heat = 40; step(sim);
+    expect(onRounds(sim)).toBe(1); // mid: 3 x 0.25 rounds to 1
+    S(sim).run!.heat = 80; step(sim);
+    expect(onRounds(sim)).toBe(2); // high: 3 x 0.5 rounds to 2
+    // Guards join in guard order, so the same heat picks the same guards.
+    expect(S(sim).run!.guards.map((g) => g.rounds !== null)).toEqual([true, true, false]);
+    const off = committed(withHeat(false));
+    S(off).run!.heat = 80; step(off);
+    expect(onRounds(off)).toBe(0);
+  });
+
   it("a train type's guards.rounds overrides ai.rounds; share 0 and no walker keeps everyone home", () => {
     expect(S(committed(rounds({ share: 1, walkerChance: 1 }, { guards: { base: 3, rounds: { share: 0, walkerChance: 0 } } }))).run!.guards.every((g) => g.rounds === null)).toBe(true);
     expect(S(committed(rounds({}, { guards: { base: 3, rounds: { share: 1 } } }))).run!.guards.every((g) => g.rounds !== null)).toBe(true);

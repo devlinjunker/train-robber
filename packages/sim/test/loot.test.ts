@@ -166,6 +166,17 @@ describe('search', () => {
     expect(rp(sim).carried).toHaveLength(1);
   });
 
+  it("an item's own heat, times heat.lootHeatScale, replaces heat.sources.lootTaken (M6b playtest)", () => {
+    const base = testConfig();
+    const items = Object.fromEntries(Object.entries(base.values.items).map(([id, d], i) => [id, { ...d, heat: 3 + i }]));
+    const cfg = mailConfig({ layouts: ['mail-a'] }, { items, heat: { ...base.values.heat, lootHeatScale: 2 } });
+    const sim = aboard(cfg);
+    const l = lootIn(sim, 1)[0]!;
+    standOn(sim, l);
+    const ev = [...step(sim, { type: 'interact', held: true }), ...steps(sim, 120)];
+    expect(ofType(ev, 'HeatChanged')).toEqual([expect.objectContaining({ cause: 'lootTaken', delta: items[l.item]!.heat * 2 })]);
+  });
+
   it('searching a hidden stash for hiddenSearchTimeSec reveals its item, which is then searched again to take it', () => {
     const cfg = mailConfig({ layouts: ['mail-a'] });
     const sim = aboard(cfg);
