@@ -11,9 +11,18 @@ export interface ApproachConfig {
   triggerTiles: number;
   whistle: boolean;
   whistleTiles: readonly number[];
-  edgeGlow: boolean;
+  edgeGlow: EdgeGlowConfig;
   holdSec: number;
   onScreenVolume: number;
+}
+
+/** `trainApproach.edgeGlow`: the glow's own distance, size, opacity and pulse. */
+export interface EdgeGlowConfig {
+  enabled: boolean;
+  startTiles: number;
+  scale: number;
+  opacity: number;
+  pulseHz: number;
 }
 
 /** One train's car ends on screen this frame. */
@@ -33,7 +42,7 @@ export interface ApproachCue {
 }
 
 export interface ApproachFrame {
-  /** Glows to draw (empty when `edgeGlow` is off). */
+  /** Glows to draw (empty when `edgeGlow.enabled` is off). */
   cues: ApproachCue[];
   /** The rumble's level (0 to `volume`) and pan (-1 left to 1 right). */
   rumble: { level: number; pan: number };
@@ -102,24 +111,27 @@ export class ApproachTracker {
       if (outside > this.resetTiles) m.whistled.clear();
       m.outside = outside;
 
-      // On screen a train keeps a quiet rumble (onScreenVolume); one that just came in eases down to it.
-      const floor = outside === 0 ? cfg.onScreenVolume : 0;
-      let strength = floor;
-      if (outside > 0 && m.closing && outside < cfg.triggerTiles) strength = 1 - outside / cfg.triggerTiles;
-      else if (outside === 0 && m.enteredAt !== null && cfg.holdSec > 0) strength = Math.max(floor, 1 - (nowSec - m.enteredAt) / cfg.holdSec * (1 - floor));
-      if (strength <= 0) continue;
       const edge = { x: Math.min(w, Math.max(0, near.x)), y: Math.min(h, Math.max(0, near.y)) };
-      if (cfg.edgeGlow && outside > 0) out.cues.push({ id: t.id, ...edge, strength });
-      const level = cfg.sound ? cfg.volume * strength : 0;
-      if (level > out.rumble.level) out.rumble = { level, pan: pan(edge.x) };
-      // One whistle per whistleTiles distance crossed on the way in, however many it passed this frame.
-      if (cfg.sound && cfg.whistle && outside > 0 && m.closing) {
+      const coming = outside > 0 && m.closing;
+      // One whistle per whistleTiles distance crossed on the way in, however many it passed this
+      // frame; independent of triggerTiles, so a whistle can come well before the rumble.
+      if (cfg.sound && cfg.whistle && coming) {
         const due = cfg.whistleTiles.filter((d) => outside <= d && !m.whistled.has(d));
         if (due.length) {
           for (const d of due) m.whistled.add(d);
           out.whistles.push({ id: t.id, pan: pan(edge.x) });
         }
       }
+      // The glow, from its own startTiles.
+      const g = cfg.edgeGlow;
+      if (g.enabled && coming && outside < g.startTiles) out.cues.push({ id: t.id, ...edge, strength: 1 - outside / g.startTiles });
+      // The rumble. On screen a train keeps a quiet rumble (onScreenVolume); one that just came in eases down to it.
+      const floor = outside === 0 ? cfg.onScreenVolume : 0;
+      let strength = floor;
+      if (coming && outside < cfg.triggerTiles) strength = 1 - outside / cfg.triggerTiles;
+      else if (outside === 0 && m.enteredAt !== null && cfg.holdSec > 0) strength = Math.max(floor, 1 - (nowSec - m.enteredAt) / cfg.holdSec * (1 - floor));
+      const level = cfg.sound ? cfg.volume * strength : 0;
+      if (level > out.rumble.level) out.rumble = { level, pan: pan(edge.x) };
     }
     for (const id of [...this.memo.keys()]) if (!seen.has(id)) this.memo.delete(id);
     return out;

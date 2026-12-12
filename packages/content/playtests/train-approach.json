@@ -24,7 +24,7 @@
       "id": "glow",
       "name": "With the edge glow",
       "set": {
-        "trainApproach.edgeGlow": true
+        "trainApproach.edgeGlow.enabled": true
       }
     },
     {

@@ -37,6 +37,8 @@ const RUMBLE_CUTOFF_HZ = 160, RUMBLE_CHUFF_HZ = 3.2, RUMBLE_CHUFF_DEPTH = 0.35;
 const RUMBLE_SMOOTH_SEC = 0.25;
 /** The rumble's gain at level 1: low noise reads quieter than the tones, so it sits higher. */
 const RUMBLE_GAIN = 0.5;
+/** The rumble fades out when no frame has set it for this long. */
+const RUMBLE_STALE_MS = 250;
 
 export interface AudioBus {
   /** `volume` scales the sound's gain: 1 is its normal level, 0 silent. */
@@ -139,6 +141,14 @@ export function createAudioBus(target: Pick<Window, 'addEventListener'> = window
   };
   target.addEventListener('keydown', wake);
   target.addEventListener('pointerdown', wake);
+  // A hidden tab stops drawing frames, so nothing would turn the rumble loop down: suspend all
+  // sound while hidden and resume when the tab is back (Devlin, PR #91).
+  const doc = (globalThis as { document?: Document }).document;
+  doc?.addEventListener('visibilitychange', () => {
+    if (!ctx) return;
+    if (doc.hidden) void ctx.suspend();
+    else void ctx.resume();
+  });
   // The rumble's nodes, made on its first use: noise -> lowpass -> chuff gain -> level gain -> pan.
   let rumble: { level: GainNode; pan: StereoPannerNode | null; target: number } | null = null;
   const rumbleNodes = (c: AudioContext) => {
@@ -165,9 +175,19 @@ export function createAudioBus(target: Pick<Window, 'addEventListener'> = window
     rumble = { level, pan, target: 0 };
     return rumble;
   };
+  // Watchdog: the rumble is set every frame, so when frames stop for any reason (the game loop
+  // paused or stopped) it fades out instead of droning on.
+  let rumbleAt = 0;
+  setInterval(() => {
+    if (rumble && ctx && rumble.target > 0 && performance.now() - rumbleAt > RUMBLE_STALE_MS) {
+      rumble.level.gain.setTargetAtTime(0, ctx.currentTime, RUMBLE_SMOOTH_SEC / 2);
+      rumble.target = 0;
+    }
+  }, RUMBLE_STALE_MS);
   const bus: AudioBus = {
     muted,
     rumble(level, pan = 0) {
+      rumbleAt = performance.now();
       if (!ctx || ctx.state !== 'running') return;
       const want = bus.muted ? 0 : Math.max(0, level) * RUMBLE_GAIN;
       if (!rumble && want <= 0) return;

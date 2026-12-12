@@ -298,7 +298,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Volumes and how often the countdown ticks: `audio` in game.json, e.g. ?set=audio.tickVolume=0.3.
   const audioCfg = config.values.audio;
   // Warning that a train is about to come into view: rumble, a distant whistle, an edge glow
-  // (`trainApproach` in game.json, e.g. ?set=trainApproach.triggerTiles=60).
+  // (`trainApproach` in game.json, e.g. ?set=trainApproach.triggerTiles=60, ?set=trainApproach.edgeGlow.enabled=true).
   const approachCfg = config.values.trainApproach;
   const approach = new ApproachTracker(approachCfg);
   // The inventory panel (I): what you carry, numbered so 1 to 9 drop that item.
@@ -804,7 +804,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
 
       // Trains about to come into view: every car's two ends on screen, against the screen's edges.
       let approachCues: ApproachCue[] = [];
-      if (approachCfg.sound || approachCfg.edgeGlow) {
+      if (approachCfg.sound || approachCfg.edgeGlow.enabled) {
         const byTrain = new Map<string, ApproachTrain>();
         for (const c of cars) {
           let t = byTrain.get(c.trainId);
@@ -867,7 +867,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         horse: ridden ? project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0)
           : meter && aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 2.4 + playerZ : 0) : null,
         meter, check, toleranceTilesPerSec: b.speedToleranceTilesPerSec, showSpeed: phase === 'approach', trains, distanceCue,
-        approach: approachCues, timeSec: now / 1000,
+        approach: approachCues, timeSec: now / 1000, approachStyle: approachCfg.edgeGlow,
         town, ...(edgeArrows === 'town' ? { maxTrainArrows: 0 } : {}),
         player: aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 1.7 + playerZ : 0) : null,
         landing: landing && aboardPhase && !riding && landingAge < LANDING_CUE_SEC ? { result: landing.result, ageSec: landingAge } : null,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApproachTracker, tilesOutside, type ApproachConfig } from '../src/approach';
 
-const cfg: ApproachConfig = { sound: true, volume: 1, triggerTiles: 40, whistle: true, whistleTiles: [18], edgeGlow: true, holdSec: 1.5, onScreenVolume: 0 };
+const cfg: ApproachConfig = { sound: true, volume: 1, triggerTiles: 40, whistle: true, whistleTiles: [18], edgeGlow: { enabled: true, startTiles: 40, scale: 1, opacity: 1, pulseHz: 1.6 }, holdSec: 1.5, onScreenVolume: 0 };
 const W = 1000, H = 600, PX = 10;
 /** A one-point train `tiles` beyond the right edge, halfway down. */
 const right = (id: string, tiles: number) => ({ id, points: [{ x: W + tiles * PX, y: H / 2 }] });
@@ -77,6 +77,20 @@ describe('ApproachTracker', () => {
     expect(fast.update([right('b', 10)], W, H, PX, 0.1).whistles).toHaveLength(1);
   });
 
+  it('whistles beyond triggerTiles (whistleTiles [250, 18]) and glows from its own startTiles', () => {
+    const tr = new ApproachTracker({ ...cfg, whistleTiles: [250, 18], edgeGlow: { ...cfg.edgeGlow, startTiles: 100 } });
+    tr.update([right('a', 300)], W, H, PX, 0);
+    const far = tr.update([right('a', 240)], W, H, PX, 0.1);
+    expect(far.whistles).toHaveLength(1);
+    expect(far.rumble.level).toBe(0);
+    expect(far.cues).toEqual([]);
+    const mid = tr.update([right('a', 80)], W, H, PX, 0.2);
+    expect(mid.whistles).toEqual([]);
+    expect(mid.rumble.level).toBe(0);
+    expect(mid.cues[0]?.strength).toBeCloseTo(0.2);
+    expect(tr.update([right('a', 17)], W, H, PX, 0.3).whistles).toHaveLength(1);
+  });
+
   it('keeps a train on screen rumbling at onScreenVolume, easing down to it after it comes in', () => {
     const tr = new ApproachTracker({ ...cfg, onScreenVolume: 0.25 });
     tr.update([right('a', 10)], W, H, PX, 0);
@@ -97,7 +111,7 @@ describe('ApproachTracker', () => {
     expect(q.rumble.level).toBe(0);
     expect(q.whistles).toEqual([]);
     expect(q.cues).toHaveLength(1);
-    const dark = new ApproachTracker({ ...cfg, edgeGlow: false, volume: 0.5 });
+    const dark = new ApproachTracker({ ...cfg, edgeGlow: { ...cfg.edgeGlow, enabled: false }, volume: 0.5 });
     dark.update([right('a', 20)], W, H, PX, 0);
     const d = dark.update([right('a', 10)], W, H, PX, 0.1);
     expect(d.cues).toEqual([]);
