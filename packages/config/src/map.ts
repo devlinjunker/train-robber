@@ -112,14 +112,16 @@ export const MapDefSchema = z.object({
   }).strict()).optional(),
   /**
    * Set pieces of an open line (G10b), in order along route `route` from `d0` to `d1`: a horseshoe
-   * bend, a grade or a canyon cut. `box` bounds the track it covers, for the banner. View only.
+   * bend, a grade, a canyon cut, a water tower stop, a trestle or a tunnel. `box` bounds the track it covers, for the banner. View only.
    */
   setPieces: z.array(z.object({
-    id: z.string(), kind: z.enum(['horseshoe', 'grade', 'canyon']), name: z.string(),
+    id: z.string(), kind: z.enum(['horseshoe', 'grade', 'canyon', 'water', 'trestle', 'tunnel']), name: z.string(),
     route: z.string(), d0: z.number(), d1: z.number(),
     box: z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }).strict(),
     /** Where its sign stands beside the track, just before it. */
     sign: point,
+    /** A water stop's tower, beside the track where the engine halts. */
+    tower: point.optional(),
   }).strict()).optional(),
   /**
    * Canyon rims (G10b), read by the sim: from `d0` to `d1` along route `route`, a trail on `side` of

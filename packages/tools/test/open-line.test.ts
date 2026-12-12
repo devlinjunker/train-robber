@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { resolveMapGen } from '@train-robber/config';
+import { decodeZones, resolveMapGen } from '@train-robber/config';
 import { generateLine, generateLineTrack, growLine, LINE_MAP_ID } from '@train-robber/mapgen';
 import { countdownSystem, createSim, lineClock, LINE_CLOCK_MIN_SEC, nearingTown, routeOf, trainLengthOf, trainSpeed, travelAt, type RunState } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -146,10 +146,10 @@ describe('open lines are deterministic', () => {
     const { map, scenery } = generateLine('pinned-line-1', settings);
     expect(sha(map)).toBe(PINNED.map);
     expect(sha(scenery)).toBe(PINNED.scenery);
-    expect(sha(map.zones)).toBe('4c82434ff5c43b06');
+    expect(sha(map.zones)).toBe('37453cd5b3200df3');
     expect(sha(map.stretches)).toBe('c3f875bf13547beb');
-    expect(sha(map.setPieces)).toBe('7c1e6295b244b7a5');
-    expect(sha(map.routes)).toBe('7868488d9326438a');
+    expect(sha(map.setPieces)).toBe('0f0d54151580c251');
+    expect(sha(map.routes)).toBe('382c1c9997f502e5');
   });
 
   it('with stretches and set pieces off, a line is tile for tile the G3 line', () => {
@@ -170,7 +170,7 @@ describe('open lines are deterministic', () => {
   });
 });
 
-const PINNED = { map: 'c0d5dcbc5484746e', scenery: '29ff99b7bfca774a' };
+const PINNED = { map: '5a2c827113dcb159', scenery: '226fbe5bd0c211f6' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);
@@ -237,5 +237,53 @@ describe('the line clock', () => {
     const hot = { ...run, countdownSec: 100, clockTo: undefined } as RunState;
     for (let i = 0; i < tickRate; i++) countdownSystem({ state: { run: hot, tick: 0 } as never, config, emit: () => {} });
     expect(hot.countdownSec).toBeCloseTo(99, 6);
+  });
+});
+
+describe('the second set pieces: water stop, trestle, tunnel', () => {
+  const { map } = generateLine('b', settings, { whole: true });
+  const pieces = map.setPieces ?? [];
+  const route = map.routes[0]!;
+  const at = (d: number, out: number) => {
+    const i = Math.round(d / route.spacing);
+    const { x, y, tx, ty } = route.samples;
+    return { x: x[i]! - ty[i]! * out, y: y[i]! + tx[i]! * out };
+  };
+  const grid = decodeZones(map);
+  const zoneAt = (p: { x: number; y: number }) => map.zoneLegend[grid[Math.floor(p.y) * map.size.cols + Math.floor(p.x)]!];
+
+  it('seed b has all three', () => {
+    for (const kind of ['water', 'trestle', 'tunnel'] as const) expect(pieces.some((q) => q.kind === kind), kind).toBe(true);
+  });
+
+  it('a tunnel covers the track with its mesa, mouth to mouth', () => {
+    for (const q of pieces.filter((p) => p.kind === 'tunnel')) {
+      for (let d = q.d0 + 2; d <= q.d1 - 2; d += 4) expect(zoneAt(at(d, 0)), `${q.name} at ${d}`).toBe('blocked');
+      expect(zoneAt(at(q.d0 - 4, 0))).toBe('open');
+      expect(zoneAt(at(q.d1 + 4, 0))).toBe('open');
+    }
+  });
+
+  it('a trestle runs on its deck over deep water: no riding beside it', () => {
+    for (const q of pieces.filter((p) => p.kind === 'trestle')) {
+      const mid = (q.d0 + q.d1) / 2;
+      expect(zoneAt(at(mid, 0))).toBe('open');
+      for (const side of [-1, 1]) expect(zoneAt(at(mid, side * 8)), `${q.name} ${side}`).toBe('deep');
+    }
+  });
+
+  it('a train stands at a water tower for about stopSec, and keeps to the timetable through it', () => {
+    const config = loadConfig({ preset: 'map-trains', map: map.id });
+    const sim = createSim({ config, map, seed: 'b', playerIds: [1] });
+    const q = pieces.find((p) => p.kind === 'water')!;
+    expect(q.tower).toBeDefined();
+    const r = sim.map.routes.get(route.id)!;
+    const v = trainSpeed(config, 'mail-express') / config.values.sim.tickRateHz;
+    // Ticks to cross the half tile at the tower: the halt.
+    const stopD = (q.d0 + q.d1) / 2, halfTile = 0.5;
+    const ticks = (travelAt(r, stopD + halfTile) - travelAt(r, stopD - halfTile)) / v;
+    const w = settings.line.setPieces.water;
+    expect(ticks / config.values.sim.tickRateHz).toBeGreaterThan(w.stopSec * 0.8);
+    expect(ticks / config.values.sim.tickRateHz).toBeLessThan(w.stopSec * 1.6);
   });
 });

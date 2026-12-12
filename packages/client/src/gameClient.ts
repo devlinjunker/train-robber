@@ -30,7 +30,7 @@ import { guardsInWorld, sightCones } from './guards';
 import { climbPose, jumpLanding } from './roof';
 import { CAR_HEIGHT } from './iso/worldScene';
 import { createSummaryPanel, createSummaryTracker, type BestRun } from './summary';
-import { createSetPieceTracker, createStretchTracker, stretchAt } from './stretches';
+import { createSetPieceTracker, createStretchTracker, stretchAt, tunnelCover } from './stretches';
 import { SIGN_TOP_Z } from './iso/towns';
 
 /** Pixels per tile in the top-down debug view at zoom 1 (as before M4, so zoom values mean the same there). */
@@ -404,6 +404,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const stretches = createStretchTracker(stretchList, { bannerSec: hudCfg.stretchBannerSec, zoom: hudCfg.stretchZoom, zoomOut: hudCfg.stretchZoomOut, easeSec: hudCfg.stretchZoomEaseSec });
   const pieceList = map.setPieces ?? [];
   const pieces = createSetPieceTracker(pieceList, hudCfg.stretchBannerSec);
+  const underground = tunnelCover(map);
   const placeOf = () => { const h = sim.state.world.horses[0]; return h ? stretchAt(stretchList, h.x)?.name ?? null : null; };
   let runFrom: string | null = null;
   // The end-of-run summary (phase 2 M5); not while watching a log, and ?summary=off hides it.
@@ -797,7 +798,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         isoWorld.update({
           closedTrains,
           loot: aboardCar ? lootLeft.filter((l) => l.car === aboardCar.index) : [], searching: searching?.loot ?? null, inReach: reachLoot?.id ?? null,
-          cars, horse, riderless, stunned: horseState.stunTicks > 0, hitAge, stumbling, crouched, perfectAge, check, trainId: readTrain, rangeTiles: b.rangeTiles, timeSec: now / 1000, frameMs: app.ticker.elapsedMS,
+          cars, underground: underground ?? undefined, horse, riderless, stunned: horseState.stunTicks > 0, hitAge, stumbling, crouched, perfectAge, check, trainId: readTrain, rangeTiles: b.rangeTiles, timeSec: now / 1000, frameMs: app.ticker.elapsedMS,
           aboard: aboardCar && aboardAt ? { trainId: aboardCar.trainId, index: aboardCar.index, ...aboardAt, roof: onRoofNow, climb: climbing?.progress ?? null, lift } : null, focus,
           slipping: !!run?.slip, jumpCue,
           horseSpeed: horseState.speed, inMud,

@@ -9,6 +9,8 @@ import { drawBox, isoPoly, shade, type Box } from './draw';
 
 type Town = NonNullable<MapDef['towns']>[number];
 
+/** A tunnel mouth: this wide each side of the track, this tall, just outside the cliff, in near black. */
+const PORTAL_HALF_TILES = 3.4, PORTAL_TALL_TILES = 2.8, PORTAL_OUT_TILES = 0.7, PORTAL = 0x1c1612;
 const DIRT = 0xb89a68, PLATFORM = 0x8a6a48, ROOF = 0x5d4636, SIGN = 0xe8d9a8;
 const POST = 0x5a4026, BOARD = 0xc9a46a;
 /** Height of a stretch sign's post, in tiles; the name label sits just above it. */
@@ -97,6 +99,32 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
       g.label = `town-${t.id}-${b.kind}`;
       drawBuilding(g, b, t, z);
       g.zIndex = depthOf(b.x, b.y);
+      buildings.push(g);
+    }
+  }
+  // A water stop's tower beside the track (G10b), as a town's is drawn.
+  for (const q of map.setPieces ?? []) {
+    if (!q.tower) continue;
+    const { x, y } = q.tower, z = surfaceZ(x, y);
+    const g = new Graphics();
+    g.label = `set-piece-${q.id}-tower`;
+    drawBuilding(g, { kind: 'water-tower', x, y, ux: 1, uy: 0, halfLength: 1.1, halfWidth: 1.1, heightTiles: 5.5 }, { x, y } as Town, z);
+    g.zIndex = depthOf(x, y);
+    buildings.push(g);
+  }
+  // A tunnel's mouths (G10b): a dark opening in the cliff where the track goes in and comes out.
+  for (const q of map.setPieces ?? []) {
+    if (q.kind !== 'tunnel') continue;
+    const r = map.routes.find((rt) => rt.id === q.route);
+    if (!r) continue;
+    for (const [d, out] of [[q.d0, -1], [q.d1, 1]] as const) {
+      const i = Math.max(0, Math.min(r.samples.x.length - 1, Math.round(d / r.spacing)));
+      const ux = r.samples.tx[i]!, uy = r.samples.ty[i]!;
+      const x = r.samples.x[i]! + ux * out * PORTAL_OUT_TILES, y = r.samples.y[i]! + uy * out * PORTAL_OUT_TILES, z = surfaceZ(x, y);
+      const g = new Graphics();
+      g.label = `set-piece-${q.id}-mouth`;
+      drawBox(g, { x, y, ux, uy, halfLength: 0.2, halfWidth: PORTAL_HALF_TILES, z0: z, z1: z + PORTAL_TALL_TILES }, PORTAL);
+      g.zIndex = depthOf(x, y);
       buildings.push(g);
     }
   }

@@ -583,7 +583,7 @@ function stumbleIn(state: GameState, config: SimConfig, p: PlayerState, tiles: n
 /** How far beyond the car's side wall a thrown-off rider lands, in tiles (clear of the car, inside boarding range of its doors). */
 const THROWN_SIDE_GAP = 1.5;
 
-/** True when a horse at (x, y) would stand clear of blocked ground. */
+/** True when a horse at (x, y) would stand clear of blocked ground and deep water. */
 function clearOfRocks(map: WorldMap, x: number, y: number): boolean {
   const r = HORSE_RADIUS;
   return [[-r, -r], [r, -r], [-r, r], [r, r], [0, 0]].every(([dx, dy]) => !isSolid(terrainAt(map, x + dx!, y + dy!)));

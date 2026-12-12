@@ -9,7 +9,7 @@ import { pickTrainCars, trainCarsSeed } from './generate';
 import type { MapTrain, WorldMap } from './map';
 import { junctionSystem } from './junctions';
 import { lineTrainAt, lineTrainsAtStart, lineTrainsSettingOut, lineTrainType } from './timetable';
-import { speedScaleAt, wrapDistance, type TrackRoute } from './track';
+import { hasSlowTrack, speedScaleAt, travelAt, untravelAt, wrapDistance, type TrackRoute } from './track';
 
 /** A train's config and route: the route the map placed it on, else the one its type names. */
 export function routeOf(map: WorldMap, config: SimConfig, train: Pick<TrainState, 'type' | 'route'>) {
@@ -111,6 +111,12 @@ export function advanceTrains(state: GameState, map: WorldMap, config: SimConfig
     before?.set(t.id, t.d);
     // An open line's distance is not clamped: a train runs on past the end until it is removed.
     // Grades and speed zones slow it (world.trainsFollowTrackSpeed), by the scale under its engine.
+    // On an open line it moves a tick's worth of time-weighted distance (travelAt), so a train keeps
+    // to its timetable exactly however short a slow stretch is (a water stop's halt is half a tile).
+    if (!route.closed && config.values.world.trainsFollowTrackSpeed && hasSlowTrack(route)) {
+      t.d = untravelAt(route, travelAt(route, t.d) + def.speedTilesPerTick);
+      continue;
+    }
     const step = def.speedTilesPerTick * (config.values.world.trainsFollowTrackSpeed ? speedScaleAt(route, t.d) : 1);
     t.d = route.closed ? wrapDistance(route, t.d + step) : t.d + step;
   }

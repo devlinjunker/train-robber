@@ -27,7 +27,7 @@ export const LINE_MAP_ID = 'line';
  * got names, sizes, buildings and a town off each end; every tile, route and marker is unchanged.
  * 4 (G10a): the line is cut into named stretches. 5: shorter stretches, fewer flats, denser timber,
  * and the stretch into each town is open flats (towns placed first). 6 (G10b): set pieces
- * (horseshoe bends, grades, canyon cuts) and train speed along the track.
+ * (horseshoe bends, grades, canyon cuts, water stops, trestles, tunnels) and train speed along the track.
  */
 export const LINE_GENERATOR_VERSION = 6;
 
@@ -337,15 +337,22 @@ function lineStretches(plan: WorldPlan, routeId: string, west: boolean): NonNull
 
 /**
  * Trains slow on set pieces (G10b): to the grade's speedScale on a grade and the horseshoe's round a
- * bend, easing down and back up over the grade's rampTiles at each end. Writes the route's samples.
+ * bend, easing down and back up over the grade's rampTiles at each end; to a crawl past a water stop
+ * (over its own rampTiles), standing at the tower for about stopSec. Writes the route's samples.
  */
 function applyTrackSpeed(plan: WorldPlan, route: Route, c: MapGenSettings['line']['setPieces']): void {
   const sc = route.samples.speedScale;
   if (!sc || !plan.setPieces.length) return;
-  const ramp = Math.max(1, Math.round(c.grade.rampTiles / plan.spacing));
+  const gradeRamp = Math.max(1, Math.round(c.grade.rampTiles / plan.spacing));
+  const waterRamp = Math.max(1, Math.round(c.water.rampTiles / plan.spacing));
   for (const q of plan.setPieces) {
-    const low = q.kind === 'grade' ? c.grade.speedScale : q.kind === 'horseshoe' ? c.horseshoe.speedScale : 1;
+    const low = q.kind === 'grade' ? c.grade.speedScale : q.kind === 'horseshoe' ? c.horseshoe.speedScale : q.kind === 'water' ? c.water.crawlSpeedScale : 1;
     if (low >= 1) continue;
+    const ramp = q.kind === 'water' ? waterRamp : gradeRamp;
+    // A water stop: the engine stands at the tower for stopSec, one sample slow enough to take that long.
+    if (q.kind === 'water' && c.water.stopSec > 0 && q.stop < sc.length) {
+      sc[q.stop] = Math.min(sc[q.stop]!, r6(plan.spacing / (c.water.stopSpeedTilesPerSec * c.water.stopSec)));
+    }
     for (let i = Math.max(0, q.i0 - ramp); i <= Math.min(sc.length - 1, q.i1 + ramp); i++) {
       const out = i < q.i0 ? (q.i0 - i) / ramp : i > q.i1 ? (i - q.i1) / ramp : 0;
       const u = 1 - out, eased = u * u * (3 - 2 * u);
@@ -375,6 +382,7 @@ function lineSetPieces(plan: WorldPlan, routeId: string, west: boolean): NonNull
       id: `piece${k + 1}`, kind: q.kind, name: q.name, route: routeId, d0: r4(q.i0 * spacing), d1: r4(q.i1 * spacing),
       box: { x0: Math.min(bx0, bx1), x1: Math.max(bx0, bx1), y0: r4(y0 - PIECE_BOX_PAD_TILES), y1: r4(y1 + PIECE_BOX_PAD_TILES) },
       sign: { x: mx(sx), y: r4(sy) },
+      ...(q.tower ? { tower: { x: mx(q.tower.x), y: r4(q.tower.y) } } : {}),
     };
   });
 }

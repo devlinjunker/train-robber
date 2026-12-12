@@ -41,6 +41,10 @@ export const StretchProfileSchema = z.object({
   /** Chance of a grade (trains slow) and of a canyon cut with a rim trail in the stretch (G10b set pieces). */
   grade: unit,
   canyon: unit,
+  /** Chance of a water tower stop (trains halt), a trestle over a gorge and a tunnel through a mesa in the stretch (the second set pieces PR). */
+  water: unit,
+  trestle: unit,
+  tunnel: unit,
 }).strict();
 export type StretchProfile = z.infer<typeof StretchProfileSchema>;
 
@@ -216,8 +220,9 @@ export const MapGenSchema = z.object({
     /**
      * Set pieces (G10b): named moments on the line. A horseshoe bend (the track loops away and back,
      * the horse cuts straight across), a grade (trains slow) and a canyon cut (the lanes close up; a
-     * trail along the rim lets you drop onto the roofs). Grades and canyons need stretches; each
-     * stretch's profile sets their chances.
+     * trail along the rim lets you drop onto the roofs), then a water tower stop (trains halt), a
+     * trestle over a gorge (no riding beside it) and a tunnel through a mesa (the train disappears).
+     * All but the horseshoe need stretches; each stretch's profile sets their chances.
      */
     setPieces: z.object({
       enabled: z.boolean(),
@@ -262,6 +267,35 @@ export const MapGenSchema = z.object({
         rampTiles: z.number().min(6),
         /** How thick the walls behind the rim and on the other side are. */
         wallTiles: range(z.number().min(2)),
+        names: z.array(z.string().min(1)).min(1),
+      }).strict(),
+      water: z.object({
+        /** Trains crawl at this share of their speed for `crawlTiles` either side of the tower... */
+        crawlSpeedScale: z.number().min(0.1).max(1),
+        crawlTiles: z.number().min(4),
+        /** ...easing down to it and back up over this many tiles before and after. */
+        rampTiles: z.number().min(1),
+        /** ...and stand at the tower this long. Timed for a train at `stopSpeedTilesPerSec` (the mail express); a faster train stands a little less. 0: no halt, just the crawl. */
+        stopSec: z.number().min(0).max(30),
+        stopSpeedTilesPerSec: z.number().positive(),
+        /** A clearing this far round the tower, with both lanes open. */
+        clearingTiles: z.number().min(4).max(40),
+        names: z.array(z.string().min(1)).min(1),
+      }).strict(),
+      trestle: z.object({
+        /** The gorge the trestle crosses: this wide along the track (the bridge's length)... */
+        gorgeTiles: range(z.number().min(8).max(80)),
+        /** ...reaching this far out from the track on each side, so riding round it takes a while. */
+        reachTiles: range(z.number().min(20)),
+        names: z.array(z.string().min(1)).min(1),
+      }).strict(),
+      tunnel: z.object({
+        /** How long the mesa over the track is... */
+        lengthTiles: range(z.number().min(20)),
+        /** ...and how far it reaches out from the track on each side. */
+        halfWidthTiles: range(z.number().min(8).max(28)),
+        /** Its top's height (view levels). */
+        level: z.number().int().min(2).max(8),
         names: z.array(z.string().min(1)).min(1),
       }).strict(),
     }).strict(),

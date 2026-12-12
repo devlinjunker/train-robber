@@ -36,18 +36,39 @@ export interface WorldOpts {
   horseshoes?: readonly Horseshoe[];
 }
 
-export type SetPieceKind = 'horseshoe' | 'grade' | 'canyon';
+export type SetPieceKind = 'horseshoe' | 'grade' | 'canyon' | 'water' | 'trestle' | 'tunnel';
 
 /**
  * A set piece on the line (G10b) over track samples [i0, i1]. A canyon's rim trail runs on `side`
  * (+1 when tangent x (offset) >= 0, as `sideOf` in buildWindow) from `inner` to `outer` out, at
  * `level`, and comes down over `ramp` samples past each end. A horseshoe keeps `trail` open: a
- * straight band `half` wide each side from (ax, ay) to (bx, by) across its foot.
+ * straight band `half` wide each side from (ax, ay) to (bx, by) across its foot. A water stop has
+ * its `tower` (trains halt with the engine at sample `stop`) in a clearing `clearing` round it; a
+ * trestle crosses its `gorge`; a tunnel's mesa reaches `outer` out each side, with a trail round it on `side` that starts `ramp` samples before it.
  */
 export interface SetPiece {
   kind: SetPieceKind; name: string; i0: number; i1: number;
   side: 1 | -1; inner: number; outer: number; level: number; ramp: number; wall: [number, number];
   trail: { ax: number; ay: number; bx: number; by: number; half: number } | null;
+  tower: Vec | null; stop: number; clearing: number;
+  gorge: Gorge | null;
+}
+
+/**
+ * A trestle's gorge: a band `half` wide along the track (ux, uy) centred on (cx, cy), reaching
+ * `reach[0]` out on the -1 side and `reach[1]` on the +1 side, rounded at its ends. The deck over it
+ * is `deck` either side of the track.
+ */
+export interface Gorge { cx: number; cy: number; ux: number; uy: number; half: number; reach: [number, number]; deck: number }
+
+/** True when (x, y) lies in the gorge (before its deck). */
+function inGorge(g: Gorge, x: number, y: number): boolean {
+  const dx = x - g.cx, dy = y - g.cy;
+  const a = dx * g.ux + dy * g.uy, q = -dx * g.uy + dy * g.ux;
+  if (Math.abs(a) > g.half) return false;
+  const lo = -g.reach[0] + g.half, hi = g.reach[1] - g.half;
+  const over = q < lo ? lo - q : q > hi ? q - hi : 0;
+  return over * over + a * a <= g.half * g.half;
 }
 
 /** A town's place: a flat clearing beside the track (towns.ts makes it a town). */
@@ -113,7 +134,7 @@ export interface WorldPlan {
   /** The line's stretches (G10a), or null on a loop or with stretches off. */
   stretchPlan: StretchPlan | null;
   /** Set pieces along the line (G10b), in order along the track; canyons alone for buildWindow's tile test. */
-  setPieces: SetPiece[]; canyons: SetPiece[]; trails: SetPiece[];
+  setPieces: SetPiece[]; canyons: SetPiece[]; trails: SetPiece[]; stops: SetPiece[]; gorges: Gorge[]; tunnels: SetPiece[];
   salts: { mud: number; rocks: number; forest: number; lakes: number; hills: number; strips: number; mesas: number; mesaTops: number; scenery: number; ground: number };
 }
 
@@ -284,7 +305,7 @@ function placeSetPieces(p: WorldPlan, seed: string, c: SetPieceSettings, horsesh
     for (let i = 0; i < n; i++) { const d = (xs[i]! - q.x) * (xs[i]! - q.x) + (ys[i]! - q.y) * (ys[i]! - q.y); if (d < bd) { bd = d; best = i; } }
     return best;
   };
-  const blank = { side: 1 as const, inner: 0, outer: 0, level: 0, ramp: 0, wall: [0, 0] as [number, number], trail: null };
+  const blank = { side: 1 as const, inner: 0, outer: 0, level: 0, ramp: 0, wall: [0, 0] as [number, number], trail: null, tower: null, stop: 0, clearing: 0, gorge: null };
   const list: SetPiece[] = [];
   for (const h of horseshoes) {
     const i0 = nearest(h.from), i1 = nearest(h.to);
@@ -303,12 +324,15 @@ function placeSetPieces(p: WorldPlan, seed: string, c: SetPieceSettings, horsesh
   };
   for (const st of p.stretchPlan?.list ?? []) {
     const r = rng(`${seed}/set-pieces/${st.index}`);
-    for (const kind of ['canyon', 'grade'] as const) {
+    // In this order, so the rarer, bigger pieces get first pick of the stretch.
+    for (const kind of ['canyon', 'tunnel', 'trestle', 'water', 'grade'] as const) {
       if (r.next() >= st.profile[kind]) continue;
       for (let attempt = 0; attempt < 20; attempt++) {
-        const k = c[kind];
-        const len = Math.ceil(r.range(k.lengthTiles[0], k.lengthTiles[1]) / spacing);
-        const margin = Math.ceil((kind === 'canyon' ? c.canyon.rampTiles + 10 : c.grade.rampTiles) / spacing);
+        const lenTiles = kind === 'water' ? 2 * c.water.crawlTiles
+          : kind === 'trestle' ? r.range(c.trestle.gorgeTiles[0], c.trestle.gorgeTiles[1])
+          : r.range(c[kind].lengthTiles[0], c[kind].lengthTiles[1]);
+        const len = Math.ceil(lenTiles / spacing);
+        const margin = Math.ceil((kind === 'canyon' ? c.canyon.rampTiles + 10 : kind === 'grade' ? c.grade.rampTiles : kind === 'water' ? c.water.rampTiles : 20) / spacing);
         const lo = st.i0 + margin, hi = Math.min(st.i1, n) - margin - len;
         if (hi < lo) break;
         const i0 = r.int(lo, hi), i1 = i0 + len;
@@ -317,6 +341,62 @@ function placeSetPieces(p: WorldPlan, seed: string, c: SetPieceSettings, horsesh
         for (let i = i0 - margin; i <= i1 + margin && ok; i++) if (!inMap(i)) ok = false;
         if (!ok) continue;
         if (kind === 'grade') { list.push({ ...blank, kind, name: '', i0, i1 }); break; }
+        if (kind === 'water') {
+          const w = c.water, stop = (i0 + i1) >> 1, side: 1 | -1 = r.next() < 0.5 ? -1 : 1;
+          const out = s.corridor.laneTiles + 3, tg = tangents[stop]!;
+          const tower = { x: xs[stop]! - tg.y * out * side, y: ys[stop]! + tg.x * out * side };
+          if (!onMapAt(stop, out + w.clearingTiles) || riverDistAt(Math.floor(tower.x), Math.floor(tower.y)) < w.clearingTiles + 4) continue;
+          list.push({ ...blank, kind, name: '', i0, i1, side, tower, stop, clearing: w.clearingTiles });
+          for (let j = Math.max(0, i0 - margin); j <= Math.min(n - 1, i1 + margin); j++) p.stretchOf[j] = -1;
+          break;
+        }
+        if (kind === 'trestle') {
+          const t = c.trestle, mid = (i0 + i1) >> 1, tg = tangents[mid]!;
+          // Straight across the gorge and a little past it, so the deck is one rectangle.
+          for (let i = i0 - margin; i <= i1 + margin && ok; i++) if (tangents[i]!.x * tg.x + tangents[i]!.y * tg.y < 0.97) ok = false;
+          if (!ok) continue;
+          const half = (len * spacing) / 2;
+          // Out to each side as far as the map allows, leaving a way round the end.
+          const room = (side: number) => {
+            let k = 0;
+            while (k < t.reachTiles[1] + 40) { const y = ys[mid]! + tg.x * (k + 1) * side; if (y < s.edgeTiles + 2 || y > rows - s.edgeTiles - 2) break; k++; }
+            return k - 24;
+          };
+          const reach: [number, number] = [Math.min(room(-1), r.range(t.reachTiles[0], t.reachTiles[1])), Math.min(room(1), r.range(t.reachTiles[0], t.reachTiles[1]))];
+          if (reach[0] < 20 || reach[1] < 20) continue;
+          const g: Gorge = { cx: xs[mid]!, cy: ys[mid]!, ux: tg.x, uy: tg.y, half, reach, deck: s.corridor.carClearTiles - 0.5 };
+          // No other track in the gorge (a horseshoe's legs), and clear of towns.
+          for (let j = 0; j < n && ok; j += 2) {
+            if (j >= i0 - margin && j <= i1 + margin) continue;
+            const gx = xs[j]!, gy = ys[j]!;
+            if (Math.abs(gx - g.cx) < g.half + Math.max(reach[0], reach[1]) + 12 && inGorge({ ...g, half: g.half + 12, reach: [reach[0] + 12, reach[1] + 12] }, gx, gy)) ok = false;
+          }
+          const wide = { ...g, half: g.half + 30, reach: [reach[0] + 30, reach[1] + 30] as [number, number] };
+          if (!ok || p.towns.some((tw) => inGorge(wide, tw.x, tw.y)) || p.bridges.some((b) => inGorge(wide, b.x + b.w / 2, b.y + b.h / 2))) continue;
+          list.push({ ...blank, kind, name: '', i0, i1, gorge: g });
+          // The deck: every tile under the cars over the gorge, as one rectangle.
+          let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+          for (let j = i0 - margin; j <= i1 + margin; j++) {
+            if (!inGorge({ ...g, half: g.half + 1 }, xs[j]!, ys[j]!)) continue;
+            bx0 = Math.min(bx0, Math.floor(xs[j]! - g.deck)); bx1 = Math.max(bx1, Math.floor(xs[j]! + g.deck));
+            by0 = Math.min(by0, Math.floor(ys[j]! - g.deck)); by1 = Math.max(by1, Math.floor(ys[j]! + g.deck));
+          }
+          p.bridges.push({ x: bx0, y: by0, w: bx1 + 1 - bx0, h: by1 + 1 - by0, along: Math.abs(g.ux) >= Math.abs(g.uy) ? 'x' : 'y' });
+          for (let j = Math.max(0, i0 - margin); j <= Math.min(n - 1, i1 + margin); j++) p.stretchOf[j] = -1;
+          break;
+        }
+        if (kind === 'tunnel') {
+          // Room in the band for the mesa and the trail round it.
+          const half = Math.min(p.band - TUNNEL_TRAIL_TILES - 4, r.range(c.tunnel.halfWidthTiles[0], c.tunnel.halfWidthTiles[1]));
+          for (let i = i0 - margin; i <= i1 + margin && ok; i += 4) {
+            if (!onMapAt(i, half + 6) || riverDistAt(Math.floor(xs[i]!), Math.floor(ys[i]!)) < half + 8) ok = false;
+          }
+          if (!ok) continue;
+          const side: 1 | -1 = r.next() < 0.5 ? -1 : 1;
+          list.push({ ...blank, kind, name: '', i0, i1, side, outer: half, level: c.tunnel.level, ramp: Math.ceil(TUNNEL_TRAIL_END_TILES / spacing) });
+          for (let j = Math.max(0, i0 - margin); j <= Math.min(n - 1, i1 + margin); j++) p.stretchOf[j] = -1;
+          break;
+        }
         const cc = c.canyon;
         const rim = r.range(cc.rimWidthTiles[0], cc.rimWidthTiles[1]);
         const wall: [number, number] = [r.range(cc.wallTiles[0], cc.wallTiles[1]), r.range(cc.wallTiles[0], cc.wallTiles[1])];
@@ -350,6 +430,9 @@ function placeSetPieces(p: WorldPlan, seed: string, c: SetPieceSettings, horsesh
   p.setPieces = list;
   p.canyons = list.filter((q) => q.kind === 'canyon');
   p.trails = list.filter((q) => q.trail);
+  p.stops = list.filter((q) => q.tower);
+  p.gorges = list.flatMap((q) => (q.gorge ? [q.gorge] : []));
+  p.tunnels = list.filter((q) => q.kind === 'tunnel');
 }
 
 /** Lay out the world round a track: see the file comment. Same seed, settings and track, same plan. */
@@ -399,7 +482,7 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
     puts: { x: [], y: [], minD: [] }, putIndex: new CellIndex(PUT_CELL),
     spawnClear: new Set(), playerSpawn: { x: 0, y: 0 },
     stretchPlan: !closed && o.stretches?.enabled ? planStretches(seed, o.stretches, xs, spacing, townSlots ?? []) : null,
-    setPieces: [], canyons: [], trails: [],
+    setPieces: [], canyons: [], trails: [], stops: [], gorges: [], tunnels: [],
     salts: {
       mud: salt('mud'), rocks: salt('rocks'), forest: salt('forest'), lakes: salt('lakes'), hills: salt('hills'), strips: salt('strips'),
       mesas: salt('mesas'), mesaTops: salt('mesa-tops'), scenery: salt('scenery'), ground: salt('ground'),
@@ -710,8 +793,8 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
     const [lo, hi] = o.spawnAlong ? [Math.round(o.spawnAlong[0] * (n - 1)), Math.round(o.spawnAlong[1] * (n - 1))] : [0, n - 1];
     for (let attempt = 0; attempt < 40; attempt++) {
       const i = r.int(lo, hi);
-      // Not in a canyon cut or on its ramps (G10b), where the walls hem the track in.
-      if (attempt < 30 && p.canyons.some((c) => i >= c.i0 - c.ramp - 40 && i <= c.i1 + c.ramp + 40)) continue;
+      // Not in a canyon cut or on its ramps, in a tunnel or by a trestle (G10b), where there is no ground beside the track.
+      if (attempt < 30 && p.setPieces.some((c) => (c.kind === 'canyon' || c.kind === 'tunnel' || c.kind === 'trestle') && i >= c.i0 - c.ramp - 40 && i <= c.i1 + c.ramp + 40)) continue;
       const st = stretchOf[i]! < 0 ? null : stretches[stretchOf[i]!]!;
       const side = !st || st.side === 0 ? (r.next() < 0.5 ? -1 : 1) : -st.side;
       first ??= { i, side };
@@ -734,12 +817,17 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
  * and (with `scenery`) the scenery on them. Built from the plan and the tiles' positions alone, so
  * any window gives the same tiles as any other window over them.
  */
+/** The trail round a tunnel's mesa: this wide, starting this far along the track before it and ending as far past it. */
+const TUNNEL_TRAIL_TILES = 4, TUNNEL_TRAIL_END_TILES = 14;
+/** A water tower's footprint, blocked. */
+const TOWER_RADIUS_TILES = 1.4;
+
 /**
  * What a set piece makes of a tile: open ground at `height` (-1 keeps the land's height), or null
  * when no set piece touches it. `i` is the tile's nearest track sample (-1 beyond the band), `d` its
  * distance to the track and `side` which side it is on.
  */
-function setPieceTile(p: WorldPlan, i: number, d: number, side: number, cx: number, cy: number): { height: number; blocked?: true } | null {
+function setPieceTile(p: WorldPlan, i: number, d: number, side: number, cx: number, cy: number): { height: number; blocked?: true; deep?: true } | null {
   if (i >= 0) {
     for (const c of p.canyons) {
       if (i < c.i0 - c.ramp || i > c.i1 + c.ramp) continue;
@@ -755,6 +843,32 @@ function setPieceTile(p: WorldPlan, i: number, d: number, side: number, cx: numb
         return { height: Math.min(ELEVATION_MAX, c.level + 2), blocked: true };
       }
     }
+  }
+  // A tunnel: one mesa right over the track, blunt at the portals; the train runs under it. A trail
+  // on `side` goes round it from `ramp` samples before one mouth to as far past the other, so
+  // forest either side can never shut the way on.
+  if (i >= 0) {
+    for (const q of p.tunnels) {
+      if (i < q.i0 - q.ramp || i > q.i1 + q.ramp) continue;
+      if (i >= q.i0 && i <= q.i1) {
+        const u = (2 * (i - q.i0)) / (q.i1 - q.i0) - 1, u2 = u * u, u4 = u2 * u2;
+        if (d <= Math.max(6, q.outer * Math.sqrt(Math.max(0, 1 - u4 * u4)))) return { height: q.level, blocked: true };
+      }
+      if (side !== q.side) continue;
+      const end = i < q.i0 - q.ramp + TUNNEL_TRAIL_TILES / p.spacing || i > q.i1 + q.ramp - TUNNEL_TRAIL_TILES / p.spacing;
+      if ((d >= q.outer + 1 && d < q.outer + 1 + TUNNEL_TRAIL_TILES) || (end && d < q.outer + 1 + TUNNEL_TRAIL_TILES)) return { height: 0 };
+    }
+  }
+  // A water stop's clearing, with the tower standing in it (G10b).
+  for (const q of p.stops) {
+    const tw = q.tower!, dd = (cx - tw.x) * (cx - tw.x) + (cy - tw.y) * (cy - tw.y);
+    if (dd <= TOWER_RADIUS_TILES * TOWER_RADIUS_TILES) return { height: 0, blocked: true };
+    if (dd <= q.clearing * q.clearing || (i >= q.i0 && i <= q.i1 && d < p.s.corridor.laneTiles + 1)) return { height: 0 };
+  }
+  // A trestle's gorge: deep water under the deck, too deep to ride, open only on the deck.
+  for (const g of p.gorges) {
+    if (!inGorge(g, cx, cy)) continue;
+    return d < g.deck ? { height: 0 } : { height: 0, deep: true };
   }
   for (const q of p.trails) {
     const tr = q.trail!;
@@ -833,7 +947,7 @@ export function buildWindow(p: WorldPlan, x0: number, y0: number, w: number, h: 
     const piece = setPieceTile(p, near[t]!, d, near[t]! < 0 ? 0 : sideOf(t, x, y), cx, cy);
     if (piece) {
       if (piece.height >= 0) heights[t] = piece.height;
-      zones[t] = piece.blocked ? Z.blocked : river[t] && !deck[t] ? Z.water : Z.open;
+      zones[t] = piece.blocked ? Z.blocked : piece.deep ? Z.deep : river[t] && !deck[t] ? Z.water : Z.open;
       continue;
     }
     // Mesas: sandstone plateaus that rise by a cliff all round (drawn by iso/mesa.ts), on rock.

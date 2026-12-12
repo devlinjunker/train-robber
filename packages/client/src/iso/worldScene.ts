@@ -104,6 +104,8 @@ const MARKER_COLOURS: Record<BoardingState, number> = { 'too far': 0xc8c8c8, 'to
 
 export interface WorldSceneInput {
   cars: readonly CarPose[];
+  /** True where a car is out of sight under a tunnel's mesa (G10b): those parts of cars are not drawn, but for the car you are in. */
+  underground?: (x: number, y: number) => boolean;
   /** The horse, unless it is abstract (its rider is aboard). */
   horse: ActorPose | null;
   /** The horse has no rider: its player is aboard and it runs off or comes when whistled. */
@@ -628,15 +630,21 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         // Cars off screen are not drawn at all: a map can have several trains.
         const m = margin(car);
         if (car.x < v.x0 - m || car.x > v.x1 + m || car.y < v.y0 - m || car.y > v.y1 + m) return;
+        // In a tunnel only the parts still outside show; the car you are in always does.
+        const mine = input.aboard?.trainId === car.trainId && input.aboard.index === car.index;
+        const under = !mine && input.underground ? input.underground : null;
+        if (under && under(car.x + car.ux * car.halfLength, car.y + car.uy * car.halfLength) && under(car.x - car.ux * car.halfLength, car.y - car.uy * car.halfLength)) return;
         const colour = CAR_COLOURS[carTemplate(content.catalog, car.template).carType] ?? 0x777777;
         const doors = spansOf(car.template);
         const shut = input.closedTrains?.has(car.trainId) ?? false;
+        // Half in a tunnel, the car's platforms, ladders and shadow go with its middle.
+        const centreUnder = !!under && under(car.x, car.y);
         // A soft shadow under the car, offset down-right like the light.
         const shadow = boxCorners({ ...car, x: car.x + 0.5, y: car.y + 0.5, halfWidth: car.halfWidth + 0.4, z0: 0, z1: 0 });
-        shadows.poly(isoPoly(shadow)).fill({ color: 0x000000, alpha: 0.22 });
+        if (!centreUnder) shadows.poly(isoPoly(shadow)).fill({ color: 0x000000, alpha: 0.22 });
         // Platforms, ledges and the coupling to the next car of the same train.
         const turn = angleStep(car.ux, car.uy), carX = isoX(car.x, car.y), carY = isoY(car.x, car.y);
-        if (content.outside) {
+        if (content.outside && !centreUnder) {
           const dims = content.outside, coupled = input.cars[i + 1]?.trainId === car.trainId;
           let g = outsidePool[usedOutsides];
           if (!g) { g = new Graphics(); outsidePool.push(g); outsides.addChild(g); }
@@ -647,7 +655,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         }
         // Ladders up each end (sneaking PR 3), each sorting on its own so the car hides the far one.
         const rc = content.roof;
-        if (rc?.enabled && (content.outside?.platformDepthTiles ?? 0) > 0) {
+        if (rc?.enabled && !centreUnder && (content.outside?.platformDepthTiles ?? 0) > 0) {
           for (const end of ['front', 'rear'] as const) {
             if (rc.ladderEnds !== 'both' && rc.ladderEnds !== end) continue;
             if (rc.hasLadder && !rc.hasLadder(car.trainId, car.index, end)) continue;
@@ -674,6 +682,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
           return;
         }
         for (const s of carSlices(car)) {
+          if (under && under(s.box.x, s.box.y)) continue;
           // Only slices that reach the hole get it: each masked slice is an extra stencil pass.
           const glowing = gap !== null && gapCar === car && glow > 0;
           const g = piece(hole !== null && sliceNearHole(s.box, hole), glowing);

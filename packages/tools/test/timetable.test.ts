@@ -133,9 +133,9 @@ describe('seeded timetables', () => {
       expect(got.map((g) => g.k), town.id).toEqual(want.map((w) => w.k));
       for (const [i, w] of want.entries()) {
         expect(got[i]!.type).toBe(w.type);
-        // The sim slows a train sample by sample (G10b grades and bends), so on slow track it can be a
-        // fraction of a tick off the timetable's exact time-weighted figure.
-        expect(Math.abs(got[i]!.tick - w.arriveTick)).toBeLessThan(0.5);
+        // On an open line the sim moves a train by time-weighted distance (G10b grades, bends and water
+        // stops), as the timetable counts it; it sees the arrival on the first tick past it.
+        expect(Math.abs(got[i]!.tick - w.arriveTick)).toBeLessThan(1);
         expect(w.departTick).toBe(w.arriveTick);
         checked++;
       }
