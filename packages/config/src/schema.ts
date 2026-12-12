@@ -450,7 +450,7 @@ export const GameSchema = z.object({
     triggerTiles: positive,
     /** Sound the distant whistle on the way in (at each of `whistleTiles`). */
     whistle: z.boolean(),
-    /** The whistle sounds once as the train passes each of these distances beyond the screen edge, in tiles (Devlin, PR #91: at 40 and 18). Independent of `triggerTiles`, e.g. [250,18] whistles long before the rumble. */
+    /** The whistle sounds once as the train passes each of these distances beyond the screen edge, in tiles (Devlin, PR #91 playtest, issue #93: at 60 and 15). Independent of `triggerTiles`, e.g. [250,18] whistles long before the rumble. */
     whistleTiles: z.array(z.number().min(0)),
     /** The glow on the screen edge where a train will come in (Devlin, PR #91). */
     edgeGlow: z.object({
