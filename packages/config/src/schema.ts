@@ -416,7 +416,7 @@ export const GameSchema = z.object({
     }).strict(),
     /** Seconds the rumble takes to ease down to `onScreenVolume` after the train comes on screen (0: at once). */
     holdSec: z.number().min(0),
-    /** A train on screen keeps rumbling at this share of `volume` (0: silent once it is in view). */
+    /** A train on screen keeps rumbling at this share of `volume` (Devlin, PR #91: 15%; 0: silent once it is in view). */
     onScreenVolume: z.number().min(0),
   }).strict(),
   /** Catalogs merged in from cell-types.json, items.json, loot-tables.json and car-templates.json. */
