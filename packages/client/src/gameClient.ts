@@ -820,7 +820,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         const f = approach.update([...byTrain.values()], W, H, pxPerTile, now / 1000);
         approachCues = f.cues;
         audio.rumble(f.rumble.level * audioCfg.volume, f.rumble.pan);
-        for (const w of f.whistles) audio.play('trainWhistle', approachCfg.volume * audioCfg.volume, w.pan);
+        for (const w of f.whistles) audio.play('trainWhistle', approachCfg.volume * approachCfg.whistleVolume * audioCfg.volume, w.pan);
       }
       // Screen-space cues: meter and speed above the horse, arrows to trains off screen.
       const trains: TrainPointer[] = [];

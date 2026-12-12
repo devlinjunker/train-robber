@@ -395,6 +395,10 @@ export const GameSchema = z.object({
     sound: z.boolean(),
     /** Rumble and whistle loudness at the edge of the view, times `audio.volume` (1 = normal). */
     volume: z.number().min(0),
+    /** The rumble's own loudness, times `volume` (0: no rumble, whistle only). */
+    rumbleVolume: z.number().min(0),
+    /** The whistle's own loudness, times `volume` (0: silent, like `whistle` false). */
+    whistleVolume: z.number().min(0),
     /** A train closing on the view starts to rumble this many tiles beyond the screen edge. */
     triggerTiles: positive,
     /** Sound the distant whistle on the way in (at each of `whistleTiles`). */

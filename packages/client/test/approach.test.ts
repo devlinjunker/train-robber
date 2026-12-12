@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApproachTracker, tilesOutside, type ApproachConfig } from '../src/approach';
 
-const cfg: ApproachConfig = { sound: true, volume: 1, triggerTiles: 40, whistle: true, whistleTiles: [18], edgeGlow: { enabled: true, startTiles: 40, scale: 1, opacity: 1, pulseHz: 1.6 }, holdSec: 1.5, onScreenVolume: 0 };
+const cfg: ApproachConfig = { sound: true, volume: 1, rumbleVolume: 1, whistleVolume: 1, triggerTiles: 40, whistle: true, whistleTiles: [18], edgeGlow: { enabled: true, startTiles: 40, scale: 1, opacity: 1, pulseHz: 1.6 }, holdSec: 1.5, onScreenVolume: 0 };
 const W = 1000, H = 600, PX = 10;
 /** A one-point train `tiles` beyond the right edge, halfway down. */
 const right = (id: string, tiles: number) => ({ id, points: [{ x: W + tiles * PX, y: H / 2 }] });
@@ -116,6 +116,14 @@ describe('ApproachTracker', () => {
     const d = dark.update([right('a', 10)], W, H, PX, 0.1);
     expect(d.cues).toEqual([]);
     expect(d.rumble.level).toBeCloseTo(0.375);
+  });
+
+  it('scales the rumble by rumbleVolume and drops whistles at whistleVolume 0', () => {
+    const tr = new ApproachTracker({ ...cfg, rumbleVolume: 0.5, whistleVolume: 0 });
+    tr.update([right('a', 20)], W, H, PX, 0);
+    const f = tr.update([right('a', 10)], W, H, PX, 0.1);
+    expect(f.rumble.level).toBeCloseTo(0.375);
+    expect(f.whistles).toEqual([]);
   });
 
   it('takes the loudest train and forgets trains that left', () => {
