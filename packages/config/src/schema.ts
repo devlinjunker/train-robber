@@ -170,7 +170,7 @@ export const GameSchema = z.object({
     mountRangeTiles: positive,
     /** The player must be this close to a side door on the horse's side to mount (and for the grace window, G18). */
     doorReachTiles: positive,
-    /** The mount meter: one back and forth, and perfect and good zone widths (G24: 3% and 15% at 1.85 s). */
+    /** The mount meter: one back and forth, and perfect and good zone widths (G24: 3% and 15% at 1.85 s; wider meters were tried in PR #81 and Devlin kept this one). */
     meter: z.object({
       /** One full back and forth of the mount meter. */
       sweepPeriodSec: positive,
@@ -387,6 +387,10 @@ export const GameSchema = z.object({
     showTownEta: z.boolean(),
     /** How long the loot total shows in the top right after you get off the train with loot (Devlin, PR #36). */
     lootTotalSec: z.number().min(0),
+    /** Seconds the end-of-run summary waits after the run ends, so the landing, LOST LOOT and banked notices can be read first (issue #79); 0 shows it at once. */
+    summaryDelaySec: z.number().min(0),
+    /** How long the LOST LOOT text stays over the rider after a good mount spill or a throw off (issue #79; was 2 s). */
+    lostLootSec: z.number().min(0),
     /**
      * Stretches of an open line (G10a): entering one shows its name as a banner for
      * `stretchBannerSec` (0 never). `stretchZoom` sets how the camera reads the land's sightlines:
