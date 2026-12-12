@@ -154,7 +154,7 @@ export function createWorldView(content: SceneContent): WorldView {
       // How far your footsteps carry: a guard inside the ring hears you.
       if (input.noise) guardG.circle(input.noise.x, input.noise.y, input.noise.r).stroke({ width: 0.08, color: 0xffffff, alpha: input.noise.running ? 0.45 : 0.2 });
       for (const v of input.guards ?? []) {
-        guardG.circle(v.x, v.y, WALKER_RADIUS).fill(0x2c3e66).stroke({ width: 0.1, color: GUARD_STATE_COLOURS[v.state] });
+        guardG.circle(v.x, v.y, WALKER_RADIUS).fill(v.law ? 0x8a6a3e : 0x2c3e66).stroke({ width: 0.1, color: GUARD_STATE_COLOURS[v.state] });
         guardG.moveTo(v.x, v.y).lineTo(v.x + v.fx * 0.6, v.y + v.fy * 0.6).stroke({ width: 0.12, color: GUARD_STATE_COLOURS[v.state] });
         if (v.heard && v.state !== 'alert') drawEar(guardG, v.x, v.y - 0.9, GUARD_STATE_COLOURS.suspicious, 0.04);
         else if (v.searching) drawQuestion(guardG, v.x, v.y - 0.9, GUARD_STATE_COLOURS.alert, 0.04);

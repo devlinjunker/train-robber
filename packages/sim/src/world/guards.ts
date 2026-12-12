@@ -896,6 +896,26 @@ export function alertGuardsToLanding(ctx: GuardCtx, car: number, x: number, y: n
   }
 }
 
+/**
+ * Town law (Devlin, PR #92): the town's lawmen aboard see you out on the train inside its limits.
+ * Each goes alert (once: the alarm's heat comes with it) and knows where you are, at car `car`, x, y
+ * (`roof` up top), so he comes after you; called every tick you stay out there. Returns how many
+ * newly went alert.
+ */
+export function lawmenSeeOutside(ctx: GuardCtx, town: string, car: number, x: number, y: number, roof: boolean): number {
+  const run = ctx.state.run;
+  if (!run) return 0;
+  let n = 0;
+  for (const g of run.guards) {
+    if (g.law !== town) continue;
+    if (g.state !== 'alert') { setState(ctx, g, 'alert', 'sight'); n += 1; }
+    g.lastKnown = { car, x, y, roof };
+    g.calmTicks = 0;
+    g.lostTicks = 0;
+  }
+  return n;
+}
+
 export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerState } | null {
   const { state, config } = ctx;
   const run = state.run;
@@ -1075,7 +1095,7 @@ function patrol(grid: TrainGrid, g: GuardState, w: Walker, ai: SimConfig['values
   // A patrol stays inside its car, but a guard left in another car (after a chase) goes back by any
   // route: through the doors, over the platforms (Devlin, PR #36 playtest: guards forgot their routes).
   const inside: Keep = fromTrain(grid, w.lx).car === g.post.car ? 'inside' : 'any';
-  if (g.rounds && g.rounds.length > 1) { walkRounds(grid, g, w, g.rounds, ai, turn); return; }
+  if (g.rounds && g.rounds.length > 1) { walkRounds(grid, g, w, g.rounds, ai, turn, config.values.townLaw?.pauseTicks ?? 0, lawWalkSpeed(config)); return; }
   if (!route || route.length === 0) {
     const px = off + g.post.x;
     if (Math.abs(w.lx - px) > 1e-6 || Math.abs(w.y - g.post.y) > 1e-6) walkToward(grid, w, px, g.post.y, ai.patrolSpeedTilesPerTick, turn, inside);
@@ -1111,9 +1131,9 @@ function patrol(grid: TrainGrid, g: GuardState, w: Walker, ai: SimConfig['values
  */
 function startTalk(ctx: GuardCtx, grid: TrainGrid, guards: readonly GuardState[], g: GuardState, w: Walker): void {
   const t = ctx.config.values.ai.talk;
-  if (!t.enabled || g.roof || g.climb || g.jump || g.talkCooldownTicks > 0 || !g.rounds) return;
+  if (!t.enabled || g.roof || g.climb || g.jump || g.talkCooldownTicks > 0 || !g.rounds || g.law !== undefined) return;
   for (const o of guards) {
-    if (o === g || o.state !== 'unaware' || o.roof || o.climb || o.jump || o.talk || o.talkCooldownTicks > 0) continue;
+    if (o === g || o.law !== undefined || o.state !== 'unaware' || o.roof || o.climb || o.jump || o.talk || o.talkCooldownTicks > 0) continue;
     const dx = toTrain(grid, o.car, o.x) - w.lx, dy = o.y - w.y;
     if (dx * dx + dy * dy > t.rangeTiles * t.rangeTiles) continue;
     const ticks = Math.max(1, t.durationTicks);
@@ -1140,7 +1160,7 @@ function talk(grid: TrainGrid, guards: readonly GuardState[], g: GuardState, w: 
  * over the platforms and couplings (never the ledges), back and forth along the stops, pausing
  * `rounds.pauseTicks` at each to look along the car toward the next one.
  */
-function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullable<GuardState['rounds']>, ai: SimConfig['values']['ai'], turn: (w: Walker, x: number, y: number) => void): void {
+function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullable<GuardState['rounds']>, ai: SimConfig['values']['ai'], turn: (w: Walker, x: number, y: number) => void, lawPauseTicks = 0, lawSpeed = ai.patrolSpeedTilesPerTick): void {
   const at = (i: number) => ({ lx: toTrain(grid, stops[i]!.car, stops[i]!.x), y: stops[i]!.y });
   if (g.waitTicks > 0) {
     g.waitTicks -= 1;
@@ -1150,11 +1170,13 @@ function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullabl
   }
   const s = at(g.waypoint);
   // The walker covers the whole train, so it walks at its own, quicker pace (Devlin, PR #51 playtest).
-  if (!walkToward(grid, w, s.lx, s.y, g.walker ? ai.rounds.walkerSpeedTilesPerTick : ai.patrolSpeedTilesPerTick, turn, 'deck')) return;
+  // Lawmen walk at `townLaw.walkTilesPerSec` (Devlin, PR #92: 1.75).
+  const pace = g.law !== undefined ? lawSpeed : g.walker ? ai.rounds.walkerSpeedTilesPerTick : ai.patrolSpeedTilesPerTick;
+  if (!walkToward(grid, w, s.lx, s.y, pace, turn, 'deck')) return;
   let next = g.waypoint + g.dir;
   if (next < 0 || next >= stops.length) { g.dir = g.dir === 1 ? -1 : 1; next = g.waypoint + g.dir; }
   g.waypoint = next;
-  g.waitTicks = ai.rounds.pauseTicks;
+  g.waitTicks = g.law !== undefined ? lawPauseTicks : ai.rounds.pauseTicks;
 }
 
 /**
@@ -1164,25 +1186,10 @@ function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullabl
  * post over the deck (inside, platforms, couplings). Null when there is no other car to go to.
  */
 function roundsStops(config: SimConfig, grid: TrainGrid, train: TrainState, post: GuardState['post'], reach: number): GuardState['rounds'] {
-  const catalog = carCatalog(config);
   const start = gridCell(grid, toTrain(grid, post.car, post.x), post.y);
   if (reach <= 0 || start < 0) return null;
   const stop = (car: number): { car: number; x: number; y: number } | null => {
-    const t = carTemplate(catalog, train.cars[car]!);
-    const routes = config.values.carTemplates[train.cars[car]!]?.patrols ?? {};
-    const name = t.guardSpawns.find((sp) => sp.patrol && routes[sp.patrol]?.length)?.patrol ?? Object.keys(routes).find((k) => routes[k]!.length > 0);
-    if (!name && t.guardSpawns.length === 0) return null;
-    let cell: readonly [number, number] | null = name ? routes[name]![Math.floor(routes[name]!.length / 2)]! : null;
-    if (!cell) {
-      // No route: the walkable inside cell nearest the car's middle.
-      let best = Infinity;
-      for (let y = 0; y < t.size.rows; y++) for (let x = 0; x < t.size.cols; x++) {
-        const i = gridCell(grid, toTrain(grid, car, x + 0.5), y + 0.5);
-        if (i < 0 || grid.blocksMove[i] !== 0 || grid.space[i] !== Space.Inside) continue;
-        const d = (x + 0.5 - t.size.cols / 2) ** 2 + (y + 0.5 - t.size.rows / 2) ** 2;
-        if (d < best) { best = d; cell = [x, y]; }
-      }
-    }
+    const cell = carStopCell(config, grid, train, car);
     if (!cell) return null;
     const i = gridCell(grid, toTrain(grid, car, cell[0] + 0.5), cell[1] + 0.5);
     if (i < 0 || distancesTo(grid, i, 'deck')[start]! < 0) return null;
@@ -1193,4 +1200,80 @@ function roundsStops(config: SimConfig, grid: TrainGrid, train: TrainState, post
   for (let k = 1; k <= reach; k++) { const s = post.car + k < train.cars.length ? stop(post.car + k) : null; if (!s) break; after.push(s); }
   if (before.length + after.length === 0) return null;
   return [...before, { car: post.car, x: post.x, y: post.y }, ...after];
+}
+
+/**
+ * A car's stop for rounds and lawmen: the middle of its first spawn's route, else of its first
+ * route, else the walkable inside cell nearest the car's middle. Null for a car with none of these.
+ */
+function carStopCell(config: SimConfig, grid: TrainGrid, train: Pick<TrainState, 'cars'>, car: number): readonly [number, number] | null {
+  const catalog = carCatalog(config);
+  const t = carTemplate(catalog, train.cars[car]!);
+  const routes = config.values.carTemplates[train.cars[car]!]?.patrols ?? {};
+  const name = t.guardSpawns.find((sp) => sp.patrol && routes[sp.patrol]?.length)?.patrol ?? Object.keys(routes).find((k) => routes[k]!.length > 0);
+  if (!name && t.guardSpawns.length === 0) return null;
+  let cell: readonly [number, number] | null = name ? routes[name]![Math.floor(routes[name]!.length / 2)]! : null;
+  if (!cell) {
+    // No route: the walkable inside cell nearest the car's middle.
+    let best = Infinity;
+    for (let y = 0; y < t.size.rows; y++) for (let x = 0; x < t.size.cols; x++) {
+      const i = gridCell(grid, toTrain(grid, car, x + 0.5), y + 0.5);
+      if (i < 0 || grid.blocksMove[i] !== 0 || grid.space[i] !== Space.Inside) continue;
+      const d = (x + 0.5 - t.size.cols / 2) ** 2 + (y + 0.5 - t.size.rows / 2) ** 2;
+      if (d < best) { best = d; cell = [x, y]; }
+    }
+  }
+  return cell;
+}
+
+/** The cars of a train with guard spawns, in train order: where lawmen can step on (town law). */
+export function guardedCars(config: SimConfig, cars: readonly string[]): number[] {
+  const catalog = carCatalog(config);
+  const out: number[] = [];
+  cars.forEach((id, car) => { if (carTemplate(catalog, id).guardSpawns.length > 0) out.push(car); });
+  return out;
+}
+
+/** The car a lawman with share `share` along the guarded cars steps onto (`townLaw.boardAt`), or null on a train with none. */
+export function lawmanCar(config: SimConfig, cars: readonly string[], share: number): number | null {
+  const guarded = guardedCars(config, cars);
+  if (guarded.length === 0) return null;
+  return guarded[Math.max(0, Math.min(guarded.length - 1, Math.floor(share * guarded.length)))]!;
+}
+
+/** How fast lawmen walk back through the train, tiles per tick: `townLaw.walkTilesPerSec`, else the patrol pace. */
+export function lawWalkSpeed(config: SimConfig): number {
+  return config.values.townLaw?.walkTilesPerTick ?? config.values.ai.patrolSpeedTilesPerTick;
+}
+
+/**
+ * A lawman of town `town` stepping onto car `car` (town law): he walks back through the train car by
+ * car, pausing `townLaw.pauseSec` at each car's stop, sees and hears like a guard, and chases what he
+ * finds. `walkedTicks`: how long he has been aboard already (a run that began after he stepped on),
+ * which puts him that many stops further back. `nth`: a second lawman on the same car starts two
+ * tiles behind the first.
+ */
+export function makeLawman(config: SimConfig, train: Pick<TrainState, 'cars'>, car: number, id: number, town: string, walkedTicks = 0, nth = 0): GuardState | null {
+  const grid = trainGrid(config, train.cars);
+  const cell = carStopCell(config, grid, train, car);
+  if (!cell) return null;
+  const post = { car, x: cell[0] + 0.5, y: cell[1] + 0.5, fx: 1, fy: 0 };
+  const all = roundsStops(config, grid, train as TrainState, post, train.cars.length);
+  const stops = all ? all.filter((q) => q.car >= car) : null;
+  let at = 0;
+  const pace = lawWalkSpeed(config);
+  if (stops && stops.length > 1 && walkedTicks > 0 && pace > 0) {
+    const perStop = grid.carCols[car]! / pace + (config.values.townLaw?.pauseTicks ?? 0);
+    at = Math.min(stops.length - 1, Math.floor(walkedTicks / perStop));
+  }
+  const start = stops && stops.length > 0 ? stops[at]! : post;
+  let x = start.x;
+  if (nth > 0 && gridWalkable(grid, toTrain(grid, start.car, x + 2 * nth), start.y)) x += 2 * nth;
+  const rounds = stops && stops.length > 1 ? stops : null;
+  return {
+    id, car: start.car, x, y: start.y, fx: 1, fy: 0, state: 'unaware', post: { ...post, car: start.car, x, y: start.y }, patrol: null,
+    rounds, walker: false, talk: null, talkCooldownTicks: 0,
+    waypoint: rounds ? Math.min(at + 1, rounds.length - 1) : 0, dir: 1, waitTicks: 0, sightTicks: 0, calmTicks: 0, lostTicks: 0, lastKnown: null,
+    spotted: false, roof: false, climb: null, slip: null, slipCooldownTicks: 0, jump: null, law: town,
+  };
 }

@@ -64,6 +64,8 @@ export const CAR_HEIGHT = urlNumber('carHeight', 5, 1);
 const DOOR_TOP = Math.min(CAR_HEIGHT - 0.4, 2.6);
 const PLAYER_COLOUR = 0x6bd3ff;
 const GUARD_COLOUR = 0x2c3e66, GUARD_HAT_COLOUR = 0x1a1a22;
+/** Lawmen (town law): a long tan coat, a pale wide hat and a gold star, so they read apart from the train's guards. */
+const LAWMAN_COLOUR = 0x8a6a3e, LAWMAN_HAT_COLOUR = 0xe2d6b4, STAR_COLOUR = 0xf2c230;
 const HORSE_COLOUR = 0x8a5a32, RIDER_COLOUR = 0x6bd3ff, MUDDY_LEGS = 0x3d2a18;
 /**
  * When a car hides the horse and rider (or you aboard), a round hole is cut through the cars in
@@ -177,6 +179,8 @@ export interface SceneContent {
   boostDust?: number;
   /** Stretch signs on an open line (hud.stretchSigns); drawn unless false. */
   stretchSigns?: boolean;
+  /** Town limits signs (town law): tiles before and after each town's platform; none when absent. */
+  townLimits?: { before: number; after: number } | null;
   /** Platforms, coupling and ledges round each car (outside.*); none when absent. */
   outside?: OutsideDims;
   /** Ladders up to the roofs (outside.roof.*); none when absent or off. */
@@ -359,7 +363,14 @@ export function drawEye(g: Graphics, x: number, y: number, s = 1): void {
 function drawGuard(g: Graphics, v: GuardView): void {
   const z = figureZ(v.roof, v.climb);
   if (v.climb == null) groundEllipse(g, v.x, v.y, WALKER_RADIUS, z).fill({ color: 0x000000, alpha: 0.3 });
-  drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, GUARD_COLOUR);
+  drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, v.law ? LAWMAN_COLOUR : GUARD_COLOUR);
+  if (v.law) {
+    // A wider brim, and the star on his chest toward the way he faces.
+    drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS + 0.22, halfWidth: WALKER_RADIUS + 0.12, z0: z + 1.6, z1: z + 1.68 }, LAWMAN_HAT_COLOUR);
+    drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS * 0.7, halfWidth: WALKER_RADIUS * 0.6, z0: z + 1.68, z1: z + 1.95 }, LAWMAN_HAT_COLOUR);
+    drawBox(g, { x: v.x + v.fx * (WALKER_RADIUS + 0.02), y: v.y + v.fy * (WALKER_RADIUS + 0.02), ux: v.fx, uy: v.fy, halfLength: 0.04, halfWidth: 0.12, z0: z + 1.1, z1: z + 1.3 }, STAR_COLOUR);
+    return;
+  }
   drawBox(g, { x: v.x + v.fx * 0.12, y: v.y + v.fy * 0.12, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS + 0.06, halfWidth: WALKER_RADIUS * 0.85, z0: z + 1.6, z1: z + 1.75 }, GUARD_HAT_COLOUR);
 }
 
@@ -425,7 +436,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   const mesas = createMesas(map, field, land, () => rocks.chunks, objects, lazyDraw, sortedHooks);
   const mud = createMud();
   // Towns (G6): the street and platforms flat under everything, the buildings sorted in `land`.
-  const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined, content.stretchSigns !== false);
+  const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined, content.stretchSigns !== false, content.townLimits ?? null);
   // The edge glow lies under the cars' platforms and ledges; cones, rings and the open car's floor over them.
   const glowG = new Graphics();
   // The ground and the land are each one container, so the graphics level can draw them at a lower

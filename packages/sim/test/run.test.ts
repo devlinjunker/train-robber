@@ -427,8 +427,26 @@ describe('cancel', () => {
       expect(S(sim).world.trains[0]!.d).toBeCloseTo(d + 9 / 60, 9);
     });
   }
-  it('is rejected while idle', () => {
-    expect(rejections(step(setup(), { type: 'cancelRun' }))).toEqual(['cancelRun: no run']);
+  it('is rejected while idle with no commit prompt up', () => {
+    const sim = setup();
+    Object.assign(horse(sim), { x: SPAWN.x, y: SPAWN.y + 60 });
+    expect(rejections(step(sim, { type: 'cancelRun' }))).toEqual(['cancelRun: no run']);
+  });
+
+  it('while idle with the commit prompt up, Esc declines that train: no auto-commit and no prompt until the rider rides out of range (Devlin, 2026-12-11)', () => {
+    const cfg = testConfig({}, 'test0001', { commit: { rangeTiles: 12, timerSec: 0.5, closeRangeTiles: 4, promptSwitch: false, cancelInPlace: true, switchRangeTiles: 30, autoSwitch: false, autoSwitchMarginTiles: 4 } });
+    const sim = setup(cfg);
+    const target = commitTarget(S(sim), sim.map, cfg, horse(sim));
+    expect(target).not.toBeNull();
+    const ev = step(sim, { type: 'cancelRun' });
+    expect(ev.find((e) => e.type === 'CommitDeclined')).toMatchObject({ trainId: target });
+    expect(S(sim).players[0]).toMatchObject({ commitHold: target, commitDeclined: target });
+    // Sitting in range does not commit.
+    for (let i = 0; i < 120; i++) step(sim);
+    expect(S(sim).run).toBeNull();
+    // E still commits.
+    step(sim, { type: 'interact', held: true });
+    expect(S(sim).run?.trainId).toBe(target);
   });
 
   it('with commit.cancelInPlace, on the horse the rider stays put, and the train left only commits again on E until they ride out of range', () => {

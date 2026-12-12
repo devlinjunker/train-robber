@@ -79,9 +79,10 @@ export type RunPhase = 'idle' | 'approach' | 'boarding' | 'aboard' | 'extracting
 /** `caught`: a guard threw you off with nothing left to carry and the train shut its doors (Devlin, PR #46 playtest). */
 export type RunOutcome = 'died' | 'cancelled' | 'expired' | 'extracted' | 'cashedOut' | 'caught';
 /** What raised heat: an event-based source from `heat.sources`, or the playtest debug key. (Time-aboard heat was removed in M6b.) */
-export type HeatCause = 'shotFired' | 'alarmRaised' | 'playerSpotted' | 'actorKilled' | 'lootTaken' | 'debug';
+/** `witnessed`: committed inside a town's limits (town law): heat starts at `townLaw.witness.heatShare`. */
+export type HeatCause = 'shotFired' | 'alarmRaised' | 'playerSpotted' | 'actorKilled' | 'lootTaken' | 'debug' | 'witnessed';
 /** Event-based heat sources in `heat.sources`. */
-export type HeatSource = Exclude<HeatCause, 'debug'>;
+export type HeatSource = Exclude<HeatCause, 'debug' | 'witnessed'>;
 /** The heat band a run is in: 0 low, 1 mid, 2 high (`heat.bandEdgeShares`). */
 export type HeatBandIndex = 0 | 1 | 2;
 /** `wanted.decay`: how wanted comes down at each new day. */
@@ -224,6 +225,18 @@ export type SimEvent =
   /** A guard on a roof slipped on a curve (`outside.roof.slip.guards`); it slides outward and catches itself. */
   | { type: 'GuardSlipped'; tick: number; guard: number; car: number; dir: 1 | -1 }
   | { type: 'GuardsTalking'; tick: number; guards: [number, number]; car: number }
+  /** Town law: the engine reached town `town`'s platform; its lawmen step on as the cars roll past. The clock now runs to `next`. */
+  | { type: 'LawArrived'; tick: number; town: string; lawmen: number; next: string }
+  /** Town law: out on the train inside town `town`'s limits for `townLaw.outsideSeenSec`, the lawmen aboard saw you (`alerted`: how many went alert). */
+  | { type: 'LawSawYou'; tick: number; player: PlayerId; town: string; alerted: number }
+  /** A lawman stepped onto car `car`; `late` when the run began after he did. */
+  | { type: 'LawmanBoarded'; tick: number; guard: number; car: number; town: string; late?: true }
+  /** A lawman stepped off at town `town`'s far sign. */
+  | { type: 'LawmanSteppedOff'; tick: number; guard: number; town: string }
+  /** Every lawman of town `town` is off the train: the run is through it. */
+  | { type: 'LawLeft'; tick: number; town: string }
+  /** Esc on the commit prompt: that train commits only on E until the rider leaves its range. */
+  | { type: 'CommitDeclined'; tick: number; player: PlayerId; trainId: string }
   /** A guard on a roof jumped the gap toward car `toCar` (`outside.roof.guardJump`); `short` lands it on the platform instead. */
   | { type: 'GuardJumped'; tick: number; guard: number; car: number; toCar: number; short: boolean }
   | { type: 'HorseBoosted'; tick: number; player: PlayerId };
@@ -301,6 +314,8 @@ export interface GuardState {
   jump: { ticks: number; total: number; fromLx: number; toLx: number; toRoof: boolean; toCar: number } | null;
   /** Set once it has gone alert this run with `ai.guardMemory` on: it remembers you (more sight and hearing) until the run ends. */
   remembers?: true;
+  /** A lawman from town `law` (town law): he walks back through the train from the car he stepped onto and steps off at the far sign. */
+  law?: string;
 }
 
 export interface PersistentState { wantedLevel: number; bank: number; lifetimeEarned: number }
@@ -375,6 +390,12 @@ export interface RunState {
    * where the train is each tick, and heat does not speed it up.
    */
   clockTo?: string;
+  /**
+   * Town law: the town whose lawmen are boarding or aboard this train. `boardAt`: where each steps on, as
+   * a share along the guarded cars (`townLaw.boardAt` plus the heat band's extra, fixed when the law
+   * arrived); `boarded`: which of them have stepped on (or were already off when the run began).
+   */
+  law?: { town: string; boardAt: number[]; boarded: boolean[]; outsideTicks?: number };
   /** Ticks expiry has waited in the grace window so far (U3), up to `countdown.graceTicks`. */
   graceTicks: number;
   /** Times a guard threw the player off this run; each adds `wanted.perThrowOff` at the run's end. */
@@ -466,6 +487,8 @@ export interface PlayerState {
   commitTimer: { trainId: string; ticks: number } | null;
   /** The train an in-place cancel or an extraction just left: only E commits to it until the rider leaves its commit range. */
   commitHold: string | null;
+  /** The train whose commit prompt Esc declined (Devlin, 2026-12-11): held like `commitHold`, and the prompt hides until you ride out of range. */
+  commitDeclined?: string;
   /**
    * Runs cancelled in place, one per train: committing to that train again picks up where it
    * left off, so Esc cannot reset the clock or reroll the meter. Cleared when a run ends any other way (Esc aboard, quick retry, escape, death, expiry).
@@ -607,6 +630,13 @@ export interface SimConfig {
       unstick: 'reroute' | 'off';
     };
     countdown: { enabled: boolean; startsAt: 'commit' | 'boarding'; scale: number; graceTicks: number; trainClock: 'fixed-countdown' | 'next-town'; lineClock?: 'town' | 'fixed'; townClock?: { enabled: boolean; from: 'engine' | 'last-car'; minTicks: number; near: 'skip' | 'refuse' } };
+    /** Town limits, yard speed and lawmen (see the game.json schema). Absent or off: towns end the run as G6 shipped. */
+    townLaw?: {
+      enabled: boolean; limitsBeforeTiles: number; limitsAfterTiles: number; yardTailTiles: number; yardSpeedTilesPerTick: number;
+      easeTiles?: number; walkTilesPerTick?: number; outsideSeenTicks?: number;
+      boardAt: readonly number[]; boardAtByHeatBand: readonly (readonly number[])[]; pauseTicks: number; catchEndsRun: boolean;
+      witness: { heatShare: number }; promptOnlyInLimits: boolean;
+    };
     heat: {
       maxHeat: number;
       /** Low / mid / high band edges as shares of maxHeat. */

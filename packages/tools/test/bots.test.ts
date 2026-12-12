@@ -6,7 +6,8 @@ import { loadConfig, loadMapDef } from '../src/content';
 
 describe('bot sweep', () => {
   it('every bot kind over every variant combo breaks no invariant, and the chaser boards and loots', () => {
-    const r = runBotSweep({ seeds: VARIANT_COMBOS.length * 2, seconds: 60 });
+    // 90 s: with 5-car trains (PR #92) 60 s gave the chaser a single boarding and no loot.
+    const r = runBotSweep({ seeds: VARIANT_COMBOS.length * 2, seconds: 90 });
     expect(r.violations).toEqual([]);
     expect(r.runs).toBe(VARIANT_COMBOS.length * 2 * BOT_KINDS.length);
     expect(r.reports.idle.runs).toBe(0);

@@ -231,6 +231,58 @@ export const GameSchema = z.object({
    * changes the clock, drives the guards by band (`ai.heatGuards`) and is the chance of +1 wanted at
    * the run's end (`wanted.perHeatRoll`). Every gain goes through raiseHeat with one of these sources.
    */
+  /**
+   * Town law (thread "Rethink train length versus towns", Devlin 2026-12-11). On an open line, a town
+   * has limits from `limitsBeforeTiles` before its platform to `limitsAfterTiles` past it (the far
+   * sign). Trains slow to `yardSpeedTilesPerSec` from the near sign until the engine is `yardTailTiles`
+   * past the far one, so the whole train crosses town slowly. Reaching a town no longer ends the run:
+   * lawmen waiting on the platform step onto the cars as they roll past and walk back through the
+   * train like guards, then step off at the far sign. A run that is still aboard carries on, and the
+   * clock runs to the next town. Off (or absent): towns end the run as G6 shipped.
+   */
+  townLaw: z.object({
+    /** Off: towns end the run as G6 shipped (no yard speed, no lawmen). */
+    enabled: z.boolean(),
+    /** Where a town's limits begin, tiles before its platform (the near sign): trains slow from here, and committing from here is witnessed. */
+    limitsBeforeTiles: z.number().min(0),
+    /** Where they end, tiles past the platform (the far sign): lawmen step off here, so the sweep ends inside the town. */
+    limitsAfterTiles: z.number().min(0),
+    /** How far past the far sign the engine runs at yard speed: about a train's length, so its last car is slow through town too. */
+    yardTailTiles: z.number().min(0),
+    /** Train speed inside the limits, tiles/s (a train already slower keeps its own). */
+    yardSpeedTilesPerSec: positive,
+    /** Tiles a train takes to ease down to yard speed before the near sign, and back up after the yard (Devlin, PR #92: no sudden drop). 0: an instant change. */
+    easeTiles: z.number().min(0).optional(),
+    /** How fast lawmen walk back through the train, tiles/s (Devlin, PR #92: 1.75). Absent: the guards' patrol pace. */
+    walkTilesPerSec: positive.optional(),
+    /**
+     * Seconds out on a platform, the coupling, a ledge or a roof of a car inside a town's limits
+     * before the lawmen aboard notice you and come after you (Devlin, PR #92: too easy to dodge them
+     * outside). Long enough to cross a coupling. Absent: they only see you as guards do.
+     */
+    outsideSeenSec: z.number().min(0).optional(),
+    /**
+     * Where lawmen step on, one per entry, as a share along the train's guarded cars (0: the first,
+     * 0.5: the middle). Each waits on the platform and steps onto that car as it rolls past.
+     */
+    boardAt: z.array(fraction),
+    /** More lawmen per heat band (low / mid / high), the same way: Devlin's extra lawman at car 5 when heat is high. */
+    boardAtByHeatBand: z.tuple([z.array(fraction), z.array(fraction), z.array(fraction)]),
+    /** A lawman's pause at each car's stop as it walks back, seconds. */
+    pauseSec: z.number().min(0),
+    /** A lawman who catches you ends the run as `caught`; false: thrown off like a guard's catch. */
+    catchEndsRun: z.boolean(),
+    /**
+     * Committing while any car of the train is inside a town's limits: the town sees you, and the
+     * run's heat starts at `heatShare` of maxHeat (Devlin: the low band full). 0 turns it off.
+     */
+    witness: z.object({
+      /** The heat a witnessed run starts with, as a share of maxHeat (0.3334: the low band full). 0: boarding in town is not witnessed. */
+      heatShare: fraction,
+    }).strict(),
+    /** Inside a town's limits the commit prompt waits for E: no timer, no close-range commit. */
+    promptOnlyInLimits: z.boolean(),
+  }).strict().optional(),
   heat: z.object({
     /** The top of the heat meter; heat gains stop here. */
     maxHeat: positive,

@@ -4,13 +4,14 @@
 // with the horse, the player and the cars in `land`, so you can ride behind a saloon.
 import { Graphics } from 'pixi.js';
 import type { MapDef, TownBuilding } from '@train-robber/config';
+import { trackAt } from '@train-robber/sim';
 import { depthOf } from '../projection';
 import { drawBox, isoPoly, shade, type Box } from './draw';
 
 type Town = NonNullable<MapDef['towns']>[number];
 
 const DIRT = 0xb89a68, PLATFORM = 0x8a6a48, ROOF = 0x5d4636, SIGN = 0xe8d9a8;
-const POST = 0x5a4026, BOARD = 0xc9a46a;
+const POST = 0x5a4026, BOARD = 0xc9a46a, LIMITS_BOARD = 0xf0ecd8, LIMITS_BAND = 0xa33a2a;
 /** Height of a stretch sign's post, in tiles; the name label sits just above it. */
 export const SIGN_TOP_Z = 2;
 const WALLS: Record<TownBuilding['kind'], number> = {
@@ -73,12 +74,31 @@ export function drawBuilding(g: Graphics, b: TownBuilding, town: Town, z: number
   }
 }
 
+/** A town-limits sign: which town, near (before the platform) or far, where it stands, and the track there. */
+export interface TownLimitSign { town: string; name: string; which: 'near' | 'far'; d: number; x: number; y: number; at: { x: number; y: number; tx: number; ty: number } }
+
+/** Where the town-limits signs stand: on the town's side of the track, 4.5 tiles out, at each end of its limits. */
+export function townLimitSigns(map: MapDef, limits: { before: number; after: number }): TownLimitSign[] {
+  const out: TownLimitSign[] = [];
+  for (const t of map.towns ?? []) {
+    if (t.end || !t.layout.length) continue;
+    const route = map.routes.find((r) => r.id === t.route);
+    if (!route) continue;
+    for (const [which, d] of [['near', t.d - limits.before], ['far', t.d + limits.after]] as const) {
+      if (d < 0 || d > route.length) continue;
+      const at = trackAt(route, d);
+      out.push({ town: t.id, name: t.name, which, d, x: at.x - at.ty * 4.5 * t.side, y: at.y + at.tx * 4.5 * t.side, at });
+    }
+  }
+  return out;
+}
+
 /**
  * Every town's flat pieces as one static layer (the street and the platforms), and each building as
  * its own Graphics with zIndex at its depth, for the sorted `land` layer. Towns off the ends of the
  * line have no layout and draw nothing.
  */
-export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => number = () => 0, signs = true): { flat: Graphics; buildings: Graphics[] } {
+export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => number = () => 0, signs = true, limits: { before: number; after: number } | null = null): { flat: Graphics; buildings: Graphics[] } {
   const flat = new Graphics();
   flat.label = 'iso-towns';
   const buildings: Graphics[] = [];
@@ -106,6 +126,15 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
     const { x, y } = st.sign, z = surfaceZ(x, y);
     drawBox(flat, { x, y, ux: 1, uy: 0, halfLength: 0.08, halfWidth: 0.08, z0: z, z1: z + SIGN_TOP_Z }, POST);
     drawBox(flat, { x, y, ux: 0.7071, uy: -0.7071, halfLength: 0.9, halfWidth: 0.05, z0: z + SIGN_TOP_Z - 0.7, z1: z + SIGN_TOP_Z }, BOARD);
+  }
+  // Town limits (town law): a white board with a red band on a post at each end, on the town's side
+  // of the track, 4 tiles out. Lawmen step off at the far one.
+  // Its name and "town limits" are drawn over it on screen (screenOverlay `signs`).
+  for (const { x, y, at } of limits ? townLimitSigns(map, limits) : []) {
+    const z = surfaceZ(x, y);
+    drawBox(flat, { x, y, ux: 1, uy: 0, halfLength: 0.1, halfWidth: 0.1, z0: z, z1: z + SIGN_TOP_Z + 0.4 }, POST);
+    drawBox(flat, { x, y, ux: at.tx, uy: at.ty, halfLength: 0.06, halfWidth: 1.1, z0: z + SIGN_TOP_Z - 0.6, z1: z + SIGN_TOP_Z + 0.4 }, LIMITS_BOARD);
+    drawBox(flat, { x, y, ux: at.tx, uy: at.ty, halfLength: 0.07, halfWidth: 1.1, z0: z + SIGN_TOP_Z - 0.25, z1: z + SIGN_TOP_Z - 0.05 }, LIMITS_BAND);
   }
   return { flat, buildings };
 }

@@ -9,7 +9,9 @@ export type NoticeKind = 'bad' | 'good' | 'warn' | 'info';
 
 /** The run's clock: seconds left of the whole countdown, and how fast it drains now. */
 /** `to`: on an open line, the town the clock counts down to; it shows beside the bar. Heat never changes the clock (M6b). */
-export interface ClockView { sec: number; total: number; to?: string }
+/** `law`: town law, the town whose lawmen are boarding or aboard; the clock then reads LAW ABOARD until they step off. */
+/** `label`: what the clock counts down to, in place of "to <town>" (town law: "law boards at <town>", when the engine reaches its platform). */
+export interface ClockView { sec: number; total: number; to?: string; law?: string; label?: string }
 
 export interface HudState {
   phase: string;
@@ -248,11 +250,11 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
       eta.style.display = s.eta ? '' : 'none';
       if (s.eta) set(eta, s.eta);
       if (s.clock) {
-        const share = s.clock.total > 0 ? Math.max(0, Math.min(1, s.clock.sec / s.clock.total)) : 0;
-        setClass(clock, `clock ${clockStep(share)}`);
+        const share = s.clock.law ? 0 : s.clock.total > 0 ? Math.max(0, Math.min(1, s.clock.sec / s.clock.total)) : 0;
+        setClass(clock, `clock ${s.clock.law ? 'critical' : clockStep(share)}`);
         clockFill.style.width = `${share * 100}%`;
-        set(clockTime, clockText(s.clock.sec));
-        set(clockRate, s.clock.to ? `to ${s.clock.to}` : '');
+        set(clockTime, s.clock.law ? 'LAW' : clockText(s.clock.sec));
+        set(clockRate, s.clock.law ? `aboard at ${s.clock.law}: hide or get off` : s.clock.label ?? (s.clock.to ? `to ${s.clock.to}` : ''));
         setClass(clockRate, `clock-rate${s.clock.to ? ' town' : ''}`);
       }
       heatRow.style.display = s.heat ? '' : 'none';

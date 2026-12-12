@@ -72,7 +72,7 @@ export interface ScreenOverlayInput {
   /** Edge arrows for at most this many trains besides the committed one and the switch candidate (default MAX_ARROWS). */
   maxTrainArrows?: number;
   /** Stretch signs near the rider (G10a): the name over each sign on screen. */
-  signs?: readonly { text: string; sx: number; sy: number }[];
+  signs?: readonly { text: string; sx: number; sy: number; colour?: number }[];
   /** The next town, pointed at off screen and labelled on screen, or null. */
   town?: TownPointer | null;
   /** The player's screen position aboard (their head), or null while mounted. */
@@ -239,12 +239,12 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
         const colour = t.committed ? COMMITTED_COLOUR : t.candidate ? SWITCH_CANDIDATE_COLOUR : 0xffffff;
         edgeArrow(t.sx, t.sy, colour, `${t.name ? `${t.name} ` : ''}${t.service ? `(${t.service}) ` : ''}${t.distanceTiles.toFixed(0)}t${t.shut ? `\n${t.shut.text}` : ''}`, t.shut ? SHUT_COLOUR : colour);
       }
-      // Stretch signs on screen: the stretch's name painted over the board.
+      // Stretch and town-limits signs on screen: the name painted over the board.
       for (const sg of input.signs ?? []) {
         if (sg.sx < 0 || sg.sx > input.width || sg.sy < 0 || sg.sy > input.height) continue;
         const l = label();
         l.text = sg.text;
-        l.style.fill = SIGN_COLOUR;
+        l.style.fill = sg.colour ?? SIGN_COLOUR;
         l.style.fontSize = 14;
         l.position.set(sg.sx, sg.sy);
       }

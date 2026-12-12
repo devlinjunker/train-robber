@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sim": { "tickRateHz": 60 },
-  "logging": { "hashEverySec": 1, "events": ["RunStarted", "RunPhaseChanged", "TrainSwitched", "BoardingAttempt", "DamageDealt", "CommandRejected", "HeatChanged", "RunEnded", "PersistentChanged", "LootPickedUp", "LootRefused", "LootRevealed", "LootDropped", "SearchCancelled", "HorseWhistled", "HorseArrived", "HorseDeparted", "HorseSideChanged", "HorseBlocked", "MountAttempt", "LootSpilled", "GuardStateChanged", "PlayerSpotted", "ThrownOff", "FellOff", "HorseBoosted"] },
+  "logging": { "hashEverySec": 1, "events": ["RunStarted", "RunPhaseChanged", "TrainSwitched", "BoardingAttempt", "DamageDealt", "CommandRejected", "HeatChanged", "RunEnded", "PersistentChanged", "LootPickedUp", "LootRefused", "LootRevealed", "LootDropped", "SearchCancelled", "HorseWhistled", "HorseArrived", "HorseDeparted", "HorseSideChanged", "HorseBlocked", "MountAttempt", "LootSpilled", "GuardStateChanged", "PlayerSpotted", "ThrownOff", "FellOff", "HorseBoosted", "LawArrived", "LawmanBoarded", "LawmanSteppedOff", "LawLeft", "CommitDeclined", "LawSawYou"] },
   "player": { "speedTilesPerSec": 8, "crouch": { "speedScale": 0.25 } },
   "world": { "mode": "separate" },
   "horse": {
@@ -70,7 +70,8 @@
     "passThroughBeyondTiles": 30, "goodMountStunSec": 1,
     "paceClockRangeTiles": 5, "paceResetTiles": 10, "mudSpeedScale": 0.75, "unstick": "off"
   },
-  "countdown": { "enabled": true, "startsAt": "commit", "scale": 1, "graceSec": 3, "trainClock": "fixed-countdown", "townClock": { "enabled": true, "from": "last-car", "minSec": 30, "near": "refuse" } },
+  "countdown": { "enabled": true, "startsAt": "commit", "scale": 1, "graceSec": 3, "trainClock": "fixed-countdown", "townClock": { "enabled": false, "from": "last-car", "minSec": 30, "near": "refuse" } },
+  "townLaw": { "enabled": true, "limitsBeforeTiles": 60, "limitsAfterTiles": 120, "yardTailTiles": 200, "yardSpeedTilesPerSec": 3.5, "easeTiles": 60, "walkTilesPerSec": 1.75, "outsideSeenSec": 1.5, "boardAt": [0, 0, 0.5], "boardAtByHeatBand": [[], [], [0.67]], "pauseSec": 2, "catchEndsRun": true, "witness": { "heatShare": 0.3334 }, "promptOnlyInLimits": true },
   "heat": {
     "maxHeat": 100,
     "bandEdgeShares": [0.3333, 0.6667],
@@ -86,7 +87,7 @@
       "speedTilesPerSec": 9,
       "engine": "engine",
       "carType": "mail-car",
-      "carCount": 6,
+      "carCount": 5,
       "caboose": "caboose",
       "requireSideDoors": "both",
       "countdown": { "baseSec": 150 },
@@ -100,7 +101,7 @@
       "speedTilesPerSec": 9,
       "engine": "engine",
       "carType": "blank-car",
-      "carCount": 6,
+      "carCount": 5,
       "caboose": "caboose",
       "requireSideDoors": "both",
       "countdown": { "baseSec": 150 },

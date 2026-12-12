@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "town-witness",
+  "title": "Boarding in town is witnessed",
+  "question": "Committing while any car is inside a town's limits starts your heat high (the town saw you). Which start is right: the low heat band full (default), or halfway into the mid band?",
+  "pr": 92,
+  "base": {
+    "map": "line"
+  },
+  "setups": [
+    {
+      "id": "default",
+      "name": "Low band full (default)"
+    },
+    {
+      "id": "half-mid",
+      "name": "Halfway into the mid band",
+      "set": {
+        "townLaw.witness.heatShare": 0.5
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "length",
+    "lootCarried",
+    "banked",
+    "spotted",
+    "thrownOff"
+  ]
+}

@@ -6,7 +6,8 @@ import { runSeed, seedRng, nextU32 } from '../rng';
 import type { GameState, HeatBandIndex, HeatCause, HeatSource, PlayerState, RunState, SimConfig, SimEvent, TrainState } from '../types';
 import type { WorldMap } from '../world/map';
 import { escaping } from '../world/mount';
-import { routeOf, trainLengthOf, trainSpeed } from '../world/trains';
+import { routeOf, trainLengthOf } from '../world/trains';
+import { lineSecondsBetween, yardsOn } from '../world/yard';
 
 /** What these helpers need from the tick; the run system's context satisfies it. */
 export interface HeatCtx {
@@ -61,13 +62,23 @@ export function trainClockOf(config: SimConfig): 'fixed-countdown' | 'next-town'
 export function lineClock(map: WorldMap, config: SimConfig, train: TrainState): { to: string; sec: number } | null {
   if (!map.openLine || trainClockOf(config) !== 'next-town') return null;
   const { route } = routeOf(map, config, train);
-  const speed = trainSpeed(config, train.type);
   const tc = townClockOf(config), at = clockD(config, train);
   const ahead = map.towns.filter((t) => t.route === route.id && t.d > at);
   // `refuse`: commit is refused near a town (nearingTown), so the next town is always the target.
-  const town = (tc.near === 'refuse' ? ahead[0] : ahead.find((t) => (t.d - at) / speed >= tc.minSec)) ?? ahead.find((t) => t.end === 'end');
+  // Town law: the next town is always the target too; there the lawmen step on instead of the run ending.
+  const town = (tc.near === 'refuse' || townLawOn(map, config) ? ahead[0] : ahead.find((t) => secondsTo(map, config, train, at, t.d) >= tc.minSec)) ?? ahead.find((t) => t.end === 'end');
   const to = town?.id ?? 'end';
   return { to, sec: lineClockSec(map, config, train, to) };
+}
+
+/** Town law is on for this map: an open line with towns, `townLaw.enabled`, and the next-town clock. */
+export function townLawOn(map: WorldMap, config: SimConfig): boolean {
+  return yardsOn(map, config) && trainClockOf(config) === 'next-town';
+}
+
+/** Seconds `train` takes from `from` to `to` along its line, slowing through towns with town law. */
+function secondsTo(map: WorldMap, config: SimConfig, train: TrainState, from: number, to: number): number {
+  return lineSecondsBetween(map, config, config.values.trains[train.type]!.speedTilesPerTick, from, to);
 }
 
 /** `countdown.townClock`, or how G6 shipped when a config has none or turns it off. */
@@ -92,14 +103,14 @@ export function nearingTown(map: WorldMap, config: SimConfig, train: TrainState)
   const { route } = routeOf(map, config, train);
   const at = clockD(config, train);
   const town = map.towns.find((t) => t.route === route.id && !t.end && t.d > at);
-  return !!town && (town.d - at) / trainSpeed(config, train.type) < tc.minSec;
+  return !!town && secondsTo(map, config, train, at, town.d) < tc.minSec;
 }
 
 /** Seconds until `train` (its engine, or its last car with townClock `last-car`) reaches town `to` (or the end of its line with `end`), never below 0. */
 export function lineClockSec(map: WorldMap, config: SimConfig, train: TrainState, to: string): number {
   const { route } = routeOf(map, config, train);
   const d = map.towns.find((t) => t.id === to)?.d ?? route.length;
-  return Math.max(0, (d - clockD(config, train)) / trainSpeed(config, train.type));
+  return Math.max(0, secondsTo(map, config, train, clockD(config, train), d));
 }
 
 /**
@@ -167,6 +178,8 @@ export function countdownSystem(ctx: HeatCtx & { map?: WorldMap }): void {
 export function countdownExpired(ctx: HeatCtx & { map: WorldMap }, p: PlayerState): boolean {
   const run = ctx.state.run;
   if (!run || !run.clockRunning || run.countdownSec > 0) return false;
+  // Town law: a town's lawmen board instead (townLawSystem); only the end of the line still ends the run.
+  if (run.clockTo !== undefined && townLawOn(ctx.map, ctx.config) && !ctx.map.towns.find((t) => t.id === run.clockTo)?.end && run.clockTo !== 'end') return false;
   if (graceApplies(ctx.state, ctx.map, ctx.config, p) && run.graceTicks < ctx.config.values.countdown.graceTicks) {
     run.graceTicks += 1;
     return false;
