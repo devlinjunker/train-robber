@@ -18,13 +18,12 @@ export interface ApproachConfig {
   onScreenVolume: number;
 }
 
-/** `trainApproach.edgeGlow`: the glow's own distance, size, opacity and pulse. */
+/** `trainApproach.edgeGlow`: the glow's own start distance, and its look there (far) and at the edge (near). */
 export interface EdgeGlowConfig {
   enabled: boolean;
   startTiles: number;
-  scale: number;
-  opacity: number;
-  pulseHz: number;
+  far: { scale: number; opacity: number; pulseHz: number };
+  near: { scale: number; opacity: number; pulseHz: number };
 }
 
 /** One train's car ends on screen this frame. */

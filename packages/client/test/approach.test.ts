@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApproachTracker, tilesOutside, type ApproachConfig } from '../src/approach';
 
-const cfg: ApproachConfig = { sound: true, volume: 1, rumbleVolume: 1, whistleVolume: 1, triggerTiles: 40, whistle: true, whistleTiles: [18], edgeGlow: { enabled: true, startTiles: 40, scale: 1, opacity: 1, pulseHz: 1.6 }, holdSec: 1.5, onScreenVolume: 0 };
+const cfg: ApproachConfig = { sound: true, volume: 1, rumbleVolume: 1, whistleVolume: 1, triggerTiles: 40, whistle: true, whistleTiles: [18], edgeGlow: { enabled: true, startTiles: 40, far: { scale: 0.6, opacity: 0.45, pulseHz: 1.6 }, near: { scale: 1, opacity: 1, pulseHz: 1.6 } }, holdSec: 1.5, onScreenVolume: 0 };
 const W = 1000, H = 600, PX = 10;
 /** A one-point train `tiles` beyond the right edge, halfway down. */
 const right = (id: string, tiles: number) => ({ id, points: [{ x: W + tiles * PX, y: H / 2 }] });

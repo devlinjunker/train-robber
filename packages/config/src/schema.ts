@@ -458,12 +458,24 @@ export const GameSchema = z.object({
       enabled: z.boolean(),
       /** The glow starts this many tiles beyond the screen edge and grows as the train nears. */
       startTiles: positive,
-      /** Glow size (1 = normal: about 200 px along the edge, 40 px deep). */
-      scale: z.number().min(0),
-      /** Glow opacity (1 = normal; up to 3 makes it near solid). */
-      opacity: z.number().min(0),
-      /** Pulses per second (0: steady). */
-      pulseHz: z.number().min(0),
+      /** The glow's look where it starts (`startTiles` out); it blends into `near` as the train closes in (Devlin, PR #91). */
+      far: z.object({
+        /** Glow size where it starts (1 = about 200 px along the edge, 40 px deep). */
+        scale: z.number().min(0),
+        /** Glow opacity where it starts (1 = normal; 2 to 3 is near solid). */
+        opacity: z.number().min(0),
+        /** Pulses per second where it starts (0: steady). */
+        pulseHz: z.number().min(0),
+      }).strict(),
+      /** The glow's look with the train at the screen edge. */
+      near: z.object({
+        /** Glow size at the screen edge (1 = about 200 px along the edge, 40 px deep). */
+        scale: z.number().min(0),
+        /** Glow opacity at the screen edge (1 = normal; 2 to 3 is near solid). */
+        opacity: z.number().min(0),
+        /** Pulses per second at the screen edge (0: steady). */
+        pulseHz: z.number().min(0),
+      }).strict(),
     }).strict(),
     /** Seconds the rumble takes to ease down to `onScreenVolume` after the train comes on screen (0: at once). */
     holdSec: z.number().min(0),
