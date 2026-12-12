@@ -6,7 +6,7 @@ import { runSeed, seedRng, nextU32 } from '../rng';
 import type { GameState, HeatBandIndex, HeatCause, HeatSource, PlayerState, RunState, SimConfig, SimEvent, TrainState } from '../types';
 import type { WorldMap } from '../world/map';
 import { escaping } from '../world/mount';
-import { routeOf, trainSpeed } from '../world/trains';
+import { routeOf, trainLengthOf, trainSpeed } from '../world/trains';
 
 /** What these helpers need from the tick; the run system's context satisfies it. */
 export interface HeatCtx {
@@ -62,17 +62,44 @@ export function lineClock(map: WorldMap, config: SimConfig, train: TrainState): 
   if (!map.openLine || trainClockOf(config) !== 'next-town') return null;
   const { route } = routeOf(map, config, train);
   const speed = trainSpeed(config, train.type);
-  const ahead = map.towns.filter((t) => t.route === route.id && t.d > train.d);
-  const town = ahead.find((t) => (t.d - train.d) / speed >= LINE_CLOCK_MIN_SEC) ?? ahead.find((t) => t.end === 'end');
+  const tc = townClockOf(config), at = clockD(config, train);
+  const ahead = map.towns.filter((t) => t.route === route.id && t.d > at);
+  // `refuse`: commit is refused near a town (nearingTown), so the next town is always the target.
+  const town = (tc.near === 'refuse' ? ahead[0] : ahead.find((t) => (t.d - at) / speed >= tc.minSec)) ?? ahead.find((t) => t.end === 'end');
   const to = town?.id ?? 'end';
   return { to, sec: lineClockSec(map, config, train, to) };
 }
 
-/** Seconds until `train` reaches town `to` (or the end of its line with `end`), never below 0. */
+/** `countdown.townClock`, or how G6 shipped when a config has none or turns it off. */
+export function townClockOf(config: SimConfig): { from: 'engine' | 'last-car'; minSec: number; near: 'skip' | 'refuse' } {
+  const c = config.values.countdown.townClock;
+  return c?.enabled ? { from: c.from, minSec: c.minTicks / config.values.sim.tickRateHz, near: c.near } : { from: 'engine', minSec: LINE_CLOCK_MIN_SEC, near: 'skip' };
+}
+
+/** Where along its route the next-town clock measures `train` from: the engine, or the back of the last car. */
+function clockD(config: SimConfig, train: TrainState): number {
+  return townClockOf(config).from === 'last-car' ? train.d - trainLengthOf(config, train) : train.d;
+}
+
+/**
+ * With townClock `refuse`: the train is within `minSec` of its next town (measured from where the
+ * clock measures), or partway through it, so commit is refused until it is past.
+ */
+export function nearingTown(map: WorldMap, config: SimConfig, train: TrainState): boolean {
+  if (!map.openLine || trainClockOf(config) !== 'next-town') return false;
+  const tc = townClockOf(config);
+  if (tc.near !== 'refuse') return false;
+  const { route } = routeOf(map, config, train);
+  const at = clockD(config, train);
+  const town = map.towns.find((t) => t.route === route.id && !t.end && t.d > at);
+  return !!town && (town.d - at) / trainSpeed(config, train.type) < tc.minSec;
+}
+
+/** Seconds until `train` (its engine, or its last car with townClock `last-car`) reaches town `to` (or the end of its line with `end`), never below 0. */
 export function lineClockSec(map: WorldMap, config: SimConfig, train: TrainState, to: string): number {
   const { route } = routeOf(map, config, train);
   const d = map.towns.find((t) => t.id === to)?.d ?? route.length;
-  return Math.max(0, (d - train.d) / trainSpeed(config, train.type));
+  return Math.max(0, (d - clockD(config, train)) / trainSpeed(config, train.type));
 }
 
 /**

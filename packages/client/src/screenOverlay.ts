@@ -2,6 +2,7 @@
 // and speed readout above the horse, and edge arrows with distances to trains and the next town.
 import { Container, Graphics, Text } from 'pixi.js';
 import type { BoardingCheck } from '@train-robber/sim';
+import type { ApproachCue } from './approach';
 import { COMMITTED_COLOUR, GOOD_COLOUR, landingCue, LANDING_CUE_SEC, speedLabel, SWITCH_CANDIDATE_COLOUR } from './cues';
 
 /**
@@ -16,6 +17,8 @@ const EDGE_MARGIN = 36;
 const MAX_ARROWS = 4;
 /** The town arrow's colour, the same sand as the town rings. */
 const TOWN_COLOUR = 0xe8d9a8;
+/** Stretch sign names (G10a): the board's pale wood. */
+const SIGN_COLOUR = 0xf6e7c1;
 
 /** The next town along an open line: its screen position (the middle of its clearing) and how far it is. */
 export interface TownPointer {
@@ -69,6 +72,8 @@ export interface ScreenOverlayInput {
   trains: readonly TrainPointer[];
   /** Edge arrows for at most this many trains besides the committed one and the switch candidate (default MAX_ARROWS). */
   maxTrainArrows?: number;
+  /** Stretch signs near the rider (G10a): the name over each sign on screen. */
+  signs?: readonly { text: string; sx: number; sy: number }[];
   /** The next town, pointed at off screen and labelled on screen, or null. */
   town?: TownPointer | null;
   /** The player's screen position aboard (their head), or null while mounted. */
@@ -84,6 +89,12 @@ export interface ScreenOverlayInput {
   lostLoot?: { x: number; y: number; detail: string; ageSec: number; sec: number; title?: string } | null;
   /** The grace text ("OUT OF TIME: jump now! 2.1 s") over the mount meter while grace holds expiry, or null. */
   overtime?: string | null;
+  /** Glows on the screen edge where a train is about to come into view (approach.ts). */
+  approach?: readonly ApproachCue[];
+  /** A clock in seconds, for the glow's pulse. */
+  timeSec?: number;
+  /** The glow's far and near looks (`trainApproach.edgeGlow.far` / `.near`). */
+  approachStyle?: GlowStyle;
 }
 
 const style = (size: number, fill = 0xffffff) => ({ fill, fontSize: size, fontFamily: 'monospace', fontWeight: 'bold' as const, stroke: { color: 0x000000, width: 4 } });
@@ -95,6 +106,7 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   const speed = new Text({ text: '', style: style(18) });
   speed.anchor.set(0.5, 0);
   const arrows = new Graphics();
+  const approachGlow = new Graphics();
   const labels: Text[] = [];
   // The landing banner over the player: big green PERFECT or smaller amber GOOD, then the stumble bar.
   const banner = new Text({ text: '', style: style(40) });
@@ -112,12 +124,13 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   lostDetail.anchor.set(0.5, 0);
   const overtime = new Text({ text: '', style: style(22, 0xff3b30) });
   overtime.anchor.set(0.5, 1);
-  root.addChild(cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail);
+  root.addChild(approachGlow, cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail);
 
   return {
     root,
     update(input) {
       drawDistanceCue(cueLine, cueLabel, input.distanceCue ?? null);
+      drawApproachGlow(approachGlow, input.approach ?? [], input.width, input.height, input.timeSec ?? 0, input.approachStyle);
       meter.clear();
       speed.visible = false;
       overtime.visible = false;
@@ -235,6 +248,15 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
         const colour = t.committed ? COMMITTED_COLOUR : t.candidate ? SWITCH_CANDIDATE_COLOUR : 0xffffff;
         edgeArrow(t.sx, t.sy, colour, `${t.name ? `${t.name} ` : ''}${t.service ? `(${t.service}) ` : ''}${t.distanceTiles.toFixed(0)}t${t.shut ? `\n${t.shut.text}` : ''}`, t.shut ? SHUT_COLOUR : colour);
       }
+      // Stretch signs on screen: the stretch's name painted over the board.
+      for (const sg of input.signs ?? []) {
+        if (sg.sx < 0 || sg.sx > input.width || sg.sy < 0 || sg.sy > input.height) continue;
+        const l = label();
+        l.text = sg.text;
+        l.style.fill = SIGN_COLOUR;
+        l.style.fontSize = 14;
+        l.position.set(sg.sx, sg.sy);
+      }
       // The next town: a bigger arrow off screen, a label over its clearing on screen. Its distance
       // counts down as you ride toward it.
       const town = input.town;
@@ -269,6 +291,45 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
 }
 
 const CUE_COLOUR = 0xffffff;
+/** One look of the approach glow: size (1 = about 200 px along the edge, 40 deep), opacity and pulses per second. */
+export interface GlowLook { scale: number; opacity: number; pulseHz: number }
+/** The glow's look far out (where it starts) and at the screen edge; it blends between them. */
+export interface GlowStyle { far: GlowLook; near: GlowLook }
+const DEFAULT_GLOW: GlowStyle = { far: { scale: 0.6, opacity: 0.45, pulseHz: 1.6 }, near: { scale: 1, opacity: 1, pulseHz: 1.6 } };
+
+/**
+ * The approach glow: engine-lamp orange over a dark shadow, so it reads on pale sand and dark
+ * ground alike, pulsing like an engine's chuff.
+ */
+const APPROACH_COLOUR = 0xff8a1e, APPROACH_SPAN = 200, APPROACH_DEPTH = 40;
+
+/**
+ * A glow hugging the screen edge where a train is about to come in: a dark shadow, stacked orange
+ * half-ellipses brighter toward the edge, and a bright bar on the edge itself. It grows and brightens
+ * as the train nears.
+ */
+export function drawApproachGlow(g: Graphics, cues: readonly ApproachCue[], w: number, h: number, timeSec: number, style: GlowStyle = DEFAULT_GLOW): void {
+  g.clear();
+  const wave = (hz: number) => hz > 0 ? 0.7 + 0.3 * Math.sin(timeSec * Math.PI * 2 * hz) : 1;
+  for (const c of cues) {
+    // Blend the far look into the near one as the train closes in (0 at startTiles, 1 at the edge).
+    const s = Math.max(0, Math.min(1, c.strength)), mix = (f: number, n: number) => f + (n - f) * s;
+    const scale = mix(style.far.scale, style.near.scale), o = mix(style.far.opacity, style.near.opacity);
+    // Each look pulses at its own rate with a steady phase; the two waves blend like the rest.
+    const pulse = mix(wave(style.far.pulseHz), wave(style.near.pulseHz));
+    const a = (x: number) => Math.min(1, x * o * pulse);
+    // Which edge: the one the point sits on (a corner counts as a side edge).
+    const vertical = c.x <= 0 || c.x >= w;
+    const span = APPROACH_SPAN * scale, depth = APPROACH_DEPTH * scale;
+    const ell = (k: number) => g.ellipse(c.x, c.y, vertical ? depth * k : span * k, vertical ? span * k : depth * k);
+    ell(1.15).fill({ color: 0x000000, alpha: Math.min(1, 0.3 * o) });
+    for (let i = 3; i >= 1; i--) ell(i / 3).fill({ color: APPROACH_COLOUR, alpha: a(0.32) });
+    const bar = 7 * Math.max(0.5, scale), half = span * 0.6;
+    if (vertical) g.rect(c.x <= 0 ? 0 : w - bar, c.y - half, bar, half * 2);
+    else g.rect(c.x - half, c.y <= 0 ? 0 : h - bar, half * 2, bar);
+    g.fill({ color: 0xffd27a, alpha: a(1) });
+  }
+}
 
 /** Slide a centred label back inside the screen, with a small margin. */
 function keepOnScreen(label: Text, w: number, h: number): void {

@@ -2,7 +2,7 @@
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
 import { Application, Container, Text } from 'pixi.js';
 import {
-  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, carriedValue, carriedWeight, carryRefusal, carrySpeedScale, commitTarget, switchTarget, distanceToTrain, nearestLoot, searchTicksForLoot,
+  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, carriedValue, carriedWeight, carryRefusal, carrySpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, searchTicksForLoot,
   HORSE_RADIUS, ladderInReach, trainLadders, trainSpeed, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
   isPractice, runWantedLevel,
   type Command, type Sim, type SimEvent, type TrainState,
@@ -21,6 +21,7 @@ import { createHud, type NoticeKind } from './hud';
 import { collisionNotice, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
 import { createWorldView } from './topdown/worldView';
 import { createAudioBus } from './audio';
+import { ApproachTracker, type ApproachCue, type ApproachTrain } from './approach';
 import { heatBand, heatNotice, tickBucket } from './clock';
 import { createStreamedOverlayGround, drawMapOverlay } from './topdown/mapOverlay';
 import { createMinimap } from './minimap';
@@ -29,6 +30,8 @@ import { guardsInWorld, sightCones } from './guards';
 import { climbPose, jumpLanding } from './roof';
 import { CAR_HEIGHT } from './iso/worldScene';
 import { createSummaryPanel, createSummaryTracker, type BestRun, type RunSummaryView } from './summary';
+import { createStretchTracker, stretchAt } from './stretches';
+import { SIGN_TOP_Z } from './iso/towns';
 
 /** Pixels per tile in the top-down debug view at zoom 1 (as before M4, so zoom values mean the same there). */
 export type ViewMode = 'iso' | 'topdown';
@@ -65,6 +68,8 @@ export const HOOFBEAT_TILES = 25;
 const HOOF_RHYTHM = [0.09, 0.09, 0.27];
 /** Hoofbeat volume while you ride, against 1 for the called horse right beside you. */
 export const RIDE_HOOF_VOLUME = 0.3;
+/** Stretch sign names show while the rider is within this many tiles of the sign. */
+const SIGN_LABEL_TILES = 40;
 
 
 /** Numbers only the host knows, for the debug readout. */
@@ -215,6 +220,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Toggles; the view can start top-down with ?view=topdown.
   let mode: ViewMode = params.get('view') === 'topdown' ? 'topdown' : 'iso';
   let zoom = DEFAULT_ZOOM;
+  /** hud.stretchZoom `auto`: the zoom the view is easing to after riding into a stretch; a zoom key or the wheel drops it. */
+  let autoZoomTo: number | null = null;
   // The debug panel and the minimap are alpha and debugging aids, so they start hidden
   // (Devlin, 2026-10-13): ` and M toggle them, and ?debug=on / ?minimap=on start them shown.
   let showDebug = params.get('debug') === 'on';
@@ -237,7 +244,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
 
   const items = config.values.items;
   const boostDustParam = Number(params.get('boostDust') ?? 1);
-  const sceneContent = { catalog: carCatalog(config), cellTypes: config.values.cellTypes, items, outside: config.values.outside,
+  const sceneContent = { catalog: carCatalog(config), cellTypes: config.values.cellTypes, items, outside: config.values.outside, stretchSigns: config.values.hud.stretchSigns,
     roof: { ...config.values.outside.roof, hasLadder: (trainId: string, index: number, end: 'front' | 'rear') => {
       const t = sim.state.world.trains.find((q) => q.id === trainId);
       return !!t && trainLadders(config, t.cars).some((l) => l.car === index && l.end === end);
@@ -294,12 +301,17 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   };
   // Volumes and how often the countdown ticks: `audio` in game.json, e.g. ?set=audio.tickVolume=0.3.
   const audioCfg = config.values.audio;
+  // Warning that a train is about to come into view: rumble, a distant whistle, an edge glow
+  // (`trainApproach` in game.json, e.g. ?set=trainApproach.triggerTiles=60, ?set=trainApproach.edgeGlow.enabled=true).
+  const approachCfg = config.values.trainApproach;
+  const approach = new ApproachTracker(approachCfg);
   // The inventory panel (I): what you carry, numbered so 1 to 9 drop that item.
   let inventoryOpen = false;
 
   const onView = (a: ViewAction) => {
     if (a === 'zoomIn' || a === 'zoomOut') {
       const dir = a === 'zoomIn' ? 1 : -1;
+      autoZoomTo = null;
       zoom = zoomLocked ? stepRunZoom(zoom, dir, runZoom(mode), runZoomRange) : Math.max(ridingFloor, stepZoom(zoom, dir));
     }
     else if (a === 'toggleView') { mode = mode === 'iso' ? 'topdown' : 'iso'; if (zoomLocked) zoom = runZoom(mode); }
@@ -331,6 +343,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const keyboard = new KeyboardSource(onView);
   addEventListener('wheel', (e) => {
     const z = zoom * (e.deltaY > 0 ? 0.9 : 1 / 0.9);
+    autoZoomTo = null;
     zoom = zoomLocked ? clampRunZoom(z, runZoom(mode), runZoomRange) : Math.max(ridingFloor, clampZoom(z));
   }, { passive: true });
   const mapper = new InputMapper();
@@ -383,6 +396,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const wantedCfg = config.values.wanted;
   // Commands the client adds itself (the summary's Quick retry button), sent with the next poll.
   let queued: Command[] = [];
+  // Stretches of an open line (G10a): the banner on the way in, the zoom limit, and where a run went.
+  const stretchList = map.stretches ?? [];
+  const hudCfg = config.values.hud;
+  const stretches = createStretchTracker(stretchList, { bannerSec: hudCfg.stretchBannerSec, zoom: hudCfg.stretchZoom, zoomOut: hudCfg.stretchZoomOut, easeSec: hudCfg.stretchZoomEaseSec });
+  const placeOf = () => { const h = sim.state.world.horses[0]; return h ? stretchAt(stretchList, h.x)?.name ?? null : null; };
+  let runFrom: string | null = null;
   // The end-of-run summary (phase 2 M5); not while watching a log, and ?summary=off hides it.
   const summaryTracker = createSummaryTracker((id) => items[id]?.name ?? id);
   // A finished summary waits `hud.summaryDelaySec` so the mount, LOST LOOT and banked notices can be read first (issue #79).
@@ -440,6 +459,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     }
     else if (e.type === 'RunStarted') {
       switchedAt = performance.now();
+      if (!e.resumed) runFrom = placeOf();
       summary?.hide();
       pendingSummary = null;
       if (e.resumed) show('Back on the train you left: clock and meter carried over', 'info', 2000);
@@ -579,6 +599,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       noticeUntil = 0; zoneSec = 0; heatNotices = []; alarmAt = -Infinity; lastTick = null;
+      stretches.reset();
     },
     afterTick(events) {
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
@@ -586,8 +607,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         noticeFor(e);
         const done = summaryTracker.event(e);
         if (done && summary) {
-          if (summaryDelayMs > 0) pendingSummary = { view: done, at: performance.now() + summaryDelayMs };
-          else summary.show(done);
+          const to = placeOf();
+          const view = runFrom || to ? { ...done, where: runFrom && to && runFrom !== to ? `${runFrom} to ${to}` : (runFrom ?? to)! } : done;
+          if (summaryDelayMs > 0) pendingSummary = { view, at: performance.now() + summaryDelayMs };
+          else summary.show(view);
         }
       }
     },
@@ -663,7 +686,23 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const focus: TrainFocus = { committed: s.run?.trainId ?? null, candidate, switchAge: switchAge < SWITCH_FLASH_SEC ? switchAge : null };
       if ((phase !== 'idle') !== zoomLocked) {
         zoomLocked = phase !== 'idle';
+        autoZoomTo = null;
         if (zoomLocked) { ridingZoom = zoom; zoom = runZoom(mode); } else zoom = ridingZoom;
+      }
+
+      // Stretches: the land's sightlines limit how far the iso view zooms out (hud.stretchZoom), and
+      // `auto` also moves the zoom there off the train when you ride into a new stretch.
+      const focusX = ridden?.x ?? aboardAt?.x ?? cam.x;
+      const place = stretches.update(focusX, now / 1000, dt);
+      if (mode === 'iso' && hudCfg.stretchZoom !== 'off' && place.zoomFloor > 0) {
+        if (hudCfg.stretchZoom === 'auto' && !zoomLocked && place.entered) autoZoomTo = hudCfg.stretchZoomOut[place.current!.profile] ?? null;
+        // Ease to it over stretchZoomEaseSec rather than jumping (Devlin, PR #69: the auto change felt jumpy).
+        if (autoZoomTo !== null && !zoomLocked) {
+          const ease = hudCfg.stretchZoomEaseSec;
+          zoom = ease > 0 ? zoom + (autoZoomTo - zoom) * (1 - Math.exp(-(3 / ease) * dt)) : autoZoomTo;
+          if (Math.abs(zoom - autoZoomTo) < 1e-3) { zoom = autoZoomTo; autoZoomTo = null; }
+        }
+        if (zoom < place.zoomFloor) zoom = place.zoomFloor;
       }
 
       // Camera: lead the horse along its velocity. Aboard, follow the player, leading by the
@@ -808,6 +847,26 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         project = (x, y) => ({ x: (x - cam.x) * TOPDOWN_PX * shownZoom + W / 2, y: (y - cam.y) * TOPDOWN_PX * shownZoom + H / 2 });
       }
 
+      // Trains about to come into view: every car's two ends on screen, against the screen's edges.
+      let approachCues: ApproachCue[] = [];
+      if (approachCfg.sound || approachCfg.edgeGlow.enabled) {
+        const byTrain = new Map<string, ApproachTrain>();
+        for (const c of cars) {
+          let t = byTrain.get(c.trainId);
+          if (!t) { t = { id: c.trainId, points: [] }; byTrain.set(c.trainId, t); }
+          const z = iso ? 1 + isoWorld.groundZ(c.x, c.y) : 0;
+          (t.points as { x: number; y: number }[]).push(
+            project(c.x + c.ux * c.halfLength, c.y + c.uy * c.halfLength, z),
+            project(c.x - c.ux * c.halfLength, c.y - c.uy * c.halfLength, z));
+        }
+        // A tile's size on screen at the view's centre, the mean of its two sides (iso squashes one).
+        const o = project(cam.x, cam.y, 0), px = project(cam.x + 1, cam.y, 0), py = project(cam.x, cam.y + 1, 0);
+        const pxPerTile = (Math.hypot(px.x - o.x, px.y - o.y) + Math.hypot(py.x - o.x, py.y - o.y)) / 2;
+        const f = approach.update([...byTrain.values()], W, H, pxPerTile, now / 1000);
+        approachCues = f.cues;
+        audio.rumble(f.rumble.level * audioCfg.volume, f.rumble.pan);
+        for (const w of f.whistles) audio.play('trainWhistle', approachCfg.volume * approachCfg.whistleVolume * audioCfg.volume, w.pan);
+      }
       // Screen-space cues: meter and speed above the horse, arrows to trains off screen.
       const trains: TrainPointer[] = [];
       if (ridden) {
@@ -847,12 +906,16 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const inGrace = !!s.run && s.run.clockRunning && s.run.countdownSec <= 0 && s.run.graceTicks > 0;
       const graceSec = config.values.countdown.graceTicks / tickRateHz;
       const overtimeText = inGrace ? `OUT OF TIME: jump now! ${(Math.max(0, graceMax - s.run!.graceTicks) / tickRateHz).toFixed(1)} s` : null;
+      // Stretch signs near the rider: the name over the board.
+      const signs = iso && hudCfg.stretchSigns ? stretchList.filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
+        .map((st) => { const p = project(st.sign.x, st.sign.y, SIGN_TOP_Z + 0.6 + isoWorld.groundZ(st.sign.x, st.sign.y)); return { text: st.name, sx: p.x, sy: p.y }; }) : [];
       overlay.update({
-        width: W, height: H,
+        width: W, height: H, signs,
         // The meter's anchor: the horse while riding, you aboard for the mount meter.
         horse: ridden ? project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0)
           : meter && aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 2.4 + playerZ : 0) : null,
         meter, check, toleranceTilesPerSec: b.speedToleranceTilesPerSec, showSpeed: phase === 'approach', trains, distanceCue,
+        approach: approachCues, timeSec: now / 1000, approachStyle: approachCfg.edgeGlow,
         town, ...(edgeArrows === 'town' ? { maxTrainArrows: 0 } : {}),
         player: aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 1.7 + playerZ : 0) : null,
         landing: landing && aboardPhase && !riding && landingAge < LANDING_CUE_SEC ? { result: landing.result, ageSec: landingAge } : null,
@@ -951,7 +1014,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         return beyond && toEnd < 3.5;
       })();
       const basePrompt = phase === 'idle'
-        ? target ? '' : `Ride within ${commitCfg.rangeTiles} tiles of a train to commit`
+        ? target ? '' : readTrain && distanceToTrain(s, sim.map, config, readTrain, horseState.x, horseState.y) <= commitCfg.rangeTiles && nearingTown(sim.map, config, s.world.trains.find((t) => t.id === readTrain)!)
+          ? 'The train is pulling into town: wait until it is through' : `Ride within ${commitCfg.rangeTiles} tiles of a train to commit`
         : phase === 'approach' ? readShut ? 'The train shut its doors: Tab to another train' : check && check.state !== 'too far' ? 'Space: jump!' : 'Ride beside a door and match the train\'s speed'
           : phase === 'boarding' ? 'Thrown clear: the horse is stunned'
             : aboardPhase ? run?.climb ? `Climbing ${run.climb.to === 'roof' ? 'up to the roof' : 'down'}...`
@@ -1016,6 +1080,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         alarm: now - alarmAt < ALARM_EDGE_MS,
         horse: horseLine,
         lootTotal: lootTotal && (now - lootTotal.at) / 1000 < lootTotalSec ? { title: lootTotal.title, detail: lootTotal.detail } : null,
+        place: place.banner,
         debug: !showDebug ? null : [
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
           // While capped at 30 fps every frame takes about 33 ms, so count frames that missed the cap instead.
@@ -1024,6 +1089,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           `seed ${host.seed}  config ${config.hash}  state ${sim.hash()}`,
           `preset ${config.preset}  ${variantText}`,
           `map ${map.id} ${map.size.cols}x${map.size.rows}${/^(gen|line):/.test(map.source.file) ? `  (${map.source.file})` : ''}  route ${routeText}`,
+          ...(place.current ? [`stretch ${place.current.id} ${place.current.name} (${place.current.profile}, ${place.current.pace})  zoom limit ${hudCfg.stretchZoom} ${place.zoomFloor ? place.zoomFloor.toFixed(2) : 'none'}`] : []),
           `view ${mode} (V)  zoom ${zoom.toFixed(2)}x${zoomLocked ? ` (run: ${clampRunZoom(0, runZoom(mode), runZoomRange).toFixed(2)}-${clampRunZoom(Infinity, runZoom(mode), runZoomRange).toFixed(2)}x)` : ''}  map overlay ${(iso ? isoWorld.mapOverlay : topdownOverlay).visible ? 'on' : 'off'} (O)  zones ${topdownView.zones.visible ? 'on' : 'off'} (B)`,
           `horse ${horseState.speed.toFixed(2)} tiles/s${horseState.boostTicks > 0 ? ' BOOST' : ''}${horseCfg.throttleModel === 'cruise' ? ` (target ${horseState.cruiseTarget.toFixed(2)})` : ''}  heading ${heading.toFixed(0)}°  at ${horseState.x.toFixed(1)}, ${horseState.y.toFixed(1)} on ${TERRAIN_NAMES[terrainAt(sim.map, horseState.x, horseState.y)]}`,
           `run: ${phase.toUpperCase()}  wanted ${runWantedLevel(s, config)}${isPractice(config) ? ' (forced: practice)' : ''}  saved: wanted ${s.persistent.wantedLevel} bank $${s.persistent.bank} lifetime $${s.persistent.lifetimeEarned}${s.run ? `  train ${s.run.trainId}  jumps ${run?.boardingAttempts ?? 0}` : ''}${run && run.stumbleTicks > 0 ? '  STUMBLE' : ''}${horseState.stunTicks > 0 ? `  STUNNED ${(horseState.stunTicks / tickRateHz).toFixed(1)} s` : ''}${phase === 'aboard' ? `  at ${player.placement.frame} cell ${player.placement.x.toFixed(1)}, ${player.placement.y.toFixed(1)}` : ''}`,

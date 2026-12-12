@@ -5,6 +5,8 @@ import { CarTemplateSchema, CellTypeSchema, ItemSchema, LootTableSchema } from '
 // derives tick-based values from those suffixes; see derive.ts.
 
 const positive = z.number().positive();
+/** A zoom (0.25 to 3) a stretch lets the iso view zoom out to (G10a). */
+const zoomOut = z.number().min(0.25).max(3);
 const fraction = z.number().min(0).max(1);
 /** One value per heat band: low, mid, high. */
 const band = (n: z.ZodNumber) => z.tuple([n, n, n]);
@@ -206,6 +208,23 @@ export const GameSchema = z.object({
     trainClock: z.enum(['fixed-countdown', 'next-town']),
     /** Before G6 (PR #34): `town` is trainClock `next-town` and `fixed` is `fixed-countdown`. Kept so older logs replay; it wins over trainClock when set. */
     lineClock: z.enum(['town', 'fixed']).optional(),
+    /**
+     * The next-town clock near a town (Devlin, PR #69: a 6-car train's tail can still be in the
+     * approach flats after its engine is past the town). `from`: measure from the `engine` or the
+     * `last-car` (the town stays the target until the last car reaches it). A town closer than
+     * `minSec` is `skip`ped (the clock runs to the town after it) or commit is `refuse`d until the
+     * train is past it. Absent: engine, 30 s, skip (as G6 shipped, so older logs replay).
+     */
+    townClock: z.object({
+      /** Off: the clock works as G6 shipped (engine, 30 s, skip). The one switch for this stopgap until lawmen board in towns. */
+      enabled: z.boolean(),
+      /** Measure the time to the town from the `engine` or the back of the `last-car`. */
+      from: z.enum(['engine', 'last-car']),
+      /** A town closer than this (from where `from` measures) is skipped or refuses commit. */
+      minSec: z.number().min(0),
+      /** `skip`: the clock runs to the town after it. `refuse`: commit and Tab switch are refused until the train is past. */
+      near: z.enum(['skip', 'refuse']),
+    }).strict().optional(),
   }).strict(),
   /**
    * Heat 0 to maxHeat: the record of this robbery (phase 2 M6b). It only rises within a run, never
@@ -361,6 +380,34 @@ export const GameSchema = z.object({
     summaryDelaySec: z.number().min(0),
     /** How long the LOST LOOT text stays over the rider after a good mount spill or a throw off (issue #79; was 2 s). */
     lostLootSec: z.number().min(0),
+    /**
+     * Stretches of an open line (G10a): entering one shows its name as a banner for
+     * `stretchBannerSec` (0 never). `stretchZoom` sets how the camera reads the land's sightlines:
+     * `off` keeps one zoom range everywhere; `cap` limits how far you can zoom out to the stretch
+     * profile's `stretchZoomOut` (open flats wide, timber close), easing in over
+     * `stretchZoomEaseSec` as it tightens; `auto` also moves the zoom itself to that value off the
+     * train. Client only.
+     */
+    stretchBannerSec: z.number().min(0),
+    /** Draw a sign with the stretch's name where each stretch begins (Devlin, PR #69: a setting to remove them). */
+    stretchSigns: z.boolean(),
+    /** off, cap or auto: how a stretch limits the zoom (see above). */
+    stretchZoom: z.enum(['off', 'cap', 'auto']),
+    /** The furthest zoom out (smaller is wider) per stretch profile id; a profile not listed has no limit. */
+    stretchZoomOut: z.object({
+      /** Open flats: long sightlines, so you can zoom out furthest. */
+      flats: zoomOut,
+      /** Broken country. */
+      broken: zoomOut,
+      /** Timber: trees close round you, so the view stays close. */
+      timber: zoomOut,
+      /** River valleys. */
+      river: zoomOut,
+      /** Mesa country. */
+      mesa: zoomOut,
+    }).partial().catchall(zoomOut),
+    /** Seconds the view takes to ease in when a stretch's zoom limit tightens. */
+    stretchZoomEaseSec: z.number().min(0),
   }).strict(),
   /** Camera options (client only). */
   camera: z.object({
@@ -388,6 +435,56 @@ export const GameSchema = z.object({
     finalCountdownSec: z.number().min(0),
     /** Tick spacing in the final countdown. */
     finalTickEverySec: z.number().min(0),
+  }).strict(),
+  /**
+   * Warning that a train is about to come into view (client only; U still mutes): a low rumble
+   * that grows as an off-screen train closes on the edge of the view, one distant whistle when it
+   * is close, and a soft glow on the screen edge where it will come in (Devlin, 2026-12-11).
+   */
+  trainApproach: z.object({
+    /** Play the rumble and whistle (false: no sound, the glow alone if it is on). */
+    sound: z.boolean(),
+    /** Rumble and whistle loudness at the edge of the view, times `audio.volume` (1 = normal). */
+    volume: z.number().min(0),
+    /** The rumble's own loudness, times `volume` (0: no rumble, whistle only). */
+    rumbleVolume: z.number().min(0),
+    /** The whistle's own loudness, times `volume` (0: silent, like `whistle` false). */
+    whistleVolume: z.number().min(0),
+    /** A train closing on the view starts to rumble this many tiles beyond the screen edge. */
+    triggerTiles: positive,
+    /** Sound the distant whistle on the way in (at each of `whistleTiles`). */
+    whistle: z.boolean(),
+    /** The whistle sounds once as the train passes each of these distances beyond the screen edge, in tiles (Devlin, PR #91 playtest, issue #93: at 60 and 15). Independent of `triggerTiles`, e.g. [250,18] whistles long before the rumble. */
+    whistleTiles: z.array(z.number().min(0)),
+    /** The glow on the screen edge where a train will come in (Devlin, PR #91). */
+    edgeGlow: z.object({
+      /** Show the glow (off by default after Devlin's first PR #91 playtest). */
+      enabled: z.boolean(),
+      /** The glow starts this many tiles beyond the screen edge and grows as the train nears. */
+      startTiles: positive,
+      /** The glow's look where it starts (`startTiles` out); it blends into `near` as the train closes in (Devlin, PR #91). */
+      far: z.object({
+        /** Glow size where it starts (1 = about 200 px along the edge, 40 px deep). */
+        scale: z.number().min(0),
+        /** Glow opacity where it starts (1 = normal; 2 to 3 is near solid). */
+        opacity: z.number().min(0),
+        /** Pulses per second where it starts (0: steady). */
+        pulseHz: z.number().min(0),
+      }).strict(),
+      /** The glow's look with the train at the screen edge. */
+      near: z.object({
+        /** Glow size at the screen edge (1 = about 200 px along the edge, 40 px deep). */
+        scale: z.number().min(0),
+        /** Glow opacity at the screen edge (1 = normal; 2 to 3 is near solid). */
+        opacity: z.number().min(0),
+        /** Pulses per second at the screen edge (0: steady). */
+        pulseHz: z.number().min(0),
+      }).strict(),
+    }).strict(),
+    /** Seconds the rumble takes to ease down to `onScreenVolume` after the train comes on screen (0: at once). */
+    holdSec: z.number().min(0),
+    /** A train on screen keeps rumbling at this share of `volume` (Devlin, PR #91: 15%; 0: silent once it is in view). */
+    onScreenVolume: z.number().min(0),
   }).strict(),
   /** Catalogs merged in from cell-types.json, items.json, loot-tables.json and car-templates.json. */
   cellTypes: z.array(CellTypeSchema).min(1),

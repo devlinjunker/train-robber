@@ -28,6 +28,8 @@ export interface RunSummaryView {
   wantedLevel: number;
   practice: boolean;
   endOfLine: boolean;
+  /** Where on an open line the run went (G10a): the stretch you committed in, and where it ended if elsewhere. */
+  where?: string;
 }
 
 const TITLES: Record<RunOutcome, string> = {
@@ -140,6 +142,7 @@ export function createSummaryPanel(opts: SummaryPanelOptions, parent: HTMLElemen
         : v.outcome === 'extracted' || v.outcome === 'cashedOut' ? '$0' : '$0 <span class="muted">(loot lost)</span>';
       const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
       const rows: [string, string][] = [
+        ...(v.where ? [['Where', v.where] as [string, string]] : []),
         // A good mount's spill: what you carried off the train, then what fell (issue #79).
         ...(v.spill ? [
           ['Carried off the train', money(v.banked + v.spill.value)],
