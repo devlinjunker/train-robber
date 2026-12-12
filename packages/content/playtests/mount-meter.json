@@ -7,12 +7,12 @@
   "setups": [
     {
       "id": "wide",
-      "name": "Wider meter (new)"
+      "name": "Wider meter (new)",
+      "preset": "mount-meter-wide"
     },
     {
       "id": "tight",
-      "name": "Old tight meter",
-      "preset": "mount-meter-tight"
+      "name": "Old tight meter"
     }
   ],
   "numbers": [
@@ -25,5 +25,5 @@
     "map": "alpha-flats"
   },
   "status": "done",
-  "conclusion": "Devlin, PR #81: 8% / 25% at 2.4 s felt too easy; go back toward the old meter. Now 5% / 20% at 2.1 s."
+  "conclusion": "Devlin, PR #81: 8% / 25% at 2.4 s felt too easy; 5% / 20% at 2.1 s was tried, then Devlin kept the old tight meter (3% / 15% at 1.85 s) as the default."
 }

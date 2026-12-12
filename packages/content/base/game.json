@@ -65,7 +65,7 @@
   "extraction": {
     "arrivalDelaySec": [5, 20], "paceWindowSec": 10, "rewhistleCooldownSec": 5, "laneOffsetTiles": 2, "dropBackSec": 3,
     "alongsideRangeTiles": 3, "mountRangeTiles": 4, "doorReachTiles": 1.5,
-    "meter": { "sweepPeriodSec": 2.1, "zoneWidths": [0.05, 0.2] },
+    "meter": { "sweepPeriodSec": 1.85, "zoneWidths": [0.03, 0.15] },
     "mountSpill": "share", "spillShare": 0.3, "stuckSec": 3,
     "passThroughBeyondTiles": 30, "goodMountStunSec": 1,
     "paceClockRangeTiles": 5, "paceResetTiles": 10, "mudSpeedScale": 0.75, "unstick": "off"
