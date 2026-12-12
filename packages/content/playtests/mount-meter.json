@@ -23,5 +23,7 @@
   ],
   "base": {
     "map": "alpha-flats"
-  }
+  },
+  "status": "done",
+  "conclusion": "Devlin, PR #81: 8% / 25% at 2.4 s felt too easy; go back toward the old meter. Now 5% / 20% at 2.1 s."
 }

@@ -157,7 +157,7 @@ export const GameSchema = z.object({
     mountRangeTiles: positive,
     /** The player must be this close to a side door on the horse's side to mount (and for the grace window, G18). */
     doorReachTiles: positive,
-    /** The mount meter: one back and forth, and perfect and good zone widths (G24 was 3% and 15% at 1.85 s; widened to 8% and 25% at 2.4 s after issue #79, preset mount-meter-tight keeps the old one). */
+    /** The mount meter: one back and forth, and perfect and good zone widths (G24 was 3% and 15% at 1.85 s; 5% and 20% at 2.1 s after issue #79 and the PR #81 playtest, preset mount-meter-tight keeps the old one). */
     meter: z.object({
       /** One full back and forth of the mount meter. */
       sweepPeriodSec: positive,

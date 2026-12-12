@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "spill-random",
+  "extends": "alpha-default",
+  "variants": {
+    "mountSpill": "random"
+  }
+}

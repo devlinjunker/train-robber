@@ -7,12 +7,12 @@
   "setups": [
     {
       "id": "random",
-      "name": "Random item"
+      "name": "Random item",
+      "preset": "spill-random"
     },
     {
       "id": "share",
-      "name": "30% of value",
-      "preset": "spill-share"
+      "name": "30% of value"
     }
   ],
   "numbers": [
@@ -23,5 +23,7 @@
   ],
   "base": {
     "map": "alpha-flats"
-  }
+  },
+  "status": "done",
+  "conclusion": "Devlin, PR #81: the loss is more obvious now. 30% of value makes more sense; one random item is not punishing enough. 30% is now the default; the summary waits 3.5 s."
 }
