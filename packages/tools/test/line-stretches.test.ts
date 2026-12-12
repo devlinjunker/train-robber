@@ -95,7 +95,8 @@ describe('stretches of the open line', () => {
     const z = decodeZones(map), { cols } = map.size;
     const route = map.routes[0]!;
     // Deep water within the gap band beside the track along most of each river stretch.
-    for (const st of map.stretches!.filter((q) => q.profile === 'river')) {
+    // A river stretch cut short (before a town's approach) can be too short for one (under 120 tiles inside its ends).
+    for (const st of map.stretches!.filter((q) => q.profile === 'river' && q.d1 - q.d0 >= 200)) {
       let samples = 0, wet = 0;
       for (let i = 0; i < route.samples.x.length; i += 10) {
         const d = i * route.spacing;

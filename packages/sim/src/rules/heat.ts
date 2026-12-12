@@ -7,6 +7,7 @@ import type { GameState, HeatBandIndex, HeatCause, HeatSource, PlayerState, RunS
 import type { WorldMap } from '../world/map';
 import { escaping } from '../world/mount';
 import { routeOf, trainLengthOf, trainSpeed } from '../world/trains';
+import { travelAt, type TrackRoute } from '../world/track';
 
 /** What these helpers need from the tick; the run system's context satisfies it. */
 export interface HeatCtx {
@@ -65,7 +66,7 @@ export function lineClock(map: WorldMap, config: SimConfig, train: TrainState): 
   const tc = townClockOf(config), at = clockD(config, train);
   const ahead = map.towns.filter((t) => t.route === route.id && t.d > at);
   // `refuse`: commit is refused near a town (nearingTown), so the next town is always the target.
-  const town = (tc.near === 'refuse' ? ahead[0] : ahead.find((t) => (t.d - at) / speed >= tc.minSec)) ?? ahead.find((t) => t.end === 'end');
+  const town = (tc.near === 'refuse' ? ahead[0] : ahead.find((t) => (travelOf(route, config, t.d) - travelOf(route, config, at)) / speed >= tc.minSec)) ?? ahead.find((t) => t.end === 'end');
   const to = town?.id ?? 'end';
   return { to, sec: lineClockSec(map, config, train, to) };
 }
@@ -92,14 +93,19 @@ export function nearingTown(map: WorldMap, config: SimConfig, train: TrainState)
   const { route } = routeOf(map, config, train);
   const at = clockD(config, train);
   const town = map.towns.find((t) => t.route === route.id && !t.end && t.d > at);
-  return !!town && (town.d - at) / trainSpeed(config, train.type) < tc.minSec;
+  return !!town && (travelOf(route, config, town.d) - travelOf(route, config, at)) / trainSpeed(config, train.type) < tc.minSec;
 }
 
 /** Seconds until `train` (its engine, or its last car with townClock `last-car`) reaches town `to` (or the end of its line with `end`), never below 0. */
 export function lineClockSec(map: WorldMap, config: SimConfig, train: TrainState, to: string): number {
   const { route } = routeOf(map, config, train);
   const d = map.towns.find((t) => t.id === to)?.d ?? route.length;
-  return Math.max(0, (d - clockD(config, train)) / trainSpeed(config, train.type));
+  return Math.max(0, (travelOf(route, config, d) - travelOf(route, config, clockD(config, train))) / trainSpeed(config, train.type));
+}
+
+/** Distance along the route weighted by how slow the track is there (see travelAt), or plain distance when trains ignore it. */
+function travelOf(route: TrackRoute, config: SimConfig, d: number): number {
+  return config.values.world.trainsFollowTrackSpeed ? travelAt(route, d) : d;
 }
 
 /**

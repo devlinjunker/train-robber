@@ -14,9 +14,22 @@
 import { hashState } from '../hash';
 import type { SimConfig } from '../types';
 import type { WorldMap } from './map';
+import { travelAt, untravelAt, type TrackRoute } from './track';
 
-/** What the timetable reads from a map: its open line (a MapDef or a prepared WorldMap). */
-export interface LineMap { readonly openLine?: WorldMap['openLine'] | undefined }
+/**
+ * What the timetable reads from a map: its open line (a MapDef or a prepared WorldMap), and on a
+ * prepared map its routes, so trains slowed on grades and bends (G10b, world.trainsFollowTrackSpeed)
+ * are timed by their time-weighted distance.
+ */
+export interface LineMap { readonly openLine?: WorldMap['openLine'] | undefined; readonly routes?: unknown }
+
+/** The mail route when trains follow track speed on a prepared map, else null (plain distances). */
+function slowRoute(map: LineMap, config: SimConfig): TrackRoute | null {
+  if (!config.values.world.trainsFollowTrackSpeed || !(map.routes instanceof Map)) return null;
+  return (map.routes as ReadonlyMap<string, TrackRoute>).get(config.values.trains[config.values.trainMix.mailTrain]!.route) ?? null;
+}
+const travel = (map: LineMap, config: SimConfig, d: number) => { const r = slowRoute(map, config); return r ? travelAt(r, d) : d; };
+const untravel = (map: LineMap, config: SimConfig, t: number) => { const r = slowRoute(map, config); return r ? untravelAt(r, t) : t; };
 
 /** One train calling at a town. */
 export interface TimetableEntry {
@@ -88,7 +101,7 @@ export function lineDepartTick(map: LineMap, config: SimConfig, seed: string, k:
 /** Train k's distance along the line at tick `tick` (negative before it sets out). */
 export function lineTrainAt(map: LineMap, config: SimConfig, seed: string, k: number, tick: number): number {
   const v = speedOf(config, lineTrainType(config, seed, k));
-  return v * (tick - lineDepartTick(map, config, seed, k));
+  return untravel(map, config, v * (tick - lineDepartTick(map, config, seed, k)));
 }
 
 /** The highest train number that sets out at or after `tick` (trains set out in falling number order). */
@@ -124,8 +137,8 @@ export function lineTrainsAtStart(map: LineMap, config: SimConfig, seed: string,
 
 /**
  * Town `townId`'s timetable between ticks `from` and `to`: each train reaching it in that time, in
- * the order they arrive. A town at distance D sees train k at its departure tick plus D over the
- * train's speed. Empty on maps without an open line or without that town.
+ * the order they arrive. A town at distance D sees train k at its departure tick plus D (time-
+ * weighted on slow track) over the train's speed. Empty on maps without an open line or without that town.
  */
 export function townTimetable(map: LineMap & Pick<WorldMap, 'towns'>, config: SimConfig, seed: string, townId: string, from: number, to: number): TimetableEntry[] {
   const town = map.towns.find((t) => t.id === townId);
@@ -137,11 +150,12 @@ export function townTimetable(map: LineMap & Pick<WorldMap, 'towns'>, config: Si
   const vMin = Math.min(...speeds), vMax = Math.max(...speeds);
   // Trains that set out between these ticks can reach the town in the window.
   // A tick either side, so rounding never drops a train at the window's edge; the filter below is exact.
-  const first = lineTrainDepartingFrom(map, config, seed, from - town.d / vMin - 1);
+  const townT = travel(map, config, town.d);
+  const first = lineTrainDepartingFrom(map, config, seed, from - townT / vMin - 1);
   const out: TimetableEntry[] = [];
-  for (let k = first; lineDepartTick(map, config, seed, k) <= to - town.d / vMax + 1; k--) {
+  for (let k = first; lineDepartTick(map, config, seed, k) <= to - townT / vMax + 1; k--) {
     const type = lineTrainType(config, seed, k);
-    const arriveTick = lineDepartTick(map, config, seed, k) + town.d / speedOf(config, type);
+    const arriveTick = lineDepartTick(map, config, seed, k) + townT / speedOf(config, type);
     if (arriveTick >= from && arriveTick <= to) out.push({ k, type, town: town.id, arriveTick, departTick: arriveTick });
   }
   return out.sort((a, b) => a.arriveTick - b.arriveTick || b.k - a.k);
@@ -149,7 +163,7 @@ export function townTimetable(map: LineMap & Pick<WorldMap, 'towns'>, config: Si
 
 /** The number of the line train nearest distance `d` at tick `tick` (its own speed counted), for a train already on the line. */
 export function lineTrainNumber(map: LineMap, config: SimConfig, seed: string, type: string, d: number, tick: number): number {
-  const depart = tick - d / speedOf(config, type);
+  const depart = tick - travel(map, config, d) / speedOf(config, type);
   let k = lineTrainDepartingFrom(map, config, seed, depart);
   // The nearest departure on either side.
   if (Math.abs(lineDepartTick(map, config, seed, k + 1) - depart) < Math.abs(lineDepartTick(map, config, seed, k) - depart)) k++;

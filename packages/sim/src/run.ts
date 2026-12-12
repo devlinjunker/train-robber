@@ -14,10 +14,12 @@ import { generateGuards } from './world/guards';
 import { carriedValue } from './world/loot';
 import type { WorldMap } from './world/map';
 import { WORLD_FRAME, parseCarFrame, playerSpace, trainCars, walkerFits, type WorldModel } from './world/separate';
-import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, trainLengthOf, trainSpeed, unpinTrain } from './world/trains';
+import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, trainLengthOf, trainSpeedNow, unpinTrain } from './world/trains';
 import { carToWorld } from './world/separate';
 import { trackAt } from './world/track';
 import { freshRoofState } from './world/roof';
+import { rimDropCheck, type RimDrop } from './world/rim';
+import { carFrame } from './world/separate';
 
 export interface RunCtx {
   state: GameState;
@@ -449,7 +451,12 @@ export function boardingSystem(ctx: RunCtx, jumps: ReadonlySet<PlayerId>): void 
     const check = boardingCheck(state, map, config, run.trainId, h);
     if (jumped) {
       // In range is enough to try; a speed mismatch only means the faster meter.
-      if (check.state === 'too far') {
+      // On a canyon rim (G10b), Space drops onto the roof below instead.
+      const drop = check.state === 'too far' ? rimDropCheck(state, map, config, run.trainId, h) : null;
+      if (drop) {
+        rimDrop(ctx, p, drop);
+        continue;
+      } else if (check.state === 'too far') {
         reject(ctx, p.id, 'jump', 'too far');
       } else {
         resolveJump(ctx, p, h, check.car!, check.entry!);
@@ -483,6 +490,29 @@ function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, car: number, en
     p.health = Math.max(0, p.health - amount);
     ctx.emit({ type: 'DamageDealt', tick: state.tick, target: p.id, amount, health: p.health, cause: 'boarding' });
   }
+}
+
+/** Space on a canyon rim: down onto the roof below, staggering a moment, and the horse runs off as after boarding. */
+function rimDrop(ctx: RunCtx, p: PlayerState, drop: RimDrop): void {
+  const { state, config } = ctx;
+  const run = state.run!;
+  const rp = run.players[p.id]!;
+  rp.boardingAttempts += 1;
+  setPhase(ctx, p.id, 'boarding');
+  ctx.emit({ type: 'RimDropped', tick: state.tick, player: p.id, car: drop.car });
+  // Enter by the car's first door (that settles the horse), then up onto the roof where you fell.
+  const cars = trainCars(state, run.trainId);
+  const entry = carTemplate(carCatalog(config), cars[drop.car]!).entryPoints[0]!;
+  ctx.world.enterTrain(state, p.id, { trainId: run.trainId, car: drop.car, entry: entry.id });
+  rp.crouched = false;
+  Object.assign(rp, freshRoofState());
+  p.placement = { frame: carFrame(run.trainId, drop.car), x: drop.x, y: drop.y, layer: 'roof' };
+  rp.thudTicks = config.values.outside.roof.noise.landTicks;
+  rp.stumbleTicks = config.values.boarding.rimDrop.stumbleTicks;
+  ctx.emit({ type: 'RoofLanded', tick: state.tick, player: p.id, car: drop.car, on: 'roof', jumped: true });
+  run.horse = { ...freshHorseCall(), state: 'leaving', ticks: config.values.horse.runOffTicks };
+  rollMeterZones(state, rp.meter, config.values.extraction.meter.zoneWidths);
+  setPhase(ctx, p.id, 'aboard');
 }
 
 /** A landed jump: into the car at `entry`, staggering in after a good landing, and the run goes `aboard`. */
@@ -524,7 +554,7 @@ export function startAboardSystem(ctx: RunCtx): void {
       // The horse alongside that door, matching the train's pace.
       const h = horseOf(state, p);
       const ox = ep.x - car.x, oy = ep.y - car.y, n = Math.sqrt(ox * ox + oy * oy) || 1;
-      const speed = trainSpeed(config, train.type);
+      const speed = trainSpeedNow(map, config, train);
       Object.assign(h, { x: ep.x + (ox / n) * 1.5, y: ep.y + (oy / n) * 1.5, hx: car.ux, hy: car.uy, speed, cruiseTarget: speed });
       startRun(ctx, p, train.id, 'startRun');
       if (state.run) landAboard(ctx, p, car.index, ep.id, 'perfect');
@@ -553,7 +583,7 @@ function stumbleIn(state: GameState, config: SimConfig, p: PlayerState, tiles: n
 /** How far beyond the car's side wall a thrown-off rider lands, in tiles (clear of the car, inside boarding range of its doors). */
 const THROWN_SIDE_GAP = 1.5;
 
-/** True when a horse at (x, y) would stand clear of blocked ground. */
+/** True when a horse at (x, y) would stand clear of blocked ground and deep water. */
 function clearOfRocks(map: WorldMap, x: number, y: number): boolean {
   const r = HORSE_RADIUS;
   return [[-r, -r], [r, -r], [-r, r], [r, r], [0, 0]].every(([dx, dy]) => !isSolid(terrainAt(map, x + dx!, y + dy!)));
@@ -597,7 +627,7 @@ export function throwOff(ctx: RunCtx, p: PlayerState, guard: number | null, fall
   run.horse = freshHorseCall();
   remount(state, p, at.x, at.y, car.ux, car.uy);
   const h = horseOf(state, p);
-  h.speed = trainSpeed(config, train.type) * b.failure.horseSpeedScale;
+  h.speed = trainSpeedNow(map, config, train) * b.failure.horseSpeedScale;
   h.cruiseTarget = h.speed;
   h.stunTicks = b.failure.stunTicks;
   rp.search = null;

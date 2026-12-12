@@ -9,6 +9,8 @@ import { drawBox, isoPoly, shade, type Box } from './draw';
 
 type Town = NonNullable<MapDef['towns']>[number];
 
+/** A tunnel mouth: this wide each side of the track, this tall, just outside the cliff, in near black. */
+const PORTAL_HALF_TILES = 3.4, PORTAL_TALL_TILES = 2.8, PORTAL_OUT_TILES = 0.7, PORTAL = 0x1c1612;
 const DIRT = 0xb89a68, PLATFORM = 0x8a6a48, ROOF = 0x5d4636, SIGN = 0xe8d9a8;
 const POST = 0x5a4026, BOARD = 0xc9a46a;
 /** Height of a stretch sign's post, in tiles; the name label sits just above it. */
@@ -100,9 +102,35 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
       buildings.push(g);
     }
   }
-  // Stretch signs (G10a): one post and a board where each named stretch begins; the name is drawn
+  // A water stop's tower beside the track (G10b), as a town's is drawn.
+  for (const q of map.setPieces ?? []) {
+    if (!q.tower) continue;
+    const { x, y } = q.tower, z = surfaceZ(x, y);
+    const g = new Graphics();
+    g.label = `set-piece-${q.id}-tower`;
+    drawBuilding(g, { kind: 'water-tower', x, y, ux: 1, uy: 0, halfLength: 1.1, halfWidth: 1.1, heightTiles: 5.5 }, { x, y } as Town, z);
+    g.zIndex = depthOf(x, y);
+    buildings.push(g);
+  }
+  // A tunnel's mouths (G10b): a dark opening in the cliff where the track goes in and comes out.
+  for (const q of map.setPieces ?? []) {
+    if (q.kind !== 'tunnel') continue;
+    const r = map.routes.find((rt) => rt.id === q.route);
+    if (!r) continue;
+    for (const [d, out] of [[q.d0, -1], [q.d1, 1]] as const) {
+      const i = Math.max(0, Math.min(r.samples.x.length - 1, Math.round(d / r.spacing)));
+      const ux = r.samples.tx[i]!, uy = r.samples.ty[i]!;
+      const x = r.samples.x[i]! + ux * out * PORTAL_OUT_TILES, y = r.samples.y[i]! + uy * out * PORTAL_OUT_TILES, z = surfaceZ(x, y);
+      const g = new Graphics();
+      g.label = `set-piece-${q.id}-mouth`;
+      drawBox(g, { x, y, ux, uy, halfLength: 0.2, halfWidth: PORTAL_HALF_TILES, z0: z, z1: z + PORTAL_TALL_TILES }, PORTAL);
+      g.zIndex = depthOf(x, y);
+      buildings.push(g);
+    }
+  }
+  // Stretch and set piece signs (G10a, G10b): one post and a board where each named stretch or set piece begins; the name is drawn
   // over it on screen (screenOverlay `signs`).
-  for (const st of signs ? map.stretches ?? [] : []) {
+  for (const st of [...(signs ? map.stretches ?? [] : []), ...(map.setPieces ?? [])]) {
     const { x, y } = st.sign, z = surfaceZ(x, y);
     drawBox(flat, { x, y, ux: 1, uy: 0, halfLength: 0.08, halfWidth: 0.08, z0: z, z1: z + SIGN_TOP_Z }, POST);
     drawBox(flat, { x, y, ux: 0.7071, uy: -0.7071, halfLength: 0.9, halfWidth: 0.05, z0: z + SIGN_TOP_Z - 0.7, z1: z + SIGN_TOP_Z }, BOARD);

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { resolveMapGen, type MapDef } from '@train-robber/config';
 import { generateLine, townLayout } from '@train-robber/mapgen';
 import {
-  createSim, lineClock, lineDepartTick, lineGapBehind, lineStartOffset, lineTrainNumber, lineTrainType, routeOf, townTimetable, trackAt, trainClockOf, trainLengthOf,
+  createSim, lineClock, lineDepartTick, lineGapBehind, lineStartOffset, lineTrainNumber, lineTrainType, routeOf, townTimetable, trackAt, trainClockOf, trainLengthOf, travelAt,
   type GameState, type SimEvent,
 } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -133,7 +133,9 @@ describe('seeded timetables', () => {
       expect(got.map((g) => g.k), town.id).toEqual(want.map((w) => w.k));
       for (const [i, w] of want.entries()) {
         expect(got[i]!.type).toBe(w.type);
-        expect(got[i]!.tick).toBeCloseTo(w.arriveTick, 4);
+        // On an open line the sim moves a train by time-weighted distance (G10b grades, bends and water
+        // stops), as the timetable counts it; it sees the arrival on the first tick past it.
+        expect(Math.abs(got[i]!.tick - w.arriveTick)).toBeLessThan(1);
         expect(w.departTick).toBe(w.arriveTick);
         checked++;
       }
@@ -236,13 +238,16 @@ describe('the trainClock variant', () => {
     const train = (res.sim.state as GameState).world.trains.find((t) => { const tail = t.d - trainLengthOf(nextTown, t); return tail >= town.d - speed && tail < town.d + speed; });
     expect(train).toBeTruthy();
     const len = trainLengthOf(nextTown, train!);
-    expect(res.started && 'countdownSec' in res.started ? res.started.countdownSec : 0).toBeCloseTo((town.d - (res.trainD - len)) / nextTown.values.trains['mail-express']!.speedTilesPerSec, 1);
+    // Time-weighted: trains slow over grades and horseshoe bends (G10b).
+    const simRoute = [...res.sim.map.routes.values()][0]!;
+    expect(res.started && 'countdownSec' in res.started ? res.started.countdownSec : 0).toBeCloseTo((travelAt(simRoute, town.d) - travelAt(simRoute, res.trainD - len)) / nextTown.values.trains['mail-express']!.speedTilesPerSec, 1);
   }, 60_000);
 
   it('next-town: past the last inner town the clock runs to the town at the end of the line, not the end of the line', () => {
     const route = map.routes[0]!;
     const last = map.towns!.filter((t) => !t.end).at(-1)!;
-    const res = runToEnd(map, seed, nextTown, (trains) => trains.find((t) => t.d > last.d && t.d < route.length - 200)!.id);
+    // Its last car past the town too, or commit is refused near it (countdown.townClock).
+    const res = runToEnd(map, seed, nextTown, (trains) => trains.find((t) => t.d - trainLengthOf(nextTown, t) > last.d + 10 && t.d < route.length - 200)!.id);
     expect(res.clockTo).toBe('line-end');
     expect(res.ended!.outcome).toBe('expired');
     expect(res.ended!.town).toBe('line-end');

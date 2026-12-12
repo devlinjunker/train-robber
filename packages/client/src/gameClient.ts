@@ -2,7 +2,7 @@
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
 import { Application, Container, Text } from 'pixi.js';
 import {
-  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, carriedValue, carriedWeight, carryRefusal, carrySpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, searchTicksForLoot,
+  boardingCheck, boardingResistanceActive, rimDropCheck, onRim, trainSpeedNow, doorsClosed, carCatalog, carToWorld, carriedValue, carriedWeight, carryRefusal, carrySpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, searchTicksForLoot,
   HORSE_RADIUS, ladderInReach, trainLadders, trainSpeed, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
   isPractice, runWantedLevel,
   type Command, type Sim, type SimEvent, type TrainState,
@@ -30,7 +30,7 @@ import { guardsInWorld, sightCones } from './guards';
 import { climbPose, jumpLanding } from './roof';
 import { CAR_HEIGHT } from './iso/worldScene';
 import { createSummaryPanel, createSummaryTracker, type BestRun, type RunSummaryView } from './summary';
-import { createStretchTracker, stretchAt } from './stretches';
+import { createSetPieceTracker, createStretchTracker, stretchAt, tunnelCover } from './stretches';
 import { SIGN_TOP_Z } from './iso/towns';
 
 /** Pixels per tile in the top-down debug view at zoom 1 (as before M4, so zoom values mean the same there). */
@@ -400,6 +400,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const stretchList = map.stretches ?? [];
   const hudCfg = config.values.hud;
   const stretches = createStretchTracker(stretchList, { bannerSec: hudCfg.stretchBannerSec, zoom: hudCfg.stretchZoom, zoomOut: hudCfg.stretchZoomOut, easeSec: hudCfg.stretchZoomEaseSec });
+  const pieceList = map.setPieces ?? [];
+  const pieces = createSetPieceTracker(pieceList, hudCfg.stretchBannerSec);
+  const underground = tunnelCover(map);
   const placeOf = () => { const h = sim.state.world.horses[0]; return h ? stretchAt(stretchList, h.x)?.name ?? null : null; };
   let runFrom: string | null = null;
   // The end-of-run summary (phase 2 M5); not while watching a log, and ?summary=off hides it.
@@ -600,6 +603,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       noticeUntil = 0; zoneSec = 0; heatNotices = []; alarmAt = -Infinity; lastTick = null;
       stretches.reset();
+      pieces.reset();
     },
     afterTick(events) {
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
@@ -638,6 +642,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       // A shut train (a cash-out, or thrown off) cannot be boarded: no boarding readout or meter for it.
       const readShut = !!readTrain && doorsClosed(s, s.world.trains.find((t) => t.id === readTrain)!);
       const check = physical && riding && readTrain && !readShut ? boardingCheck(s, sim.map, config, readTrain, horseState) : null;
+      // On a canyon rim (G10b): Space drops onto the roof below when a car is in reach.
+      const rimRoute = phase === 'approach' && riding && physical && s.run && sim.map.rims.length ? s.world.trains.find((t) => t.id === s.run!.trainId) : null;
+      const onRimNow = !!rimRoute && onRim(sim.map, rimRoute.route ?? config.values.trains[rimRoute.type]!.route, horseState.x, horseState.y);
+      const rimDrop = onRimNow && check?.state === 'too far' ? rimDropCheck(s, sim.map, config, s.run!.trainId, horseState) : null;
       const extracting = phase === 'extracting';
       const call = s.run?.horse ?? null;
       const mount = extracting ? mountCheck(s, sim.map, config, player) : null;
@@ -694,6 +702,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       // `auto` also moves the zoom there off the train when you ride into a new stretch.
       const focusX = ridden?.x ?? aboardAt?.x ?? cam.x;
       const place = stretches.update(focusX, now / 1000, dt);
+      // A set piece ahead (G10b) takes the banner over from the stretch.
+      const pieceBanner = pieces.update(focusX, ridden?.y ?? aboardAt?.y ?? cam.y, now / 1000);
       if (mode === 'iso' && hudCfg.stretchZoom !== 'off' && place.zoomFloor > 0) {
         if (hudCfg.stretchZoom === 'auto' && !zoomLocked && place.entered) autoZoomTo = hudCfg.stretchZoomOut[place.current!.profile] ?? null;
         // Ease to it over stretchZoomEaseSec rather than jumping (Devlin, PR #69: the auto change felt jumpy).
@@ -710,7 +720,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const camTarget = ridden ? lookAheadTarget(ridden.x, ridden.y, ridden.hx, ridden.hy, horseState.speed)
         : aboardAt && aboardCar ? (() => {
           const type = s.world.trains.find((t) => t.id === aboardCar.trainId)?.type;
-          const v = (type ? trainSpeed(config, type) : 0) / FOLLOW_RATE;
+          const t = s.world.trains.find((q) => q.id === aboardCar.trainId);
+          const v = (t ? trainSpeedNow(sim.map, config, t) : type ? trainSpeed(config, type) : 0) / FOLLOW_RATE;
           return { x: aboardAt.x + aboardCar.ux * v, y: aboardAt.y + aboardCar.uy * v };
         })() : null;
       if (camTarget) follow(cam, camTarget, dt, Math.hypot(camTarget.x - cam.x, camTarget.y - cam.y) > SNAP_TILES);
@@ -797,7 +808,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         isoWorld.update({
           closedTrains,
           loot: aboardCar ? lootLeft.filter((l) => l.car === aboardCar.index) : [], searching: searching?.loot ?? null, inReach: reachLoot?.id ?? null,
-          cars, horse, riderless, stunned: horseState.stunTicks > 0, hitAge, stumbling, crouched, perfectAge, check, trainId: readTrain, rangeTiles: b.rangeTiles, timeSec: now / 1000, frameMs: app.ticker.elapsedMS,
+          cars, underground: underground ?? undefined, horse, riderless, stunned: horseState.stunTicks > 0, hitAge, stumbling, crouched, perfectAge, check, trainId: readTrain, rangeTiles: b.rangeTiles, timeSec: now / 1000, frameMs: app.ticker.elapsedMS,
           aboard: aboardCar && aboardAt ? { trainId: aboardCar.trainId, index: aboardCar.index, ...aboardAt, roof: onRoofNow, climb: climbing?.progress ?? null, lift } : null, focus,
           slipping: !!run?.slip, jumpCue,
           horseSpeed: horseState.speed, inMud,
@@ -907,7 +918,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const graceSec = config.values.countdown.graceTicks / tickRateHz;
       const overtimeText = inGrace ? `OUT OF TIME: jump now! ${(Math.max(0, graceMax - s.run!.graceTicks) / tickRateHz).toFixed(1)} s` : null;
       // Stretch signs near the rider: the name over the board.
-      const signs = iso && hudCfg.stretchSigns ? stretchList.filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
+      const signs = iso ? [...(hudCfg.stretchSigns ? stretchList : []), ...pieceList].filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
         .map((st) => { const p = project(st.sign.x, st.sign.y, SIGN_TOP_Z + 0.6 + isoWorld.groundZ(st.sign.x, st.sign.y)); return { text: st.name, sx: p.x, sy: p.y }; }) : [];
       overlay.update({
         width: W, height: H, signs,
@@ -1016,7 +1027,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const basePrompt = phase === 'idle'
         ? target ? '' : readTrain && distanceToTrain(s, sim.map, config, readTrain, horseState.x, horseState.y) <= commitCfg.rangeTiles && nearingTown(sim.map, config, s.world.trains.find((t) => t.id === readTrain)!)
           ? 'The train is pulling into town: wait until it is through' : `Ride within ${commitCfg.rangeTiles} tiles of a train to commit`
-        : phase === 'approach' ? readShut ? 'The train shut its doors: Tab to another train' : check && check.state !== 'too far' ? 'Space: jump!' : 'Ride beside a door and match the train\'s speed'
+        : phase === 'approach' ? readShut ? 'The train shut its doors: Tab to another train' : check && check.state !== 'too far' ? 'Space: jump!'
+          : rimDrop ? 'Space: drop onto the roof!' : onRimNow ? 'On the rim: wait for a car below, then Space to drop onto its roof' : 'Ride beside a door and match the train\'s speed'
           : phase === 'boarding' ? 'Thrown clear: the horse is stunned'
             : aboardPhase ? run?.climb ? `Climbing ${run.climb.to === 'roof' ? 'up to the roof' : 'down'}...`
               : run?.air ? 'In the air!'
@@ -1080,7 +1092,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         alarm: now - alarmAt < ALARM_EDGE_MS,
         horse: horseLine,
         lootTotal: lootTotal && (now - lootTotal.at) / 1000 < lootTotalSec ? { title: lootTotal.title, detail: lootTotal.detail } : null,
-        place: place.banner,
+        place: pieceBanner ?? place.banner,
         debug: !showDebug ? null : [
           `tick ${s.tick}  tick time ${host.tickMs.toFixed(3)} ms  fps ${host.fps.toFixed(0)}`,
           // While capped at 30 fps every frame takes about 33 ms, so count frames that missed the cap instead.

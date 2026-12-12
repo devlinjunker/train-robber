@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "line-set-pieces",
+  "title": "Set pieces on the open line",
+  "question": "G10b: do set pieces make catching a train more interesting? Horseshoe bend (cut across), grade (trains slow), canyon cut (ride the rim, drop on), water stop (trains crawl in and stand a few seconds), trestle (no riding beside the bridge over the gorge), tunnel (ride round the mesa and meet the train). Which are worth keeping?",
+  "pr": 70,
+  "base": {
+    "map": "line"
+  },
+  "setups": [
+    {
+      "id": "set-pieces",
+      "name": "Set pieces"
+    },
+    {
+      "id": "flat-speed",
+      "name": "Trains ignore grades and bends",
+      "set": {
+        "world.trainsFollowTrackSpeed": false
+      }
+    },
+    {
+      "id": "no-bends-grades",
+      "name": "No horseshoe bends or grades",
+      "set": {
+        "mapGen.line.setPieces.horseshoe.chance": 0,
+        "mapGen.line.stretches.profiles.flats.grade": 0,
+        "mapGen.line.stretches.profiles.broken.grade": 0,
+        "mapGen.line.stretches.profiles.timber.grade": 0,
+        "mapGen.line.stretches.profiles.river.grade": 0,
+        "mapGen.line.stretches.profiles.mesa.grade": 0
+      }
+    },
+    {
+      "id": "none",
+      "name": "No set pieces (before)",
+      "set": {
+        "mapGen.line.setPieces.enabled": false
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "length",
+    "lootCarried",
+    "banked"
+  ]
+}
