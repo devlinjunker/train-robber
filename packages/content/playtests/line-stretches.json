@@ -40,5 +40,7 @@
     "length",
     "lootCarried",
     "banked"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "Stretches give the line character and make you plan to board near open ones. Now: 200-500 tiles, auto zoom (timber 0.8), fewer flats with flats leading into each town, denser timber, signs can be turned off."
 }

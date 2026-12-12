@@ -11,6 +11,7 @@ import {
 } from './playtestStats';
 import type { RunRecord } from './runTracker';
 import { getTester, setTester } from './tester';
+import { filtersFromQuery, filtersToQuery, viewToQuery } from './playtestFilters';
 import {
   ANSWER_FIELDS, loadStatus, saveStatus, classifyIncoming, decodeExperiment, emptyAnswers, loadAnswers, loadBases, loadOwn, mergeIncoming, newExperimentId, parseExperiment,
   linkedPr, loadDeleted, loadExcluded, playQuery, saveDeleted, undelete, saveExcluded, saveAnswers, saveBases, saveOwn, shareQuery, type Answers,
@@ -37,7 +38,7 @@ interface Shown { exp: Experiment; repo: boolean; base: ExperimentBase | undefin
 interface Column { head: string; num?: boolean; cell: (r: RunRecord) => string }
 type View = 'robbery' | 'boarding' | 'all';
 const VIEWS: Record<View, { name: string; help: string }> = {
-  robbery: { name: 'Robbery', help: 'How each robbery went: what you carried off (and lost), what you left on the train, your wanted level and bank. Click a save to see only its runs; time left and heat are in the totals and the expanded run.' },
+  robbery: { name: 'Robbery', help: 'How each robbery went: what you carried off (and lost), what you left on the train, your wanted level and bank. Click a save to see only its runs; time left, heat and the heat roll are in the totals and the expanded run.' },
   boarding: { name: 'Boarding', help: 'The Phase 1 numbers: jumps, how far each run got, time from commit to aboard, damage.' },
   all: { name: 'All', help: 'Who played what, on which build and map. Click a run for every number it recorded.' },
 };
@@ -50,7 +51,7 @@ function viewStats(view: View, rs: readonly RunRecord[]): [string, string][] {
   if (view === 'robbery') {
     // The bank as the newest saved run left it (runs are newest first).
     const bank = rs.find((r) => r.bankAfter !== undefined && !r.practice)?.bankAfter;
-    return [...head, ['Ended', n('outcomes')], ['Avg length', n('length')], ['Avg carried', n('lootCarried')], ['Avg banked', n('banked')], ['Avg left on train', n('lootLeft')], ['Avg lost', n('lootLost')], ['Avg time left', n('timeLeft')], ['Avg heat', n('heat')], ['Wanted (start → after)', n('wanted')], ['Bank now', money(bank)]];
+    return [...head, ['Ended', n('outcomes')], ['Avg length', n('length')], ['Avg carried', n('lootCarried')], ['Avg banked', n('banked')], ['Avg left on train', n('lootLeft')], ['Avg lost', n('lootLost')], ['Avg time left', n('timeLeft')], ['Avg heat', n('heat')], ['Heat roll', n('heatRoll')], ['Wanted (start → after)', n('wanted')], ['Bank now', money(bank)]];
   }
   if (view === 'boarding') return [...head, ['Got aboard', n('aboard')], ['Jumps (P / G / F)', n('jumps')], ['Median to board', n('toBoard')], ['Avg damage', n('damage')], ['Ended', n('outcomes')]];
   const pull = sessionPull(rs);
@@ -86,7 +87,9 @@ async function main() {
   const db = await openDb();
   let runs: RunRecord[] = [];
   let stored = new Set<string>();
-  const filters = new Map<string, string>();
+  // Filters start from the URL and are written back to it on every change (playtestFilters.ts).
+  const filters = filtersFromQuery(location.search);
+  const syncUrl = () => history.replaceState(null, '', `${location.pathname}${viewToQuery(filtersToQuery(location.search, filters, focus), view)}${location.hash}`);
   let moreOpen = false;
   let own = loadOwn();
   let bases = loadBases();
@@ -94,6 +97,8 @@ async function main() {
   let status = loadStatus();
   let view: View = 'robbery';
   try { const v = localStorage.getItem(VIEW_KEY); if (v && v in VIEWS) view = v as View; } catch { /* default view */ }
+  const urlView = new URLSearchParams(location.search).get('view');
+  if (urlView && urlView in VIEWS) view = urlView as View;
   const expanded = new Set<string>();
   // The PR a link from GitHub opened the page for (`?pr=N`): every card can send its results there,
   // and Play links pass it on so the runs are tagged with it. Kept until Unlink.
@@ -187,7 +192,7 @@ async function main() {
   // ---------- Filters ----------
 
   function renderFilters() {
-    const keys = ['version', 'tester', 'outcome', 'experiment', 'mapId', 'pr', 'practice', 'saveId', ...new Set(runs.flatMap((r) => Object.keys(r.variants).map((g) => `v:${g}`)))];
+    const keys = ['version', 'tester', 'outcome', 'experiment', 'mapId', 'pr', 'practice', 'saveId', ...new Set([...runs.flatMap((r) => Object.keys(r.variants).map((g) => `v:${g}`)), ...[...filters.keys()].filter((k) => k.startsWith('v:'))])];
     const box = $('filters');
     box.innerHTML = '';
     // Variant groups go in a More filters menu, so the row stays short however many groups there are.
@@ -195,12 +200,14 @@ async function main() {
     more.className = 'menu more';
     const moreBox = document.createElement('div');
     for (const k of keys) {
-      const values = [...new Set(runs.map((r) => filterValue(r, k)))].sort(k === 'version' ? compareVersions : undefined);
+      // A filter from the URL that no run has yet still shows as picked, so it is clear why the table is empty.
+      const picked = filters.get(k);
+      const values = [...new Set([...runs.map((r) => filterValue(r, k)), ...(picked ? [picked] : [])])].sort(k === 'version' ? compareVersions : undefined);
       // Version is always offered, so notes can be exported for one version; other filters only when they would split the runs.
       if (k !== 'version' && values.length < 2 && !filters.get(k)) continue;
       const sel = document.createElement('select');
       sel.innerHTML = `<option value="">all</option>` + values.map((v) => `<option value="${esc(v)}"${filters.get(k) === v ? ' selected' : ''}>${esc(k === 'experiment' ? findShown(v)?.exp.title ?? v : k === 'saveId' && v !== '–' ? v.slice(0, 6) : v)}</option>`).join('');
-      sel.addEventListener('change', () => { filters.set(k, sel.value); if (k.startsWith('v:')) renderFilters(); renderExperiments(); renderRuns(); });
+      sel.addEventListener('change', () => { filters.set(k, sel.value); syncUrl(); if (k.startsWith('v:')) renderFilters(); renderExperiments(); renderRuns(); });
       const label = document.createElement('label');
       label.append(k.startsWith('v:') ? k.slice(2) : k === 'mapId' ? 'map' : k === 'saveId' ? 'save' : k === 'pr' ? 'PR' : k, sel);
       (k.startsWith('v:') ? moreBox : box).append(label);
@@ -458,10 +465,11 @@ async function main() {
       ['Wanted', r.wantedLevel === undefined ? '–' : r.practice ? `${r.wantedLevel} (practice: nothing saved)` : `${r.wantedLevel} at start, ${r.wantedAfter ?? '–'} after`],
       ['Bank after', r.practice ? '– (practice)' : money(r.bankAfter)], ['Lifetime earned after', r.practice ? '– (practice)' : money(r.lifetimeAfter)],
       ['Save', r.saveId ? `${r.saveId}${r.day !== undefined ? `, day ${r.day}` : ''}` : '–'], ['Resumes', r.resumedFrom ?? '–'],
-      ['Time left', duration(r.countdownLeftSec)], ['Heat at end', String(r.heatAtEnd ?? '–')],
+      ['Time left', duration(r.countdownLeftSec)], ['Heat at end', String(r.heatAtEnd ?? '–')], ['Heat roll', heatRollCell(r)],
       ['Jumps (perfect / good / fail)', `${r.boardingAttempts} (${r.boarding.perfect} / ${r.boarding.good} / ${r.boarding.fail})`], ['Furthest', r.furthestPhase],
       ['Commit to aboard', duration(r.commitToAboardSec)], ['Damage taken', String(r.damageTaken)],
       ['Whistles', String(r.whistles ?? '–')], ['Mount jumps', String(r.mountAttempts ?? '–')],
+      ['Spotted by guards', String(r.spotted ?? '–')], ['Thrown off by guards', String(r.thrownOff ?? '–')],
       ['Refused commands', Object.entries(r.rejections ?? {}).map(([k, n]) => `${k} ×${n}`).join(', ') || '–'],
     ];
     const notes = r.notes.length
@@ -500,6 +508,7 @@ async function main() {
     if (!v) return;
     view = v;
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* remembered for this page only */ }
+    syncUrl();
     renderRuns();
   });
   $('runs').addEventListener('click', async (e) => {
@@ -513,7 +522,7 @@ async function main() {
       }
       return;
     }
-    if (el.dataset.save) { e.preventDefault(); filters.set('saveId', filters.get('saveId') === el.dataset.save ? ALL : el.dataset.save); renderFilters(); renderExperiments(); renderRuns(); return; }
+    if (el.dataset.save) { e.preventDefault(); filters.set('saveId', filters.get('saveId') === el.dataset.save ? ALL : el.dataset.save); syncUrl(); renderFilters(); renderExperiments(); renderRuns(); return; }
     if (el.dataset.goto) {
       e.preventDefault();
       expanded.add(el.dataset.goto);
@@ -554,15 +563,18 @@ async function main() {
   const menu = $<HTMLDetailsElement>('exportMenu');
   document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target as Node)) menu.open = false; });
   const activeFilters = () => [...filters].filter(([, v]) => v !== ALL).map(([k, v]) => `${k.startsWith('v:') ? k.slice(2) : k} ${v}`);
-  /** Experiments worth reporting: ones with runs in view, or an answer written. */
+  /** Finished experiments stay out of exports altogether, runs and answers both (Devlin, PR #87): their conclusion is in the repo already. */
+  const finishedIds = () => new Set(shown().filter((s) => s.done).map((s) => s.exp.id));
+  const unfinished = (rs: readonly RunRecord[]) => { const done = finishedIds(); return rs.filter((r) => !r.exp || !done.has(r.exp)); };
+  /** Open experiments worth reporting: ones with runs in view, or an answer written. */
   const reports = (rs: readonly RunRecord[]): ExperimentReport[] => shown()
-    .filter((s) => rs.some((r) => r.exp === s.exp.id) || Object.values(answers[s.exp.id] ?? {}).some((a) => a.trim()))
+    .filter((s) => !s.done && (rs.some((r) => r.exp === s.exp.id) || Object.values(answers[s.exp.id] ?? {}).some((a) => a.trim())))
     .map((s) => ({
       exp: s.exp, labels: s.exp.setups.map((setup) => selectionLabel(s.base, setup)),
       ...(s.base && Object.keys(s.base).length ? { baseLabel: baseLabel(s.base) } : {}),
       answers: answers[s.exp.id] ?? emptyAnswers(),
     }));
-  const notes = () => { const rs = visible(); return notesMarkdown(rs, activeFilters(), reports(rs)); };
+  const notes = () => { const rs = unfinished(visible()); return notesMarkdown(rs, activeFilters(), reports(rs)); };
   const notesName = () => {
     const v = filters.get('version');
     return `playtest-notes-${v && v !== ALL ? v : 'all'}-${stamp()}.md`;
@@ -578,7 +590,7 @@ async function main() {
   $('csv').addEventListener('click', () => download(`playtests-${stamp()}.csv`, toCsv(visible()), 'text/csv'));
   $('json').addEventListener('click', () => download(`playtests-${stamp()}.json`, JSON.stringify(visible().map((r) => (excluded.has(r.id) ? { ...r, excluded: true } : r)), null, 1), 'application/json'));
   $('github').addEventListener('click', () => {
-    const rs = visible();
+    const rs = unfinished(visible());
     const reps = reports(rs);
     if (rs.length === 0 && reps.length === 0) return;
     const who = getTester() || 'a tester';
@@ -765,6 +777,7 @@ async function main() {
     filters.set('experiment', ALL);
     const u = new URLSearchParams(location.search); u.delete('exp');
     history.replaceState(null, '', `${location.pathname}${u.toString() ? `?${u}` : ''}${location.hash}`);
+    syncUrl();
     renderFilters(); renderExperiments(); renderRuns();
   });
   await load();
@@ -788,6 +801,14 @@ function saveCell(r: RunRecord): string {
 }
 
 /** The run's wanted level and what the outcome did to it: `1 → 2`, `3 practice`, or – before M5. */
+/** The run end's heat roll (M6b), as the expanded run shows it. */
+function heatRollCell(r: RunRecord): string {
+  if (r.heatRoll === undefined) return '–';
+  if (r.heatRoll === null) return 'off for this outcome';
+  if (r.heatRoll.skipped) return 'no roll: the run already added wanted';
+  return `${Math.round(r.heatRoll.chance * 100)}% chance: ${r.heatRoll.hit ? 'hit, +wanted' : 'missed'}`;
+}
+
 function wantedCell(r: RunRecord): string {
   if (r.wantedLevel === undefined) return '–';
   if (r.practice) return `${r.wantedLevel} <span class="muted">practice</span>`;

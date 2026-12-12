@@ -25,18 +25,18 @@
     "centrePull": 0.5, "marginTiles": 70, "minRadiusTiles": 19, "featureTilesPerLoop": 850,
     "trainHeadwayTiles": 600, "trainHeadwaySpreadTiles": 200, "spawnAlong": [0.1, 0.25],
     "stretches": {
-      "enabled": true, "lengthTiles": [300, 800], "blendTiles": 60, "firstPace": "quiet", "quietAfterBig": true,
+      "enabled": true, "lengthTiles": [200, 500], "blendTiles": 60, "firstPace": "quiet", "quietAfterBig": false, "townApproach": { "profile": "flats", "lengthTiles": [250, 450], "gapTiles": [300, 400] },
       "namePrefixes": ["Coyote", "Rattlesnake", "Dry", "Buzzard", "Lone Pine", "Dead Man's", "Hangman's", "Red", "Bitter", "Broken Wheel", "Whiskey", "Sulphur", "Mule", "Painted", "Copper", "Widow's", "Cholla", "Antelope", "Owl", "Gallows", "Thirsty", "Bone", "Sidewinder", "Two Bit"],
       "riverBesideGapTiles": [20, 30], "riverBesideFordTiles": [40, 80], "riverBesideWidthTiles": [5, 7],
       "profiles": {
-        "flats": { "weight": 2, "pace": "quiet", "names": ["Flats", "Plain", "Basin", "Prairie"],
+        "flats": { "weight": 1, "pace": "quiet", "names": ["Flats", "Plain", "Basin", "Prairie"],
           "shift": { "mud": 0.15, "rocks": 0.14, "forest": 0.3, "lakes": 0.12, "mesas": 0.3, "hills": 0.25 },
           "rivers": [0, 0], "riverBeside": 0, "cuts": [0, 0], "besideTrack": [0, 0], "ridges": [0, 0], "grade": 0.25, "canyon": 0 },
         "broken": { "weight": 2, "pace": "busy", "names": ["Breaks", "Badlands", "Rocks", "Scrub"],
           "shift": { "mud": -0.1, "rocks": -0.12, "forest": 0.12, "lakes": 0.06, "mesas": 0.04, "hills": -0.12 },
           "rivers": [0, 1], "riverBeside": 0, "cuts": [0, 0], "besideTrack": [0, 1], "ridges": [0, 1], "grade": 0.45, "canyon": 0.25 },
         "timber": { "weight": 1.5, "pace": "busy", "names": ["Timber", "Pines", "Woods", "Hollow"],
-          "shift": { "mud": 0.04, "rocks": 0.06, "forest": -0.14, "lakes": 0.02, "mesas": 0.12, "hills": -0.08 },
+          "shift": { "mud": 0.04, "rocks": 0.06, "forest": -0.3, "lakes": 0.02, "mesas": 0.12, "hills": -0.08 },
           "rivers": [0, 1], "riverBeside": 0, "cuts": [0, 0], "besideTrack": [0, 0], "ridges": [0, 0], "grade": 0.5, "canyon": 0 },
         "river": { "weight": 1.5, "pace": "big", "names": ["Wash", "Creek", "Bottoms", "River"],
           "shift": { "mud": -0.08, "rocks": 0.06, "forest": 0.02, "lakes": -0.06, "mesas": 0.1, "hills": 0.08 },
@@ -54,6 +54,6 @@
       "grade": { "lengthTiles": [200, 320], "speedScale": 0.6, "rampTiles": 60, "names": ["Grade", "Climb", "Hill"] },
       "canyon": { "lengthTiles": [120, 200], "floorTiles": 4.5, "rimWidthTiles": [6, 8], "rimLevel": 6, "rampTiles": 28, "wallTiles": [8, 14], "names": ["Cut", "Gorge", "Narrows"] }
     },
-    "towns": { "count": [1, 2], "along": [0.3, 0.9], "minGapTiles": 1200, "clearingRadiusTiles": 18, "gapTiles": 8 }
+    "towns": { "count": [1, 2], "along": [0.3, 0.9], "minGapTiles": 1200, "clearingRadiusTiles": 18, "gapTiles": 8, "sizeWeights": { "halt": 1, "village": 2, "town": 1 }, "endTowns": true }
   }
 }

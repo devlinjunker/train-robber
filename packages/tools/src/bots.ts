@@ -55,7 +55,8 @@ export function checkInvariants(sim: Sim, config: SimConfig): string | null {
   if (run) {
     if (!(run.heat >= 0 && run.heat <= v.heat.maxHeat)) return `heat ${run.heat} outside 0 to ${v.heat.maxHeat}`;
     if (!(run.countdownSec >= 0 && run.countdownSec <= run.countdownTotalSec)) return `countdown ${run.countdownSec} outside 0 to ${run.countdownTotalSec}`;
-    if (run.countdownSec === 0 && run.clockRunning) return 'a run is still live with no time left';
+    // Out of time is fine while the grace window holds the end (U3: the player is escaping).
+    if (run.countdownSec === 0 && run.clockRunning && (run.graceTicks === 0 || run.graceTicks > v.countdown.graceTicks)) return 'a run is still live with no time left';
   }
   for (const p of s.players) {
     const h = s.world.horses.find((q) => q.id === p.horseId)!;

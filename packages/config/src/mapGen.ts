@@ -197,6 +197,13 @@ export const MapGenSchema = z.object({
       firstPace: z.enum([...STRETCH_PACES, '']),
       /** After a `big` stretch the next one is `quiet`; two `big` ones never meet anyway. */
       quietAfterBig: z.boolean(),
+      /**
+       * The stretch that runs into a town is this profile (Devlin, PR #69: open flats on the side the
+       * train comes from, not just past a town), `lengthTiles` long and ending `gapTiles` before the
+       * town (another kind of stretch fills the gap), so you can commit in it before the town
+       * clock's cutoff (countdown.townClock, 30 s from the last car). Empty: towns fall wherever.
+       */
+      townApproach: z.object({ profile: z.string(), lengthTiles: range(z.number().min(100)), gapTiles: range(z.number().min(0)) }).strict(),
       /** The first word of a stretch's name ("Coyote", "Dead Man's"). */
       namePrefixes: z.array(z.string().min(1)).min(1),
       /** A river beside the track: how far out its middle runs, and the gap between fords along it. */
@@ -258,7 +265,7 @@ export const MapGenSchema = z.object({
         names: z.array(z.string().min(1)).min(1),
       }).strict(),
     }).strict(),
-    /** Town spots: a marker and a flat clearing beside the track (towns themselves come in G6). */
+    /** Towns: a marker and a flat clearing beside the track, with a name, a size and buildings (G6). */
     towns: z.object({
       count: range(z.number().int().min(0).max(4)),
       /** Fractions of the way along the line where towns may sit. */
@@ -268,6 +275,11 @@ export const MapGenSchema = z.object({
       clearingRadiusTiles: z.number().min(4).max(60),
       /** Gap between the track's centre line and the clearing's edge. */
       gapTiles: z.number().min(4),
+      /** How often each size comes up (G6); a size's buildings fit the clearing. */
+      sizeWeights: z.object({ halt: z.number().min(0), village: z.number().min(0), town: z.number().min(0) }).strict()
+        .refine((w) => w.halt + w.village + w.town > 0, 'one size needs a weight above 0'),
+      /** Add a town off each end of the line, where trains set out from and arrive (G6). */
+      endTowns: z.boolean(),
     }).strict(),
   }).strict(),
 }).strict();

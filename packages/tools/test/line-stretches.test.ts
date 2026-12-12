@@ -34,16 +34,41 @@ describe('stretches of the open line', () => {
       expect(new Set(list.map((s) => s.name)).size).toBe(list.length);
       expect(list[0]!.pace).toBe(c.firstPace);
       list.forEach((s, k) => {
-        expect(s.x0).toBeLessThan(s.x1);
+        // A stretch wholly past the map's east edge (after a late town) has no width on the map.
+        if (s.x0 < map.size.cols) expect(s.x0).toBeLessThan(s.x1); else expect(s.x1).toBe(s.x0);
         expect(s.d1 - s.d0).toBeGreaterThan(c.lengthTiles[0] / 2);
         if (k === 0) return;
         const prev = list[k - 1]!;
         expect(s.d0).toBe(prev.d1);
         expect(s.x0).toBe(prev.x1);
         expect(s.profile).not.toBe(prev.profile);
-        if (prev.pace === 'big') expect(s.pace).toBe('quiet');
+        expect(s.pace === 'big' && prev.pace === 'big').toBe(false);
+        if (c.quietAfterBig && prev.pace === 'big') expect(s.pace).toBe('quiet');
       });
     }
+  });
+
+  it('put a townApproach stretch gapTiles before each town, and not that profile up to or just past it', () => {
+    const ta = settings.line.stretches.townApproach;
+    expect(ta.profile).toBe('flats');
+    let towns = 0;
+    for (const seed of ['st-1', 'st-2', 'st-3', 'st-4', 'st-5', 'st-6']) {
+      const { map } = generateLine(seed, settings, { whole: false });
+      const list = map.stretches!;
+      for (const t of map.towns!.filter((q) => !q.end)) {
+        towns++;
+        // The town sits within a few tiles of a border (it moves along a little when its spot is wet).
+        const k = list.findIndex((s) => Math.abs(s.d1 - t.d) < 61);
+        expect(k, `${seed} ${t.id}`).toBeGreaterThan(0);
+        const gap = list[k]!, app = list[k - 1]!;
+        expect(gap.profile).not.toBe(ta.profile);
+        expect(app.profile).toBe(ta.profile);
+        expect(gap.d1 - gap.d0).toBeGreaterThanOrEqual(ta.gapTiles[0] - 1);
+        expect(gap.d1 - gap.d0).toBeLessThanOrEqual(ta.gapTiles[1] + 1);
+        expect(list[k + 1]?.profile).not.toBe(ta.profile);
+      }
+    }
+    expect(towns).toBeGreaterThan(5);
   });
 
   it('give open flats far more open land than busy or big stretches', () => {
@@ -70,7 +95,8 @@ describe('stretches of the open line', () => {
     const z = decodeZones(map), { cols } = map.size;
     const route = map.routes[0]!;
     // Deep water within the gap band beside the track along most of each river stretch.
-    for (const st of map.stretches!.filter((q) => q.profile === 'river')) {
+    // A river stretch cut short (before a town's approach) can be too short for one (under 120 tiles inside its ends).
+    for (const st of map.stretches!.filter((q) => q.profile === 'river' && q.d1 - q.d0 >= 200)) {
       let samples = 0, wet = 0;
       for (let i = 0; i < route.samples.x.length; i += 10) {
         const d = i * route.spacing;

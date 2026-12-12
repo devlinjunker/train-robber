@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { resolveMapGen } from '@train-robber/config';
 import { generateLine, generateLineTrack, growLine, LINE_MAP_ID } from '@train-robber/mapgen';
-import { countdownSystem, createSim, lineClock, LINE_CLOCK_MIN_SEC, routeOf, trainSpeed, travelAt, type RunState } from '@train-robber/sim';
+import { countdownSystem, createSim, lineClock, LINE_CLOCK_MIN_SEC, nearingTown, routeOf, trainLengthOf, trainSpeed, travelAt, type RunState } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
 import { mapProblems, minRadius } from '../src/maps/checks';
 import { lineRunProblems, lineTrafficProblems } from '../src/maps/simChecks';
@@ -60,7 +60,7 @@ describe('the open line grows piece by piece', () => {
 });
 
 describe('open line maps', () => {
-  it('run across the map from off one end to off the other, with one or two towns in clearings', () => {
+  it('run across the map from off one end to off the other, with one or two towns in clearings and one off each end', () => {
     const { map, info } = generateLine('shape-1', settings);
     expect(map.id).toBe(LINE_MAP_ID);
     expect(map.size).toEqual({ cols: settings.line.lengthTiles, rows: settings.line.widthTiles });
@@ -70,10 +70,12 @@ describe('open line maps', () => {
     expect(r.samples.x.at(-1)).toBeGreaterThan(map.size.cols);
     expect(map.openLine?.headwayTiles).toBe(settings.line.trainHeadwayTiles);
     expect(map.openLine?.headwaySpreadTiles).toBe(settings.line.trainHeadwaySpreadTiles);
-    expect(map.towns!.length).toBeGreaterThanOrEqual(1);
-    expect(map.towns!.length).toBeLessThanOrEqual(2);
-    expect(info.towns).toBe(map.towns!.length);
-    for (const t of map.towns!) expect(map.markers[t.id]).toBeTruthy();
+    const inner = map.towns!.filter((t) => !t.end);
+    expect(inner.length).toBeGreaterThanOrEqual(1);
+    expect(inner.length).toBeLessThanOrEqual(2);
+    expect(info.towns).toBe(inner.length);
+    for (const t of inner) expect(map.markers[t.id]).toBeTruthy();
+    expect(map.towns!.filter((t) => t.end).map((t) => t.d)).toEqual([0, r.length]);
   });
 
   it('pass the map checks with other lengths, widths, curviness, towns and themes', () => {
@@ -144,46 +146,77 @@ describe('open lines are deterministic', () => {
     const { map, scenery } = generateLine('pinned-line-1', settings);
     expect(sha(map)).toBe(PINNED.map);
     expect(sha(scenery)).toBe(PINNED.scenery);
-    expect(sha(map.zones)).toBe('e38b881f419f97e0');
-    expect(sha(map.stretches)).toBe('44b21d37206c7a2d');
-    expect(sha(map.setPieces)).toBe('0e5b0ebe0442b8d1');
-    expect(sha(map.routes)).toBe('446d79204162ebb3');
+    expect(sha(map.zones)).toBe('4c82434ff5c43b06');
+    expect(sha(map.stretches)).toBe('c3f875bf13547beb');
+    expect(sha(map.setPieces)).toBe('7c1e6295b244b7a5');
+    expect(sha(map.routes)).toBe('7868488d9326438a');
   });
 
   it('with stretches and set pieces off, a line is tile for tile the G3 line', () => {
-    // G4 built the tiles in chunks and added `generated` to the map; G10a added stretches and G10b
-    // set pieces, which move the map and scenery pins. With both off the tiles, routes and markers
-    // are still exactly the G3 ones.
+    // G4 built the tiles in chunks and added `generated` to the map, which moved the map pin once;
+    // G6 (line generator 3) gave towns names, sizes, buildings and end towns, which moved it again;
+    // G10a (4, 5) added stretches and G10b (6) set pieces, which move the tiles too. With both off the tiles, routes and
+    // markers are still exactly the G3 ones.
     const off = resolveMapGen(defaults, { line: { stretches: { enabled: false }, setPieces: { enabled: false } } });
-    const { map } = generateLine('pinned-line-1', off);
+    const { map, scenery } = generateLine('pinned-line-1', off);
     expect(map.stretches).toBeUndefined();
     expect(sha(map.zones)).toBe('9569c6973a0b3bb7');
     expect(sha(map.elevation)).toBe('c53da0b03adcd059');
     expect(sha(map.routes)).toBe('69a90b6ca7b0618e');
     expect(sha(map.markers)).toBe('5e32385ac16d1d56');
+    // The scenery pin moves with the source hash; its items and bridges are the G4 ones.
+    expect(sha(scenery.items)).toBe('32248979054b532f');
+    expect(sha(scenery.bridges)).toBe('723400a0f7296908');
   });
 });
 
-const PINNED = { map: '5c6aba5df01c8b55', scenery: 'b7a85228b1daeb32' };
+const PINNED = { map: 'c0d5dcbc5484746e', scenery: '29ff99b7bfca774a' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);
   const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' } });
 
-  it('counts down to the next town at least LINE_CLOCK_MIN_SEC ahead of the train, or the end of the line', () => {
-    const sim = createSim({ config, map, seed: 'line-clock', playerIds: [1] });
+  it('with townClock off (as G6 shipped) counts to the next town at least LINE_CLOCK_MIN_SEC ahead of the engine', () => {
+    const g6 = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' }, overrides: { countdown: { townClock: { enabled: false } } } });
+    const sim = createSim({ config: g6, map, seed: 'line-clock', playerIds: [1] });
     expect(sim.map.towns.length).toBeGreaterThan(0);
     for (const train of sim.state.world.trains) {
-      const c = lineClock(sim.map, config, train)!;
-      const { route } = routeOf(sim.map, config, train);
+      const c = lineClock(sim.map, g6, train)!;
+      const { route } = routeOf(sim.map, g6, train);
       const d = c.to === 'end' ? route.length : sim.map.towns.find((t) => t.id === c.to)!.d;
       // Time to get there, slower over grades and horseshoe bends (G10b).
-      const secTo = (to: number) => (travelAt(route, to) - travelAt(route, train.d)) / trainSpeed(config, train.type);
+      const secTo = (to: number) => (travelAt(route, to) - travelAt(route, train.d)) / trainSpeed(g6, train.type);
       expect(c.sec).toBeCloseTo(secTo(d), 6);
-      if (c.to !== 'end') expect(c.sec).toBeGreaterThanOrEqual(LINE_CLOCK_MIN_SEC);
+      expect(c.to).not.toBe('end');
+      if (c.to !== 'line-end') expect(c.sec).toBeGreaterThanOrEqual(LINE_CLOCK_MIN_SEC);
       // No town between the train and the one it counts to, other than ones too close to count.
       for (const t of sim.map.towns) if (t.d < d && t.d > train.d) expect(secTo(t.d)).toBeLessThan(LINE_CLOCK_MIN_SEC);
     }
+  });
+
+  it('by default counts from the last car to the next town, and refuses commit in the last 30 s before it (Devlin, PR #69)', () => {
+    const tc = config.values.countdown.townClock!;
+    expect(tc).toMatchObject({ from: 'last-car', near: 'refuse' });
+    const minSec = tc.minTicks / config.values.sim.tickRateHz;
+    expect(minSec).toBe(30);
+    const sim = createSim({ config, map, seed: 'line-clock', playerIds: [1] });
+    const train = sim.state.world.trains[0]!;
+    const speed = trainSpeed(config, train.type), len = trainLengthOf(config, train);
+    const town = sim.map.towns.find((t) => !t.end)!;
+    // The last car is 40 s short of the town: that town, 40 s, and commit is allowed.
+    train.d = town.d - 40 * speed + len;
+    expect(lineClock(sim.map, config, train)).toEqual({ to: town.id, sec: expect.closeTo(40, 6) });
+    expect(nearingTown(sim.map, config, train)).toBe(false);
+    // The engine is past the town and the last car 10 s short of it: commit is refused, and the
+    // clock still names this town (a run already going keeps counting to it).
+    train.d = town.d - 10 * speed + len;
+    expect(train.d).toBeGreaterThan(town.d);
+    expect(nearingTown(sim.map, config, train)).toBe(true);
+    expect(lineClock(sim.map, config, train)).toEqual({ to: town.id, sec: expect.closeTo(10, 6) });
+    // Once the last car is through, the next town.
+    train.d = town.d + len + 1;
+    expect(nearingTown(sim.map, config, train)).toBe(false);
+    expect(lineClock(sim.map, config, train)!.to).not.toBe(town.id);
   });
 
   it('is off with countdown.lineClock fixed, and on loops', () => {
@@ -195,13 +228,14 @@ describe('the line clock', () => {
   });
 
   it('drains at one second a second whatever the heat', () => {
-    const run = { phase: 'aboard', clockRunning: true, countdownSec: 100, heat: 100, pendingHeat: 0, clockTo: 'town1' } as unknown as RunState;
+    const run = { phase: 'aboard', clockRunning: true, countdownSec: 100, heat: 100, clockTo: 'town1' } as unknown as RunState;
     const state = { run, tick: 0 } as never;
     const tickRate = config.values.sim.tickRateHz;
     for (let i = 0; i < tickRate; i++) countdownSystem({ state, config, emit: () => {} });
     expect(run.countdownSec).toBeCloseTo(99, 6);
+    // M6b: heat never changes the clock, on the fixed clock either.
     const hot = { ...run, countdownSec: 100, clockTo: undefined } as RunState;
     for (let i = 0; i < tickRate; i++) countdownSystem({ state: { run: hot, tick: 0 } as never, config, emit: () => {} });
-    expect(hot.countdownSec).toBeLessThan(99);
+    expect(hot.countdownSec).toBeCloseTo(99, 6);
   });
 });

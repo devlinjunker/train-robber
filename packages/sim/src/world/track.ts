@@ -83,6 +83,20 @@ export function travelAt(route: TrackRoute, d: number): number {
   return cum[i]! + (d - i * route.spacing) / sc[i]!;
 }
 
+/** The inverse of travelAt: the distance along an open route whose time-weighted distance is `t`. */
+export function untravelAt(route: TrackRoute, t: number): number {
+  const sc = route.samples.speedScale;
+  if (!sc || !hasSlowTrack(route) || t <= 0) return t;
+  // travelAt builds the running totals on its first call.
+  travelAt(route, 0);
+  const cum = travelCache.get(route.samples)!;
+  const n = sc.length;
+  if (t >= cum[n]!) return n * route.spacing + (t - cum[n]!);
+  let lo = 0, hi = n;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid]! <= t) lo = mid; else hi = mid; }
+  return lo * route.spacing + (t - cum[lo]!) * sc[lo]!;
+}
+
 /** Wrap a distance onto a closed route, or clamp it onto an open one. */
 export function wrapDistance(route: Pick<TrackRoute, 'closed' | 'length'>, d: number): number {
   if (!route.closed) return d < 0 ? 0 : d > route.length ? route.length : d;

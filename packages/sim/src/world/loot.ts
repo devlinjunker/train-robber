@@ -2,7 +2,7 @@
 // E, the two carry flags (a hard limit and a weight slowdown, flag C3), and dropping to swap.
 import type { GameState, LootState, PlayerId, PlayerRunState, PlayerState, SimConfig, SimEvent } from '../types';
 import { parseCarFrame } from './frames';
-import { raiseHeatFor } from '../rules/heat';
+import { raiseHeat } from '../rules/heat';
 
 /** What the loot system needs from the tick; `RunCtx` satisfies it. */
 export interface LootCtx {
@@ -150,6 +150,7 @@ export function lootSystem(ctx: LootCtx, drops: ReadonlyMap<PlayerId, readonly n
     rp.carried.push(l.item);
     const def = config.values.items[l.item]!;
     ctx.emit({ type: 'LootPickedUp', tick: state.tick, player: p.id, item: l.item, value: def.value, weight: def.weight, car: l.car, loot: l.id });
-    raiseHeatFor(ctx, 'lootTaken');
+    // More valuable loot is louder (Devlin, PR #58 playtest): the item's own heat, else heat.sources.lootTaken.
+    raiseHeat(ctx, (def.heat ?? config.values.heat.sources.lootTaken) * config.values.heat.lootHeatScale, 'lootTaken');
   }
 }
