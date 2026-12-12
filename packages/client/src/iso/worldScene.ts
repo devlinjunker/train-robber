@@ -175,6 +175,8 @@ export interface SceneContent {
   items: Readonly<Record<string, { weight: number; category: string }>>;
   /** Boost dust opacity scale (?boostDust=), 1 by default. */
   boostDust?: number;
+  /** Stretch signs on an open line (hud.stretchSigns); drawn unless false. */
+  stretchSigns?: boolean;
   /** Platforms, coupling and ledges round each car (outside.*); none when absent. */
   outside?: OutsideDims;
   /** Ladders up to the roofs (outside.roof.*); none when absent or off. */
@@ -423,7 +425,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   const mesas = createMesas(map, field, land, () => rocks.chunks, objects, lazyDraw, sortedHooks);
   const mud = createMud();
   // Towns (G6): the street and platforms flat under everything, the buildings sorted in `land`.
-  const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined);
+  const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined, content.stretchSigns !== false);
   // The edge glow lies under the cars' platforms and ledges; cones, rings and the open car's floor over them.
   const glowG = new Graphics();
   // The ground and the land are each one container, so the graphics level can draw them at a lower

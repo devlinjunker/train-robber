@@ -52,7 +52,7 @@ const base = {
   trainMix: { mode: 'map', mailTrain: 'blank', blankTrain: 'blank', trainCount: 3, blankShare: 0 },
   carry: { limitEnabled: true, slowdownEnabled: true, maxWeight: 10, maxItems: 20, slowdownFromWeight: 6, minSpeedScale: 0.5 },
   verbs: { search: { searchTimeSec: 1.2, hiddenSearchTimeSec: 1.8, timeScale: 1, walkSpeedScale: 0.3, cancelRangeTiles: 1.5, reachTiles: 1.2, hiddenLoot: false } },
-  hud: { showTrainNames: true, showTownEta: false, lootTotalSec: 4 },
+  hud: { showTrainNames: true, showTownEta: false, lootTotalSec: 4, stretchBannerSec: 4, stretchSigns: true, stretchZoom: 'cap', stretchZoomOut: { flats: 0.35 }, stretchZoomEaseSec: 3 },
   camera: { scoutZoomOnlyStill: false, ridingMinZoom: 0.5, stillTilesPerSec: 0.5 },
   audio: { volume: 1, tickVolume: 1, tickEverySec: 30, finalCountdownSec: 30, finalTickEverySec: 1 },
   wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'per-day', decayPerDay: 1, practiceMoves: false },

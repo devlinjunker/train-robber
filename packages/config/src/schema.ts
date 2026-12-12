@@ -5,6 +5,8 @@ import { CarTemplateSchema, CellTypeSchema, ItemSchema, LootTableSchema } from '
 // derives tick-based values from those suffixes; see derive.ts.
 
 const positive = z.number().positive();
+/** A zoom (0.25 to 3) a stretch lets the iso view zoom out to (G10a). */
+const zoomOut = z.number().min(0.25).max(3);
 const fraction = z.number().min(0).max(1);
 /** One value per heat band: low, mid, high. */
 const band = (n: z.ZodNumber) => z.tuple([n, n, n]);
@@ -206,6 +208,23 @@ export const GameSchema = z.object({
     trainClock: z.enum(['fixed-countdown', 'next-town']),
     /** Before G6 (PR #34): `town` is trainClock `next-town` and `fixed` is `fixed-countdown`. Kept so older logs replay; it wins over trainClock when set. */
     lineClock: z.enum(['town', 'fixed']).optional(),
+    /**
+     * The next-town clock near a town (Devlin, PR #69: a 6-car train's tail can still be in the
+     * approach flats after its engine is past the town). `from`: measure from the `engine` or the
+     * `last-car` (the town stays the target until the last car reaches it). A town closer than
+     * `minSec` is `skip`ped (the clock runs to the town after it) or commit is `refuse`d until the
+     * train is past it. Absent: engine, 30 s, skip (as G6 shipped, so older logs replay).
+     */
+    townClock: z.object({
+      /** Off: the clock works as G6 shipped (engine, 30 s, skip). The one switch for this stopgap until lawmen board in towns. */
+      enabled: z.boolean(),
+      /** Measure the time to the town from the `engine` or the back of the `last-car`. */
+      from: z.enum(['engine', 'last-car']),
+      /** A town closer than this (from where `from` measures) is skipped or refuses commit. */
+      minSec: z.number().min(0),
+      /** `skip`: the clock runs to the town after it. `refuse`: commit and Tab switch are refused until the train is past. */
+      near: z.enum(['skip', 'refuse']),
+    }).strict().optional(),
   }).strict(),
   /**
    * Heat 0 to maxHeat: the record of this robbery (phase 2 M6b). It only rises within a run, never
@@ -357,6 +376,34 @@ export const GameSchema = z.object({
     showTownEta: z.boolean(),
     /** How long the loot total shows in the top right after you get off the train with loot (Devlin, PR #36). */
     lootTotalSec: z.number().min(0),
+    /**
+     * Stretches of an open line (G10a): entering one shows its name as a banner for
+     * `stretchBannerSec` (0 never). `stretchZoom` sets how the camera reads the land's sightlines:
+     * `off` keeps one zoom range everywhere; `cap` limits how far you can zoom out to the stretch
+     * profile's `stretchZoomOut` (open flats wide, timber close), easing in over
+     * `stretchZoomEaseSec` as it tightens; `auto` also moves the zoom itself to that value off the
+     * train. Client only.
+     */
+    stretchBannerSec: z.number().min(0),
+    /** Draw a sign with the stretch's name where each stretch begins (Devlin, PR #69: a setting to remove them). */
+    stretchSigns: z.boolean(),
+    /** off, cap or auto: how a stretch limits the zoom (see above). */
+    stretchZoom: z.enum(['off', 'cap', 'auto']),
+    /** The furthest zoom out (smaller is wider) per stretch profile id; a profile not listed has no limit. */
+    stretchZoomOut: z.object({
+      /** Open flats: long sightlines, so you can zoom out furthest. */
+      flats: zoomOut,
+      /** Broken country. */
+      broken: zoomOut,
+      /** Timber: trees close round you, so the view stays close. */
+      timber: zoomOut,
+      /** River valleys. */
+      river: zoomOut,
+      /** Mesa country. */
+      mesa: zoomOut,
+    }).partial().catchall(zoomOut),
+    /** Seconds the view takes to ease in when a stretch's zoom limit tightens. */
+    stretchZoomEaseSec: z.number().min(0),
   }).strict(),
   /** Camera options (client only). */
   camera: z.object({
