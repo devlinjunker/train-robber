@@ -105,9 +105,9 @@ export type JumpRejection = 'too far' | 'no run' | 'stunned' | 'aboard' | 'doors
 export type MountRejection = 'no horse' | 'not at a door' | 'horse too far';
 /** Why a whistle was refused. */
 export type WhistleRejection = 'not aboard' | 'cooling down' | 'horse coming';
-export type CommitRejection = 'run active' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range';
+export type CommitRejection = 'run active' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range' | 'nearing town';
 /** Why a `switchTrain` was refused; `aboard` also covers a run that has ended. */
-export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range';
+export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range' | 'nearing town';
 /** Why a climb was refused. */
 export type ClimbRejection = 'no ladder' | 'busy';
 /** `on the roof`: a drop up on a roof, mid-jump or on a ladder. */
@@ -606,7 +606,7 @@ export interface SimConfig {
       /** A stuck horse backs off and plans a new way (`reroute`), or keeps pushing (`off`). */
       unstick: 'reroute' | 'off';
     };
-    countdown: { enabled: boolean; startsAt: 'commit' | 'boarding'; scale: number; graceTicks: number; trainClock: 'fixed-countdown' | 'next-town'; lineClock?: 'town' | 'fixed' };
+    countdown: { enabled: boolean; startsAt: 'commit' | 'boarding'; scale: number; graceTicks: number; trainClock: 'fixed-countdown' | 'next-town'; lineClock?: 'town' | 'fixed'; townClock?: { enabled: boolean; from: 'engine' | 'last-car'; minTicks: number; near: 'skip' | 'refuse' } };
     heat: {
       maxHeat: number;
       /** Low / mid / high band edges as shares of maxHeat. */
