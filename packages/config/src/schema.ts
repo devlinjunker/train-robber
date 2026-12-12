@@ -432,6 +432,56 @@ export const GameSchema = z.object({
     /** Tick spacing in the final countdown. */
     finalTickEverySec: z.number().min(0),
   }).strict(),
+  /**
+   * Warning that a train is about to come into view (client only; U still mutes): a low rumble
+   * that grows as an off-screen train closes on the edge of the view, one distant whistle when it
+   * is close, and a soft glow on the screen edge where it will come in (Devlin, 2026-12-11).
+   */
+  trainApproach: z.object({
+    /** Play the rumble and whistle (false: no sound, the glow alone if it is on). */
+    sound: z.boolean(),
+    /** Rumble and whistle loudness at the edge of the view, times `audio.volume` (1 = normal). */
+    volume: z.number().min(0),
+    /** The rumble's own loudness, times `volume` (0: no rumble, whistle only). */
+    rumbleVolume: z.number().min(0),
+    /** The whistle's own loudness, times `volume` (0: silent, like `whistle` false). */
+    whistleVolume: z.number().min(0),
+    /** A train closing on the view starts to rumble this many tiles beyond the screen edge. */
+    triggerTiles: positive,
+    /** Sound the distant whistle on the way in (at each of `whistleTiles`). */
+    whistle: z.boolean(),
+    /** The whistle sounds once as the train passes each of these distances beyond the screen edge, in tiles (Devlin, PR #91 playtest, issue #93: at 60 and 15). Independent of `triggerTiles`, e.g. [250,18] whistles long before the rumble. */
+    whistleTiles: z.array(z.number().min(0)),
+    /** The glow on the screen edge where a train will come in (Devlin, PR #91). */
+    edgeGlow: z.object({
+      /** Show the glow (off by default after Devlin's first PR #91 playtest). */
+      enabled: z.boolean(),
+      /** The glow starts this many tiles beyond the screen edge and grows as the train nears. */
+      startTiles: positive,
+      /** The glow's look where it starts (`startTiles` out); it blends into `near` as the train closes in (Devlin, PR #91). */
+      far: z.object({
+        /** Glow size where it starts (1 = about 200 px along the edge, 40 px deep). */
+        scale: z.number().min(0),
+        /** Glow opacity where it starts (1 = normal; 2 to 3 is near solid). */
+        opacity: z.number().min(0),
+        /** Pulses per second where it starts (0: steady). */
+        pulseHz: z.number().min(0),
+      }).strict(),
+      /** The glow's look with the train at the screen edge. */
+      near: z.object({
+        /** Glow size at the screen edge (1 = about 200 px along the edge, 40 px deep). */
+        scale: z.number().min(0),
+        /** Glow opacity at the screen edge (1 = normal; 2 to 3 is near solid). */
+        opacity: z.number().min(0),
+        /** Pulses per second at the screen edge (0: steady). */
+        pulseHz: z.number().min(0),
+      }).strict(),
+    }).strict(),
+    /** Seconds the rumble takes to ease down to `onScreenVolume` after the train comes on screen (0: at once). */
+    holdSec: z.number().min(0),
+    /** A train on screen keeps rumbling at this share of `volume` (Devlin, PR #91: 15%; 0: silent once it is in view). */
+    onScreenVolume: z.number().min(0),
+  }).strict(),
   /** Catalogs merged in from cell-types.json, items.json, loot-tables.json and car-templates.json. */
   cellTypes: z.array(CellTypeSchema).min(1),
   items: z.record(ItemSchema),

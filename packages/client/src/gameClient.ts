@@ -21,6 +21,7 @@ import { createHud, type NoticeKind } from './hud';
 import { collisionNotice, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
 import { createWorldView } from './topdown/worldView';
 import { createAudioBus } from './audio';
+import { ApproachTracker, type ApproachCue, type ApproachTrain } from './approach';
 import { heatBand, heatNotice, tickBucket } from './clock';
 import { createStreamedOverlayGround, drawMapOverlay } from './topdown/mapOverlay';
 import { createMinimap } from './minimap';
@@ -302,6 +303,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   };
   // Volumes and how often the countdown ticks: `audio` in game.json, e.g. ?set=audio.tickVolume=0.3.
   const audioCfg = config.values.audio;
+  // Warning that a train is about to come into view: rumble, a distant whistle, an edge glow
+  // (`trainApproach` in game.json, e.g. ?set=trainApproach.triggerTiles=60, ?set=trainApproach.edgeGlow.enabled=true).
+  const approachCfg = config.values.trainApproach;
+  const approach = new ApproachTracker(approachCfg);
   // The inventory panel (I): what you carry, numbered so 1 to 9 drop that item.
   let inventoryOpen = false;
 
@@ -832,6 +837,26 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         project = (x, y) => ({ x: (x - cam.x) * TOPDOWN_PX * shownZoom + W / 2, y: (y - cam.y) * TOPDOWN_PX * shownZoom + H / 2 });
       }
 
+      // Trains about to come into view: every car's two ends on screen, against the screen's edges.
+      let approachCues: ApproachCue[] = [];
+      if (approachCfg.sound || approachCfg.edgeGlow.enabled) {
+        const byTrain = new Map<string, ApproachTrain>();
+        for (const c of cars) {
+          let t = byTrain.get(c.trainId);
+          if (!t) { t = { id: c.trainId, points: [] }; byTrain.set(c.trainId, t); }
+          const z = iso ? 1 + isoWorld.groundZ(c.x, c.y) : 0;
+          (t.points as { x: number; y: number }[]).push(
+            project(c.x + c.ux * c.halfLength, c.y + c.uy * c.halfLength, z),
+            project(c.x - c.ux * c.halfLength, c.y - c.uy * c.halfLength, z));
+        }
+        // A tile's size on screen at the view's centre, the mean of its two sides (iso squashes one).
+        const o = project(cam.x, cam.y, 0), px = project(cam.x + 1, cam.y, 0), py = project(cam.x, cam.y + 1, 0);
+        const pxPerTile = (Math.hypot(px.x - o.x, px.y - o.y) + Math.hypot(py.x - o.x, py.y - o.y)) / 2;
+        const f = approach.update([...byTrain.values()], W, H, pxPerTile, now / 1000);
+        approachCues = f.cues;
+        audio.rumble(f.rumble.level * audioCfg.volume, f.rumble.pan);
+        for (const w of f.whistles) audio.play('trainWhistle', approachCfg.volume * approachCfg.whistleVolume * audioCfg.volume, w.pan);
+      }
       // Screen-space cues: meter and speed above the horse, arrows to trains off screen.
       const trains: TrainPointer[] = [];
       if (ridden) {
@@ -880,6 +905,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         horse: ridden ? project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0)
           : meter && aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 2.4 + playerZ : 0) : null,
         meter, check, toleranceTilesPerSec: b.speedToleranceTilesPerSec, showSpeed: phase === 'approach', trains, distanceCue,
+        approach: approachCues, timeSec: now / 1000, approachStyle: approachCfg.edgeGlow,
         town, ...(edgeArrows === 'town' ? { maxTrainArrows: 0 } : {}),
         player: aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 1.7 + playerZ : 0) : null,
         landing: landing && aboardPhase && !riding && landingAge < LANDING_CUE_SEC ? { result: landing.result, ageSec: landingAge } : null,
