@@ -132,9 +132,9 @@ export function campFee(state: GameState, config: SimConfig): number {
 export function campCheck(state: GameState, map: WorldMap, config: SimConfig, p: PlayerState): CampRefusal | null {
   if (state.run) return 'run active';
   if (!mounted(state, p)) return 'not mounted';
+  if (p.campedAt) return 'already camped';
   // At a town C takes the stage home: no distance, ground or sight rules, just stop.
   if (stageTown(state, map, config, p)) return (horseOf(state, p)?.speed ?? 0) > config.values.bank.campStopSpeedTilesPerSec ? 'moving' : null;
-  if (p.campedAt) return 'already camped';
   // The place first, then the stop: a moving rider is told whether this spot would do.
   const v = campView(state, map, config, p);
   if (v.distance < v.need) return 'too close to the line';

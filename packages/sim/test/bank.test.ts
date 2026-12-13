@@ -194,7 +194,10 @@ describe('the stash and the stage home', () => {
     const ev = hold(sim, 31);
     expect(ofType(ev, 'LootBanked')[0]).toMatchObject({ value: 350, items: 3, runs: 3, place: 'dry-fork' });
     expect(ofType(ev, 'DayEnded')[0]).toMatchObject({ cause: 'home' });
-    expect(p).toMatchObject({ health: 100, stash: { value: 0 }, saddlebag: { value: 0 }, campedAt: null });
+    expect(p).toMatchObject({ health: 100, stash: { value: 0 }, saddlebag: { value: 0 } });
+    expect(p.campedAt).not.toBeNull();
+    // One stage per ride into town: another hold is refused until you ride on.
+    expect(ofType(step(sim, { type: 'camp', held: false }, { type: 'camp', held: true }), 'CommandRejected')[0]).toMatchObject({ reason: 'already camped' });
     expect(S(sim).persistent).toMatchObject({ bank: 355, lifetimeEarned: 355 });
   });
 

@@ -276,6 +276,8 @@ export function makeCamp(ctx: RunCtx, p: PlayerState): void {
   if (town) {
     bankSaddlebag(ctx, p, town);
     newDay(ctx, p, false, 'home');
+    // Stopped here until the rider moves on, so one ride into town is one stage home.
+    p.campedAt = riderPos(ctx.state, p);
     return;
   }
   if (campStashes(ctx.map, ctx.config)) stashSaddlebag(ctx, p);
