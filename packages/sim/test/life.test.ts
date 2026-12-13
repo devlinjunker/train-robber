@@ -1,7 +1,7 @@
 // One outlaw's life (roguelite): permadeath, dusk after the day's trains, riding off after the last day,
 // and a resumed day.
 import { describe, it, expect } from 'vitest';
-import { createSim, type Command, type GameState, type Sim, type SimConfig, type SimEvent } from '../src';
+import { createSim, type Command, type DayState, type GameState, type Sim, type SimConfig, type SimEvent } from '../src';
 import { testConfig, testMap } from './fixtures';
 
 const SPAWN = { x: 116, y: 22 };
@@ -19,7 +19,7 @@ const me = (sim: Sim) => S(sim).players[0]!;
 const step = (sim: Sim, ...commands: Command[]) => sim.step([{ player: 1, commands }]).events;
 const types = (ev: SimEvent[]) => ev.filter((e) => e.type === 'DayEnded' || e.type === 'DayStarted' || e.type === 'LifeEnded');
 
-function setup(cfg: SimConfig, dayAtStart?: { day: number; health: number; trainsToday: number }): Sim {
+function setup(cfg: SimConfig, dayAtStart?: DayState): Sim {
   const sim = createSim({ config: cfg, map, seed: 'life', playerIds: [1], persistent: { wantedLevel: 2, bank: 300, lifetimeEarned: 500 }, ...(dayAtStart ? { dayAtStart } : {}) });
   S(sim).world.trains[0]!.d = 100;
   return sim;
@@ -165,5 +165,36 @@ describe('life', () => {
     expect(me(setup(base, { day: 2, health: 0, trainsToday: 0 })).health).toBe(1);
     expect(me(setup(base, { day: 2, health: 500, trainsToday: 0 })).health).toBe(100);
     expect(me(setup(base))).toMatchObject({ day: 1, health: 100, trainsToday: 0 });
+  });
+
+  // Camping doc (2026-12-13): the stash, camps that don't heal, and tickets bought at a town.
+  it('permadeath loses the stash with the saddlebag, and a camp without campHeals keeps health down', () => {
+    const sim = setup(withLife({ mode: 'permadeath', trainsPerDay: 0, days: 0 }, { bank: { ...CAMP_ANYWHERE, campHeals: false } }), { day: 1, health: 30, trainsToday: 0 });
+    me(sim).campHeld = true;
+    step(sim);
+    expect(me(sim)).toMatchObject({ day: 2, health: 30 });
+    me(sim).stash = { value: 400, items: 2, runs: 2 };
+    me(sim).health = 0;
+    const ev = step(sim);
+    expect(ev.find((e) => e.type === 'StashLost')).toMatchObject({ value: 400 });
+    expect(ev.find((e) => e.type === 'LifeEnded')).toMatchObject({ cause: 'died' });
+    expect(me(sim)).toMatchObject({ stash: { value: 0 }, health: 100 });
+  });
+
+  it('with towns on the map, tickets are bought at a town, not at camp', () => {
+    const townMap = { ...map, towns: [{ id: 'dry-fork', route: map.routes[0]!.id, d: 0 }] };
+    const cfg = withLife({ mode: 'permadeath', trainsPerDay: 0, days: 0, tickets: TICKETS }, { bank: { ...CAMP_ANYWHERE, stageHome: true, stageTownTiles: 10 } });
+    const sim = createSim({ config: cfg, map: townMap, seed: 'life', playerIds: [1], persistent: { wantedLevel: 0, bank: 300, lifetimeEarned: 500 } });
+    me(sim).campedAt = { x: 0, y: 0 };
+    expect(step(sim, { type: 'buyTicket', ticket: 'slip-away' }).find((e) => e.type === 'CommandRejected')).toMatchObject({ reason: 'not at a town' });
+    // The town sits where the route starts: (40, 30) on the test stadium.
+    me(sim).campedAt = null;
+    Object.assign(S(sim).world.horses[0]!, { x: 40, y: 30, speed: 0 });
+    const ev = step(sim, { type: 'buyTicket', ticket: 'slip-away' });
+    expect(ev.find((e) => e.type === 'LifeEnded')).toMatchObject({ cause: 'rodeOff', ticket: 'slip-away' });
+  });
+
+  it('a resumed day keeps its stash', () => {
+    expect(me(setup(base, { day: 3, health: 50, trainsToday: 0, stash: { value: 250, items: 2, runs: 1 } })).stash).toEqual({ value: 250, items: 2, runs: 1 });
   });
 });

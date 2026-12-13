@@ -4,10 +4,10 @@ import type { DayState, GameState, InputFrame, PersistentState, PlayerId, SimCon
 import { prepareMap, type SimMap, type WorldMap } from './world/map';
 import { advanceTrains, allCarPoses, trainSpeed, spawnInitialTrains } from './world/trains';
 import { ride } from './world/riding';
-import type { CarPose } from './world/cars';
+import { couplingBoxes, type CarPose } from './world/cars';
 import { createWorldModel, walkAboard, type WorldModel } from './world/separate';
 import { lootSystem } from './world/loot';
-import { autoCommitSystem, autoSwitchSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, makeCamp, buyTicket, debugHeat, quickRetry, reject, runEndSystem, duskSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
+import { autoCommitSystem, autoSwitchSystem, startAboardSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, makeCamp, buyTicket, debugHeat, endDay, quickRetry, reject, runEndSystem, duskSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
 import { alertGuardsToFall, guardSystem } from './world/guards';
 import { countdownSystem } from './rules/heat';
 import { extractionSystem, horseIntent } from './extraction';
@@ -69,11 +69,11 @@ export function createSim(opts: SimOptions): Sim {
 }
 
 /** A player's starting day: day 1 at full health, or a resumed one with health kept within 1 to max. */
-function startDay(config: SimConfig, d: DayState | undefined): DayState {
+function startDay(config: SimConfig, d: DayState | undefined): Required<DayState> {
   const max = config.values.health.max;
-  if (!d) return { day: 1, health: max, trainsToday: 0 };
+  if (!d) return { day: 1, health: max, trainsToday: 0, stash: emptySaddlebag() };
   const whole = (v: number, lo: number) => (Number.isFinite(v) ? Math.max(lo, Math.floor(v)) : lo);
-  return { day: whole(d.day, 1), health: Math.min(max, Math.max(1, Number.isFinite(d.health) ? d.health : max)), trainsToday: whole(d.trainsToday, 0) };
+  return { day: whole(d.day, 1), health: Math.min(max, Math.max(1, Number.isFinite(d.health) ? d.health : max)), trainsToday: whole(d.trainsToday, 0), stash: d.stash ? { value: whole(d.stash.value, 0), items: whole(d.stash.items, 0), runs: whole(d.stash.runs, 0) } : emptySaddlebag() };
 }
 
 export function restoreSim(state: GameState, config: SimConfig, simMap: SimMap): Sim {
@@ -130,6 +130,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
             else jumps.add(p.id);
           } else if (c.type === 'climb') {
             climb(ctx, p, (why) => reject(ctx, p.id, 'climb', why));
+          } else if (c.type === 'endDay') {
+            endDay(ctx, p);
           } else if (c.type === 'debugHeat') {
             debugHeat(ctx, p, c.source);
           } else if (c.type === 'whistle') {
@@ -147,6 +149,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
           }
         }
       }
+      // A playtest start (`playtest.startAboard`): the first run begins aboard.
+      startAboardSystem(ctx);
       // 2. Train scheduler, then 3. riding against the cars where they now are, and what the crashes cost.
       advanceTrains(state, map, config);
       const speedOf = (id: string) => trainSpeed(config, state.world.trains.find((t) => t.id === id)!.type);
@@ -154,7 +158,9 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
       // The horse runs into a car's end platforms as well as its body.
       const platform = config.values.outside.platformDepthTiles;
       const bodies = allCarPoses(state, map, config);
-      const solid = platform > 0 ? bodies.map((c) => ({ ...c, halfLength: c.halfLength + platform })) : bodies;
+      const ends = platform > 0 ? bodies.map((c) => ({ ...c, halfLength: c.halfLength + platform })) : bodies;
+      // The coupling gaps between cars are closed too, so a horse cannot be caught in one on a bend (issue #60).
+      const solid = [...ends, ...couplingBoxes(ends)];
       collisionSystem(ctx, ride(state.players, state.world.horses, map, config, solid, speedOf, horseIntent(ctx)));
       // 3b. The commit prompt's timer and close range commit an idle rider with no key; with
       // `commit.autoSwitch`, a run moves to another train the rider is clearly closer to.

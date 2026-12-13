@@ -209,7 +209,7 @@ async function boot() {
   const saveDay = () => {
     if (!saving || practice) return;
     const p = sim.state.players[0]!;
-    save = { ...save, life: { ...save.life, day: { day: p.day, health: p.health, trainsToday: p.trainsToday } } };
+    save = { ...save, life: { ...save.life, day: { day: p.day, health: p.health, trainsToday: p.trainsToday, stash: { ...p.stash } } } };
     void store.save(save);
   };
   let posterUp: (() => void) | null = null;
@@ -235,6 +235,8 @@ async function boot() {
       });
     };
   };
+  // Retired config keys or presets in the URL (M6b) load with a warning instead of failing.
+  if (config.warnings.length) client.notify(`Config: ${config.warnings.join('; ')}`, 'info', 6000);
 
   // Save at each run end (PersistentChanged). Practice runs (wanted.forceLevel) save nothing (G9).
   let saving = true;
@@ -245,7 +247,7 @@ async function boot() {
     for (const e of events) {
       if (!practice) save = { ...save, life: lifeEvent(save.life, e) };
       if (e.type === 'LifeEnded') lifeEnded(e, events);
-      if (e.type === 'DayStarted' || e.type === 'DamageDealt' || e.type === 'PersistentChanged' || e.type === 'LifeEnded') dayChanged = true;
+      if (e.type === 'DayStarted' || e.type === 'LootStashed' || e.type === 'StashLost' || e.type === 'DamageDealt' || e.type === 'PersistentChanged' || e.type === 'LifeEnded') dayChanged = true;
       if (e.type === 'RunStarted') runInfo = { trainId: e.trainId, wantedLevel: e.wantedLevel };
       else if (e.type === 'RunEnded') banked = e.practice ? null : { score: e.cashOut, outcome: e.outcome };
       // Stakes PR: loot banks later, at a camp or town; the haul (maybe several robberies) is the score.
@@ -260,6 +262,10 @@ async function boot() {
         }
         banked = null;
         save = { ...save, persistent: { ...e.after }, leaderboard };
+        void store.save(save);
+      } else if (e.type === 'WantedDecayed' && !e.practice && saving) {
+        // A new day's wanted decay (M6b) is saved too.
+        save = { ...save, persistent: { ...save.persistent, wantedLevel: e.to } };
         void store.save(save);
       }
     }
