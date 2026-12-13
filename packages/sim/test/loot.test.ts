@@ -166,6 +166,17 @@ describe('search', () => {
     expect(rp(sim).carried).toHaveLength(1);
   });
 
+  it("an item's own heat, times heat.lootHeatScale, replaces heat.sources.lootTaken (M6b playtest)", () => {
+    const base = testConfig();
+    const items = Object.fromEntries(Object.entries(base.values.items).map(([id, d], i) => [id, { ...d, heat: 3 + i }]));
+    const cfg = mailConfig({ layouts: ['mail-a'] }, { items, heat: { ...base.values.heat, lootHeatScale: 2 } });
+    const sim = aboard(cfg);
+    const l = lootIn(sim, 1)[0]!;
+    standOn(sim, l);
+    const ev = [...step(sim, { type: 'interact', held: true }), ...steps(sim, 120)];
+    expect(ofType(ev, 'HeatChanged')).toEqual([expect.objectContaining({ cause: 'lootTaken', delta: items[l.item]!.heat * 2 })]);
+  });
+
   it('searching a hidden stash for hiddenSearchTimeSec reveals its item, which is then searched again to take it', () => {
     const cfg = mailConfig({ layouts: ['mail-a'] });
     const sim = aboard(cfg);
@@ -308,6 +319,8 @@ describe('trainMix', () => {
   it('all-mail, mixed and mostly-blank turn the slots into mail and blank trains, keeping one mail train', () => {
     expect(types(mix('all-mail'))).toEqual(['mail', 'mail', 'mail', 'mail']);
     expect(types(mix('all-mail'), mixMap)).toEqual(['mail', 'mail']);
+    // ?set=trainMix.mode=all-mail on top of mixed keeps blankShare 0.5: still every train mail.
+    expect(types(mix('all-mail', 0.5))).toEqual(['mail', 'mail', 'mail', 'mail']);
     const mixed = types(mix('mixed', 0.5));
     expect(mixed.filter((t) => t === 'blank')).toHaveLength(2);
     expect(types(mix('mostly-blank', 1))).toEqual(expect.arrayContaining(['mail']));

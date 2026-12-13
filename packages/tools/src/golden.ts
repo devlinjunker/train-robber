@@ -70,10 +70,10 @@ function previewJump(sim: Sim, config: SimConfig, map: SimMap): BoardingResult |
 
 export function recordGolden(): string {
   const config = loadConfig({ preset: 'alpha-default', variants: { boardingFailure: 'time-only', trainMix: 'map', guardCatch: 'heat-only' },
-    // Pinned to the first three layouts so new mail-car layouts don't change the golden story.
+    // Pinned to 3 cars and the first three layouts so new defaults and layouts don't change the golden story.
     // The core loop PR's prize changes and distractions are pinned off so the golden story keeps its loot.
     overrides: {
-      trains: { 'mail-express': { layouts: ['mail-car-a', 'mail-car-b', 'mail-car-c'] } },
+      trains: { 'mail-express': { carCount: 3, layouts: ['mail-car-a', 'mail-car-b', 'mail-car-c'] } },
       loot: { prizePlacement: 'any', prize: { searchTimeScale: 1, searchNoiseTiles: 0 } }, carry: { prizeSpeedScale: 1 },
       verbs: { throw: { perRun: 0 } }, outside: { roof: { hatch: { cars: 'none' } } },
     } });
