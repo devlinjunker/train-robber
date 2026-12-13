@@ -2,7 +2,7 @@
 // part of any map file and never seen by the sim: it only breaks up the plain grass.
 import { Container, Graphics } from 'pixi.js';
 import type { MapDef } from '@train-robber/config';
-import { mapTiles, type MapTiles } from '../tiles';
+import { mapTiles, type MapTiles } from '../present/tiles';
 import { addChunks, Cells, cullChunks, LazyChunks, regionUnits, type BuildBudget, type BuildSteps, type Chunk, type TileBox } from './cells';
 import { groundEllipse, shade, oval } from './draw';
 import { isoX, isoY } from '../projection';

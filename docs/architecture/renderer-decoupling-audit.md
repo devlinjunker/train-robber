@@ -378,7 +378,8 @@ stack touches; *high conflict* steps rewrite parts of `gameClient.ts` that every
 | Step | Status | What landed |
 |---|---|---|
 | 0 | PR #94 | This audit. |
-| 1 | PR (stacked on #94) | `render/types.ts` (`RenderView`, `FrameTiming`), `render/pixi/view.ts` (`PixiView`, `createPixiView`, `pixiApp`). `main.ts` and `replay.ts` hold a `RenderView` and loop on `view.onFrame`; Pixi's ticker still paces frames, so nothing changes on screen. Rules `apps-no-renderer-libs`, `render-boundary-no-renderer-libs`, `pixi-only-in-renderer-files` (ratchet). Tests `client/test/renderView.test.ts`, `client/test/boundaries.test.ts`. |
+| 1 | PR #95 (stacked on #94) | `render/types.ts` (`RenderView`, `FrameTiming`), `render/pixi/view.ts` (`PixiView`, `createPixiView`, `pixiApp`). `main.ts` and `replay.ts` hold a `RenderView` and loop on `view.onFrame`; Pixi's ticker still paces frames, so nothing changes on screen. Rules `apps-no-renderer-libs`, `render-boundary-no-renderer-libs`, `pixi-only-in-renderer-files` (ratchet). Tests `client/test/renderView.test.ts`, `client/test/boundaries.test.ts`. |
+| 2 | PR (stacked on #95) | `present/` folder: `tiles.ts` and `obstacle.ts` moved in, the height field split out of `iso/height.ts` into `present/heightField.ts`, and `present/worldFacts.ts` (`createWorldFacts`: tiles, height field, `groundZ`, `obstacleAt`). The game client builds the facts once and hands them to `createWorldScene`; cue heights and crash notices read them instead of the scene. `WorldScene.groundZ/tiles/obstacleAt` stay as deprecated pass-throughs until step 4 so open branches that call them still compile. Rule `present-is-renderer-free` (depcruise) plus an ESLint ban on DOM globals in `present/`. Test `client/test/worldFacts.test.ts`. |
 
 Step 1 note: the plan above suggested a hand-written requestAnimationFrame loop. Keeping Pixi's
 ticker behind `RenderView.onFrame` instead keeps the frame cap (`ticker.maxFPS`) and the
@@ -386,9 +387,13 @@ ticker behind `RenderView.onFrame` instead keeps the frame cap (`ticker.maxFPS`)
 requestAnimationFrame. The game client still reads `app.ticker` for the frame cap and frame times
 until step 4.
 
-**Recommended order with the open PR stack:** do 1, 2 and 3 now (small, mostly additive). Hold 4
-and 6 until #68, #72-#74, #92 and #65 have merged, or do them and rebase the stack onto them;
-Devlin decides. 5 and 7 can go either side.
+Step 2 note: moving `CAR_HEIGHT`, `SIGN_TOP_Z` and the page URL flags (`?carHeight=`,
+`?farDetail=`, `?landBands=`) out of `iso/worldScene.ts` and `iso/towns.ts` was left for step 4:
+PR #92 edits the lines right next to them and adds new uses, so moving them now would only make
+conflicts. Step 2 kept to the map facts, which no open PR touches.
+
+**Order with the open PR stack (Devlin, 2026-12-13):** 1, 2, 3, 5 and 7 go now. 4 and 6 wait
+until #65, #68, #72-#74 and #92 have merged.
 
 ## Risks
 

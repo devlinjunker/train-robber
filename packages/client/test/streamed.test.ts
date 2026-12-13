@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolveMapGen } from '@train-robber/config';
 import { generateLine } from '@train-robber/mapgen';
-import { mapTiles } from '../src/tiles';
-import { createHeightField } from '../src/iso/height';
+import { mapTiles } from '../src/present/tiles';
+import { createHeightField } from '../src/present/heightField';
 
 const defaults = JSON.parse(readFileSync(fileURLToPath(new URL('../../content/base/map-gen.json', import.meta.url)), 'utf8'));
 

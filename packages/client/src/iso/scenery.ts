@@ -5,9 +5,9 @@ import { decodeZones, SOLID_SCENERY, type MapDef, type SceneryDef, type SceneryK
 import { drawBox, groundEllipse, isoPoly, shade, oval } from './draw';
 import { addChunks, Cells, inRegion, LazyChunks, regionUnits, type BuildBudget, type BuildSteps, type Chunk, type TileBox } from './cells';
 import { depthOf, isoX, isoY, TILE_H } from '../projection';
-import type { MapTiles } from '../tiles';
+import type { MapTiles } from '../present/tiles';
 
-/** Height of the ground under a world point, in tiles of z (iso/height.ts); flat maps use 0. */
+/** Height of the ground under a world point, in tiles of z (present/heightField.ts); flat maps use 0. */
 export type GroundAt = (x: number, y: number) => number;
 const flat: GroundAt = () => 0;
 /** Bushes and flowers on ground at least this high sort with the hills instead of lying under them. */

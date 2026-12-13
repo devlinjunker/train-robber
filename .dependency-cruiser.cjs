@@ -44,6 +44,13 @@ module.exports = {
       to: { path: '(^|node_modules/)(pixi\\.js|three)(/|$)' },
     },
     {
+      name: 'present-is-renderer-free',
+      comment: 'present/ holds what every renderer builds from (world facts, later layouts and frames). It imports only present/, sim and config: never pixi.js, three, a renderer folder or the orchestrator (renderer-decoupling-audit.md step 2).',
+      severity: 'error',
+      from: { path: '^packages/client/src/present/' },
+      to: { path: '^packages/client/src/(?!present/)|(^|node_modules/)(pixi\\.js|three)(/|$)' },
+    },
+    {
       name: 'pixi-only-in-renderer-files',
       comment: 'A ratchet: only these client files may import pixi.js. Later steps move them under render/pixi/ and shrink the list; never add a file outside render/pixi/ to it (renderer-decoupling-audit.md).',
       severity: 'error',
