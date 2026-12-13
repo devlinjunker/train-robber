@@ -998,7 +998,7 @@ The alpha builds none of these features, but a small set of structural choices k
 **Do now**
 
 - The sim is logical 2D plus layers. A 3D renderer maps `(x, y, layer)` to a position in 3D space and uses the same events.
-- The renderer sits behind a narrow interface (`init`, `applyView`, `handleEvents`, `resize`, `dispose`) plus `screenToWorld`. The Pixi implementation is the first; a Three.js one can be added in `client` or a sibling package.
+- The renderer sits behind a narrow interface (`init`, `applyView`, `handleEvents`, `resize`, `dispose`) plus `screenToWorld`. The Pixi implementation is the first; a Three.js one can be added in `client` or a sibling package. Not built yet: [docs/architecture/renderer-decoupling-audit.md](architecture/renderer-decoupling-audit.md) has the audit and the step-by-step plan. So far the host holds only a `RenderView` (`packages/client/src/render/types.ts`) and runs its loop from `onFrame`; `pixi.js` imports are fenced by depcruise.
 - Aim commands are world-space directions, so camera rotation does not affect the sim. The input mapper asks the active renderer for `screenToWorld`.
 - Animation timing belongs to the renderer. The sim exposes an action state and the tick it started, and melee hit timing never depends on an animation frame.
 

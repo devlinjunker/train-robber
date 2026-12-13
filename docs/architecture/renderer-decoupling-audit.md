@@ -373,6 +373,19 @@ stack touches; *high conflict* steps rewrite parts of `gameClient.ts` that every
 | 7 | **Debug split.** Sim debug lines (`present/debug.ts`, adds actor count) vs `renderer.debugLines()`; overlays (zones, cones, map) as frame toggles. | medium | — |
 | 8 | **Strict boundaries + docs.** Remove the allowlist, add a vitest boundary test that scans imports, update `docs/technical-design.md` "Renderer, input and UI", and write "Adding a second renderer". | low | final rules |
 
+### Progress
+
+| Step | Status | What landed |
+|---|---|---|
+| 0 | PR #94 | This audit. |
+| 1 | PR (stacked on #94) | `render/types.ts` (`RenderView`, `FrameTiming`), `render/pixi/view.ts` (`PixiView`, `createPixiView`, `pixiApp`). `main.ts` and `replay.ts` hold a `RenderView` and loop on `view.onFrame`; Pixi's ticker still paces frames, so nothing changes on screen. Rules `apps-no-renderer-libs`, `render-boundary-no-renderer-libs`, `pixi-only-in-renderer-files` (ratchet). Tests `client/test/renderView.test.ts`, `client/test/boundaries.test.ts`. |
+
+Step 1 note: the plan above suggested a hand-written requestAnimationFrame loop. Keeping Pixi's
+ticker behind `RenderView.onFrame` instead keeps the frame cap (`ticker.maxFPS`) and the
+`deltaMS`/`elapsedMS` meaning exactly as they are; a second renderer implements `onFrame` with
+requestAnimationFrame. The game client still reads `app.ticker` for the frame cap and frame times
+until step 4.
+
 **Recommended order with the open PR stack:** do 1, 2 and 3 now (small, mostly additive). Hold 4
 and 6 until #68, #72-#74, #92 and #65 have merged, or do them and rebase the stack onto them;
 Devlin decides. 5 and 7 can go either side.
