@@ -26,3 +26,4 @@ export * from './rules/heat';
 export * from './replay';
 export * from './rules/bank';
 export * from './rules/day';
+export * from './world/timetable';

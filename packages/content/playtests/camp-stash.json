@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "camp-stash",
+  "title": "Does camping still win every time",
+  "question": "From PR #72, after the camping doc: making camp now moves your saddlebag into a stash (lost if you die), costs $100 + $50 per wanted level in supplies and doesn't heal; you bank by holding C at a town to take the stage home. Do you still camp after every train and loop back to the same spot, or do you push on toward a town? Against the old camp (banks, free, full heal).",
+  "pr": 72,
+  "base": {
+    "map": "line"
+  },
+  "setups": [
+    {
+      "id": "stash",
+      "name": "Stash, fee, no heal (new default)"
+    },
+    {
+      "id": "old-camp",
+      "name": "Old camp: banks, free, heals",
+      "set": {
+        "bank.campStash": false,
+        "bank.campFee": 0,
+        "bank.campFeePerWanted": 0,
+        "bank.campHeals": true
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "banked",
+    "lootLost",
+    "damage"
+  ],
+  "status": "open"
+}

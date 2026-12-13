@@ -1,6 +1,6 @@
 // Stakes PR: the saddlebag, making camp where you are, and crash spills.
 import { describe, it, expect } from 'vitest';
-import { campDistance, createSim, distanceToLine, prepareMap, type Command, type GameState, type Sim, type SimConfig, type SimEvent } from '../src';
+import { campCheck, campDistance, campView, createSim, distanceToLine, loseSaddlebag, prepareMap, type Command, type GameState, type Sim, type SimConfig, type SimEvent } from '../src';
 import { testConfig, testMap } from './fixtures';
 
 type Values = SimConfig['values'];
@@ -72,6 +72,29 @@ describe('making camp', () => {
     expect(ofType(step(sim, { type: 'camp', held: true }), 'CommandRejected')[0]).toMatchObject({ reason: 'moving' });
   });
 
+  it('reads where the horse is, not where the rider mounted (Devlin, PR #72: safe to camp next to the track)', () => {
+    const cfg = cfgWith();
+    const sim = make(cfg);
+    at(sim, MID.x, MID.y);
+    // Ride to the track: only the horse moves.
+    Object.assign(S(sim).world.horses[0]!, { x: MID.x, y: 69 });
+    expect(campView(S(sim), sim.map, cfg, S(sim).players[0]!).distance).toBeLessThan(2);
+    expect(ofType(step(sim, { type: 'camp', held: true }), 'CommandRejected')[0]).toMatchObject({ reason: 'too close to the line' });
+    // Riding near the line says too close, not "stop to camp".
+    step(sim, { type: 'camp', held: false });
+    Object.assign(S(sim).world.horses[0]!, { x: MID.x, y: 64, speed: 6, cruiseTarget: 6 });
+    expect(campCheck(S(sim), sim.map, cfg, S(sim).players[0]!)).toBe('too close to the line');
+  });
+
+  it('needs dry ground: no water or mud within campGroundRadiusTiles', () => {
+    const wet = make(cfgWith({ campGroundRadiusTiles: 2 }), undefined, (c, r) => (c === MID.x + 2 && r === MID.y ? 'water' : 'open'));
+    at(wet, MID.x, MID.y);
+    expect(ofType(step(wet, { type: 'camp', held: true }), 'CommandRejected')[0]).toMatchObject({ reason: 'bad ground' });
+    const dry = make(cfgWith({ campGroundRadiusTiles: 1 }), undefined, (c, r) => (c === MID.x + 2 && r === MID.y ? 'water' : 'open'));
+    at(dry, MID.x, MID.y);
+    expect(ofType(hold(dry, 31), 'DayEnded')).toHaveLength(1);
+  });
+
   it('the distance grows with the wanted level; cover lets you camp closer', () => {
     const cfg = cfgWith();
     expect(campDistance(cfg, 0, false)).toBe(15);
@@ -120,5 +143,83 @@ describe('the saddlebag', () => {
     const pe = hold(practice, 31);
     expect(ofType(pe, 'LootBanked')[0]).toMatchObject({ value: 50, practice: true });
     expect(S(practice).persistent.bank).toBe(0);
+  });
+});
+
+// Camping doc (Devlin, 2026-12-13): camp stashes for a supplies fee and doesn't heal; the stage home from a town banks.
+describe('the stash and the stage home', () => {
+  const withTown = () => { const m = testMap(undefined, { x: 60, y: 60 }); return { ...m, towns: [{ id: 'dry-fork', route: m.routes[0]!.id, d: 0 }] }; };
+  const TOWN = { x: 40, y: 30 };
+  const stashCfg = (bank: Partial<Values['bank']> = {}) => cfgWith({ campStash: true, campFee: 100, campFeePerWanted: 50, campHeals: false, stageHome: true, stageTownTiles: 10, ...bank });
+  const makeT = (cfg: SimConfig, persistent = { wantedLevel: 0, bank: 0, lifetimeEarned: 0 }) =>
+    createSim({ config: cfg, map: withTown(), seed: 'bank', playerIds: [1], persistent });
+
+  it('making camp moves the saddlebag into the stash, pays supplies from it, and does not heal', () => {
+    const sim = makeT(stashCfg({ campDistancePerWantedTiles: 0 }), { wantedLevel: 2, bank: 5, lifetimeEarned: 5 });
+    const p = S(sim).players[0]!;
+    p.health = 40;
+    p.saddlebag = { value: 420, items: 3, runs: 2 };
+    p.stash = { value: 100, items: 1, runs: 1 };
+    at(sim, MID.x, MID.y);
+    const ev = hold(sim, 31);
+    // Fee 100 + 2 x 50 = 200, out of 520.
+    expect(ofType(ev, 'LootStashed')[0]).toMatchObject({ value: 420, items: 3, fee: 200, paid: 200, stash: 320 });
+    expect(ofType(ev, 'LootBanked')).toHaveLength(0);
+    expect(ofType(ev, 'DayEnded')[0]).toMatchObject({ cause: 'camp' });
+    expect(ofType(ev, 'DayStarted')[0]).toMatchObject({ day: 2, health: 40 });
+    expect(p).toMatchObject({ health: 40, saddlebag: { value: 0 }, stash: { value: 320, items: 4, runs: 3 } });
+    expect(S(sim).persistent.bank).toBe(5);
+  });
+
+  it('a stash short of the fee pays what it has; campHeals refills health as before', () => {
+    const sim = makeT(stashCfg({ campHeals: true }));
+    const p = S(sim).players[0]!;
+    p.health = 40;
+    p.saddlebag = { value: 60, items: 1, runs: 1 };
+    at(sim, MID.x, MID.y);
+    const ev = hold(sim, 31);
+    expect(ofType(ev, 'LootStashed')[0]).toMatchObject({ fee: 100, paid: 60, stash: 0 });
+    expect(p.health).toBe(100);
+  });
+
+  it('holding C at a town takes the stage home: saddlebag and stash bank, health refills, no distance rule', () => {
+    // The town sits on the track, where the test train can knock the horse; no spills, so the sums stay plain.
+    const sim = makeT(stashCfg({ crashSpillShare: 0 }), { wantedLevel: 0, bank: 5, lifetimeEarned: 5 });
+    const p = S(sim).players[0]!;
+    p.health = 30;
+    p.saddlebag = { value: 50, items: 1, runs: 1 };
+    p.stash = { value: 300, items: 2, runs: 2 };
+    at(sim, TOWN.x, TOWN.y);
+    expect(campView(S(sim), prepareMap(withTown()), stashCfg(), p).town).toBe('dry-fork');
+    const ev = hold(sim, 31);
+    expect(ofType(ev, 'LootBanked')[0]).toMatchObject({ value: 350, items: 3, runs: 3, place: 'dry-fork' });
+    expect(ofType(ev, 'DayEnded')[0]).toMatchObject({ cause: 'home' });
+    expect(p).toMatchObject({ health: 100, stash: { value: 0 }, saddlebag: { value: 0 } });
+    expect(p.campedAt).not.toBeNull();
+    // One stage per ride into town: another hold is refused until you ride on.
+    expect(ofType(step(sim, { type: 'camp', held: false }, { type: 'camp', held: true }), 'CommandRejected')[0]).toMatchObject({ reason: 'already camped' });
+    expect(S(sim).persistent).toMatchObject({ bank: 355, lifetimeEarned: 355 });
+  });
+
+  it('dying loses the stash with the saddlebag', () => {
+    const sim = makeT(stashCfg());
+    const p = S(sim).players[0]!;
+    p.saddlebag = { value: 50, items: 1, runs: 1 };
+    p.stash = { value: 300, items: 2, runs: 2 };
+    const ev: SimEvent[] = [];
+    loseSaddlebag({ state: S(sim), map: prepareMap(withTown()), config: stashCfg(), emit: (e) => ev.push(e) }, p);
+    expect(ofType(ev, 'SaddlebagLost')[0]).toMatchObject({ value: 50, cause: 'died' });
+    expect(ofType(ev, 'StashLost')[0]).toMatchObject({ value: 300, items: 2 });
+    expect(p.stash.value).toBe(0);
+  });
+
+  it('on a map with no towns there is no stage, so camp banks the stash', () => {
+    const sim = make(stashCfg());
+    const p = S(sim).players[0]!;
+    p.saddlebag = { value: 80, items: 1, runs: 1 };
+    at(sim, MID.x, MID.y);
+    const ev = hold(sim, 31);
+    expect(ofType(ev, 'LootStashed')).toHaveLength(0);
+    expect(ofType(ev, 'LootBanked')[0]).toMatchObject({ value: 80, place: 'camp' });
   });
 });

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "mount-meter-wide",
+  "extends": "alpha-default",
+  "variants": {},
+  "values": { "extraction": { "meter": { "sweepPeriodSec": 2.4, "zoneWidths": [0.08, 0.25] } } }
+}

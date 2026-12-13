@@ -2,13 +2,14 @@
 // and results, the countdown bar and heat meter, and the controls. The debug readout lives here
 // too, toggled with the backquote key. The meter is not here: it is drawn in the world above the
 // horse (decision Q12).
-import { clockStep, clockText, drainText, HEAT_BANDS, heatBand } from './clock';
+import { clockStep, clockText, heatBand } from './clock';
+import type { SimConfig } from '@train-robber/sim';
 
 export type NoticeKind = 'bad' | 'good' | 'warn' | 'info';
 
 /** The run's clock: seconds left of the whole countdown, and how fast it drains now. */
-/** `to`: on an open line, the town the clock counts down to; it shows in place of the drain rate. */
-export interface ClockView { sec: number; total: number; rate: number; to?: string }
+/** `to`: on an open line, the town the clock counts down to; it shows beside the bar. Heat never changes the clock (M6b). */
+export interface ClockView { sec: number; total: number; to?: string }
 
 export interface HudState {
   phase: string;
@@ -34,8 +35,11 @@ export interface HudState {
   debug: string | null;
   /** The countdown while a run has one, else null. */
   clock: ClockView | null;
+  /** On an open line: when the next train is due at the next town, or when yours gets there (G6); null hides it. */
+  eta?: string | null;
   /** Heat while a run is active, else null. */
-  heat: { now: number; max: number } | null;
+  /** The run's heat and the heat config (max and the band edges the meter's ticks mark). */
+  heat: { now: number; cfg: SimConfig['values']['heat'] } | null;
   /** The wanted level runs use now (0 to `max`); `practice` when `wanted.forceLevel` sets it. Null hides it. */
   wanted?: { level: number; max: number; practice: boolean } | null;
   /** The saved bank, shown beside the wanted level; null hides it. */
@@ -50,13 +54,15 @@ export interface HudState {
   boost?: { state: 'ready' | 'active' | 'cooldown'; share: number; text: string } | null;
   /** Just off the train with loot (extracted or got away): the total banked, top right, for `hud.lootTotalSec`; null hides it. */
   lootTotal?: { title: string; detail: string } | null;
-  /** Stakes PR: loot riding in the saddlebag and where to bank it; null hides it. */
+  /** Stakes PR: loot riding in the saddlebag and waiting in the stash, a line each; null hides it. */
   saddlebag?: { text: string } | null;
   /**
    * G8 day clock: `share` of daylight left, the text beside the sun bar, and `tint` (0 to 1) for the
    * warm dusk to dark night wash over the screen; null hides both (clock off).
    */
   sun?: { phase: 'day' | 'dusk' | 'night'; share: number; text: string; tint: number; time: string } | null;
+  /** Entering a stretch of an open line (G10a): its name and kind of land, fading in and out; null hides it. */
+  place?: { title: string; sub: string; alpha: number } | null;
 }
 
 const CSS = `
@@ -84,7 +90,7 @@ const CSS = `
 /* On narrow screens the countdown panel spans the top, so health and carry drop below it. */
 @media (max-width: 1000px) { .tr-hud .top { top: 118px; } .tr-hud .side { top: 158px; } }
 .tr-hud .carry { background: rgba(0,0,0,.55); padding: 4px 12px; border-radius: 8px; font-weight: 700; }
-.tr-hud .saddlebag { background: rgba(70,45,10,.8); padding: 4px 12px; border-radius: 8px; font-weight: 700; color: #ffd27a; }
+.tr-hud .saddlebag { background: rgba(70,45,10,.8); padding: 4px 12px; border-radius: 8px; font-weight: 700; color: #ffd27a; white-space: pre-line; }
 .tr-hud .heart { color: #ff5a4e; font-size: 18px; line-height: 1; }
 .tr-hud .inv { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 auto 8px; max-width: min(92vw, 900px); }
 .tr-hud .inv-title { flex-basis: 100%; font-size: 12px; opacity: .85; text-shadow: 0 1px 2px #000; }
@@ -129,9 +135,10 @@ const CSS = `
 .tr-hud .clock { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px;
   background: rgba(0,0,0,.55); padding: 6px 12px; border-radius: 8px; }
 .tr-hud .clock-row { display: flex; gap: 10px; align-items: center; }
+.tr-hud .eta { font-size: 13px; color: #e8d9a8; white-space: nowrap; }
 .tr-hud .clock-time { font-size: 22px; font-weight: 800; min-width: 64px; text-align: right; }
 .tr-hud .clock-bar { width: 280px; height: 16px; background: #222; border: 1px solid #fff8; border-radius: 3px; overflow: hidden; }
-/* Stripes slide left at the drain rate, so a faster clock visibly runs faster. */
+/* Stripes slide left a second a second, so the clock reads as running. */
 .tr-hud .clock-bar > div { height: 100%; transition: width .25s linear, background-color .3s;
   background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,.22) 0 6px, transparent 6px 12px); background-size: 34px 16px;
   animation: tr-clock-run var(--tr-stripe-sec, 1s) linear infinite; }
@@ -146,7 +153,7 @@ const CSS = `
 .tr-hud .clock-rate.town { color: #e8d9a8; font-size: 15px; white-space: nowrap; }
 .tr-hud .heat-row { display: flex; gap: 8px; align-items: center; font-size: 12px; }
 .tr-hud .heat-bar { position: relative; width: 240px; height: 10px; border: 1px solid #fff6; border-radius: 3px; overflow: hidden;
-  background: linear-gradient(90deg, #2c3a2c 0 33.3%, #4a3a1c 33.3% 66.6%, #4a1f1c 66.6% 100%); }
+  background: linear-gradient(90deg, #2c3a2c 0 var(--e0, 33.3%), #4a3a1c var(--e0, 33.3%) var(--e1, 66.6%), #4a1f1c var(--e1, 66.6%) 100%); }
 .tr-hud .heat-bar > div { height: 100%; transition: width .2s, background-color .2s; }
 .tr-hud .heat-bar .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff8; }
 .tr-hud .heat-row.cool .heat-bar > div { background-color: #8bc34a; }
@@ -154,6 +161,9 @@ const CSS = `
 .tr-hud .heat-row.hot .heat-bar > div { background-color: #ff3b30; }
 .tr-hud .heat-label { min-width: 110px; font-weight: 700; }
 .tr-hud .heat-notices { display: flex; flex-direction: column; align-items: center; font-size: 13px; font-weight: 700; color: #ffcf7a; text-shadow: 0 1px 2px #000; }
+.tr-hud .place { position: absolute; top: 24%; left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+.tr-hud .place-title { font: italic 700 34px/1.1 Georgia, 'Times New Roman', serif; letter-spacing: .04em; color: #f6e7c1; text-shadow: 0 2px 4px #000, 0 0 14px #000a; }
+.tr-hud .place-sub { margin-top: 4px; font-size: 13px; letter-spacing: .25em; text-transform: uppercase; color: #e8d9a8; text-shadow: 0 1px 3px #000; }
 .tr-hud .edge { position: absolute; inset: 0; box-shadow: inset 0 0 60px 18px rgba(255,40,30,.75); opacity: 0; }
 .tr-hud .edge.on { animation: tr-edge-pulse .5s ease-in-out infinite alternate; }
 @keyframes tr-edge-pulse { from { opacity: .15; } to { opacity: 1; } }
@@ -167,9 +177,9 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
   document.head.appendChild(style);
   const root = document.createElement('div');
   root.className = 'tr-hud';
-  root.innerHTML = `<div class="daylight"></div><div class="edge"></div><pre class="debug"></pre>
-    <div class="clock calm"><div class="clock-head"><span class="phase"></span><span class="wanted"></span><span class="bank"></span></div><div class="clock-row"><span class="clock-time"></span><div class="clock-bar"><div></div></div><span class="clock-rate"></span></div>
-      <div class="heat-row cool"><span class="heat-label"></span><div class="heat-bar"><div></div>${HEAT_BANDS.slice(0, -1).map((b) => `<span class="tick" style="left:${b.upTo * 100}%"></span>`).join('')}</div></div>
+  root.innerHTML = `<div class="daylight"></div><div class="edge"></div><pre class="debug"></pre><div class="place"><div class="place-title"></div><div class="place-sub"></div></div>
+    <div class="clock calm"><div class="clock-head"><span class="phase"></span><span class="wanted"></span><span class="bank"></span></div><div class="clock-row"><span class="clock-time"></span><div class="clock-bar"><div></div></div><span class="clock-rate"></span></div><span class="eta"></span>
+      <div class="heat-row cool"><span class="heat-label"></span><div class="heat-bar"><div></div><span class="tick"></span><span class="tick"></span></div></div>
       <div class="heat-notices"></div></div>
     <div class="top"><span class="hit">!</span><span class="hp-label heart" title="health" aria-label="health">♥</span><div class="health"><div></div></div><span class="hp-text"></span></div>
     <div class="side"><div class="sun"><span class="sun-icon">☀</span><span class="sun-time"></span><span class="sun-text"></span><div class="sun-bar"><div></div></div></div><div class="loot-total"><div class="lt-title"></div><div class="lt-detail"></div></div><div class="boost"><span class="boost-text"></span><div class="boost-bar"><div></div></div></div><div class="carry"></div><div class="saddlebag"></div><div class="horse-call"></div></div>
@@ -180,12 +190,15 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
   const debug = q('.debug'), phase = q('.phase'), bar = q<HTMLDivElement>('.health > div'),
     lootEl = q('.loot-total'), lootTitle = q('.lt-title'), lootDetail = q('.lt-detail'),
     hpText = q('.hp-text'), carryEl = q('.carry'), horseEl = q('.horse-call'), invEl = q('.inv'), prompt = q('.prompt'), notice = q('.notice'), controls = q('.controls');
+  const eta = q('.eta');
   const wantedEl = q('.wanted'), bankEl = q('.bank'), bagEl = q('.saddlebag');
   const clock = q('.clock'), clockTime = q('.clock-time'), clockFill = q<HTMLDivElement>('.clock-bar > div'), clockRate = q('.clock-rate');
   const sunEl = q('.sun'), sunIcon = q('.sun-icon'), sunTime = q('.sun-time'), sunText = q('.sun-text'), sunFill = q<HTMLDivElement>('.sun-bar > div'), daylight = q<HTMLDivElement>('.daylight');
   const boostEl = q('.boost'), boostText = q('.boost-text'), boostFill = q<HTMLDivElement>('.boost-bar > div');
   const ask = q('.ask'), askTitle = q('.ask-title'), askBar = q('.ask-bar'), askFill = q<HTMLDivElement>('.ask-bar > div'), askHint = q('.ask-hint');
-  const heatRow = q('.heat-row'), heatLabel = q('.heat-label'), heatFill = q<HTMLDivElement>('.heat-bar > div'), heatNotices = q('.heat-notices'), edge = q('.edge');
+  const heatRow = q('.heat-row'), heatLabel = q('.heat-label'), heatFill = q<HTMLDivElement>('.heat-bar > div'), heatBar = q<HTMLDivElement>('.heat-bar'), heatNotices = q('.heat-notices'), edge = q('.edge');
+  const heatTicks = Array.from(root.querySelectorAll<HTMLElement>('.heat-bar > .tick'));
+  const placeEl = q('.place'), placeTitle = q('.place-title'), placeSub = q('.place-sub');
   const setClass = (el: HTMLElement, cls: string) => { if (el.className !== cls) el.className = cls; };
   // Only touch the DOM when a value changes.
   let last: Partial<HudState> = {};
@@ -266,20 +279,25 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
       set(controls, s.controls);
       // The panel always shows the phase; the countdown and heat appear under it during a run.
       clock.querySelector<HTMLElement>('.clock-row')!.style.display = s.clock ? '' : 'none';
+      eta.style.display = s.eta ? '' : 'none';
+      if (s.eta) set(eta, s.eta);
       if (s.clock) {
         const share = s.clock.total > 0 ? Math.max(0, Math.min(1, s.clock.sec / s.clock.total)) : 0;
         setClass(clock, `clock ${clockStep(share)}`);
         clockFill.style.width = `${share * 100}%`;
         set(clockTime, clockText(s.clock.sec));
-        set(clockRate, s.clock.to ? `to ${s.clock.to}` : drainText(s.clock.rate));
-        setClass(clockRate, `clock-rate${s.clock.to ? ' town' : s.clock.rate >= 1.5 ? ' faster' : s.clock.rate > 1.001 ? ' fast' : ''}`);
-        clockFill.style.setProperty('--tr-stripe-sec', `${(1 / s.clock.rate).toFixed(3)}s`);
+        set(clockRate, s.clock.to ? `to ${s.clock.to}` : '');
+        setClass(clockRate, `clock-rate${s.clock.to ? ' town' : ''}`);
       }
       heatRow.style.display = s.heat ? '' : 'none';
       if (s.heat) {
-        const band = heatBand(s.heat.now, s.heat.max);
+        const { cfg } = s.heat;
+        const band = heatBand(s.heat.now, cfg);
         setClass(heatRow, `heat-row ${band}`);
-        heatFill.style.width = `${Math.max(0, Math.min(100, (s.heat.now / s.heat.max) * 100))}%`;
+        heatFill.style.width = `${Math.max(0, Math.min(100, (s.heat.now / cfg.maxHeat) * 100))}%`;
+        // The ticks and the band colours behind the fill follow heat.bandEdgeShares.
+        heatTicks.forEach((t, i) => { t.style.left = `${(cfg.bandEdgeShares[i] ?? 1) * 100}%`; });
+        cfg.bandEdgeShares.forEach((e, i) => heatBar.style.setProperty(`--e${i}`, `${e * 100}%`));
         set(heatLabel, `HEAT ${Math.round(s.heat.now)} · ${band}`);
       }
       const notices = s.heatNotices.join('\n');
@@ -288,6 +306,12 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
         heatNotices.replaceChildren(...s.heatNotices.map((t) => Object.assign(document.createElement('div'), { textContent: t })));
       }
       if (last.alarm !== s.alarm) edge.classList.toggle('on', s.alarm);
+      placeEl.style.display = s.place && s.place.alpha > 0 ? '' : 'none';
+      if (s.place) {
+        set(placeTitle, s.place.title); set(placeSub, s.place.sub);
+        const a = s.place.alpha.toFixed(2);
+        if (placeEl.style.opacity !== a) placeEl.style.opacity = a;
+      }
       debug.style.display = s.debug === null ? 'none' : '';
       if (s.debug !== null) set(debug, s.debug);
       last = s;

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "start-aboard",
+  "extends": "alpha-default",
+  "variants": {
+    "trainMix": "all-mail"
+  },
+  "values": {
+    "playtest": { "startAboard": true }
+  }
+}

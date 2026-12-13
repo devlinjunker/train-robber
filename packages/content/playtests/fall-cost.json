@@ -2,18 +2,29 @@
   "schemaVersion": 1,
   "id": "fall-cost",
   "title": "What falling off the train costs",
-  "question": "From PR #35 (question 8): a rock knocking you off costs failure damage and half your loot, but the doors stay open. Should a fall cost less than being caught (keep the loot), the same, or all of it?",
+  "question": "From PR #35 (question 8): a rock knocking you off costs failure damage and half your loot, but the doors stay open. Falling off a roof (bad jump or slip) costs the same. Should a fall cost less than being caught (keep the loot), the same, or all of it?",
   "pr": 35,
+  "base": {
+    "preset": "fall-test",
+    "set": {
+      "trains.mail-express.guards.perCar": 0
+    },
+    "map": "rock-cut"
+  },
   "setups": [
     {
       "id": "half",
-      "name": "Lose half"
+      "name": "Lose half",
+      "set": {
+        "ai.roofFallLootShare": 0.5
+      }
     },
     {
       "id": "none",
       "name": "Keep the loot",
       "set": {
-        "ai.fellLootShare": 0
+        "ai.fellLootShare": 0,
+        "ai.roofFallLootShare": 0
       }
     },
     {
@@ -29,5 +40,7 @@
     "lootCarried",
     "banked",
     "damage"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "A rock knocking you off the side can still cost half, but falling off the roof (a bad jump or a slip) should cost all of it, otherwise it's kinda an easy way to escape from the train (Devlin, issue #85, 2026-12-10; replaces the PR #61 answer \"half seems like a good compromise\"). New setting ai.roofFallLootShare, 1 by default; ai.fellLootShare (rocks) stays 0.5."
 }

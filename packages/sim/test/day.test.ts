@@ -48,16 +48,17 @@ describe('day clock', () => {
     expect(of(ev, 'CommandRejected')[0]?.reason).toBe('nightfall');
   });
 
-  it('when the grace runs out the day ends where you are and half the saddlebag is lost', () => {
+  it('when the grace runs out the day ends where you are, unhealed, and half the saddlebag is lost', () => {
     const sim = setup(withDay());
     run(sim, 120);
     me(sim).saddlebag = { value: 101, items: 3, runs: 1 };
+    me(sim).health = 40;
     const h = S(sim).world.horses[0]!;
     const at = { x: h.x, y: h.y };
     const ev = run(sim, 60);
     expect(of(ev, 'SaddlebagLost')).toEqual([{ type: 'SaddlebagLost', tick: 179, player: 1, value: 50, items: 2, cause: 'nightfall' }]);
     expect(of(ev, 'DayEnded')).toEqual([{ type: 'DayEnded', tick: 179, player: 1, day: 1, cause: 'nightfall', onRun: false }]);
-    expect(me(sim)).toMatchObject({ day: 2, dayTicks: 0, saddlebag: { value: 51, items: 1, runs: 1 } });
+    expect(me(sim)).toMatchObject({ day: 2, dayTicks: 0, health: 40, saddlebag: { value: 51, items: 1, runs: 1 } });
     expect({ x: h.x, y: h.y }).toEqual(at);
   });
 
