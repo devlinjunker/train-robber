@@ -599,7 +599,9 @@ export const GameSchema = z.object({
   /**
    * Making camp (stakes PR, Devlin 2026-11-12). With `atCamp`, a run that would bank its loot
    * (extracted, cashed out, caught) puts it in your saddlebag instead. Hold C on a stopped horse with
-   * no run on for `campHoldSec` to make camp where you are: it banks the saddlebag and ends the day.
+   * no run on for `campHoldSec` to make camp where you are: it ends the day and (with `campStash`)
+   * moves the saddlebag into the stash for a supplies fee, or else banks it. At a town the same hold
+   * takes the stage home (`stageHome`), which banks the saddlebag and the stash.
    * You must be `campDistanceTiles` plus `campDistancePerWantedTiles` per wanted level off the line
    * (times `coverDistanceScale` in cover), and the train you robbed must not see you. Until you camp,
    * dying loses the saddlebag and each hard crash spills `crashSpillShare` of it. Off: loot banks at the run's end.
@@ -631,6 +633,27 @@ export const GameSchema = z.object({
     crashSpillShare: fraction,
     /** Only a crash this hard or harder (speed lost, tiles/s) spills the saddlebag; softer knocks keep it. */
     crashSpillMinImpactTilesPerSec: z.number().min(0),
+    /**
+     * Making camp moves the saddlebag into the stash instead of banking it (Devlin, 2026-12-13,
+     * camping doc rule 1): the stash is safe from crashes and throw-offs but lost if you die, and
+     * banks only when you take the stage home from a town. Off: making camp banks, as before. On a
+     * map with no towns there is no stage, so making camp banks the stash too.
+     */
+    campStash: z.boolean(),
+    /** Supplies for a night at camp, paid out of the stash (all of it, if the stash is short). */
+    campFee: z.number().min(0),
+    /** Extra supplies fee per wanted level (a bounty will replace this later). */
+    campFeePerWanted: z.number().min(0),
+    /** Making camp refills health (the old rule). Off (camping doc rule 2): health carries into the next day. */
+    campHeals: z.boolean(),
+    /**
+     * Hold C on a stopped horse at a town to take the stage home (camping doc rule 3; a stand-in
+     * until towns get a station building): banks the saddlebag and the stash, refills health and
+     * ends the day there.
+     */
+    stageHome: z.boolean(),
+    /** A rider this close to a town (its spot on the line) can take the stage home. */
+    stageTownTiles: positive,
   }).strict(),
   cashOut: z.object({
     /** F on the horse during a run cashes out. */

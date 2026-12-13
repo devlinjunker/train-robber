@@ -6,6 +6,7 @@
 import type { GameState, PlayerState, SimConfig, SimEvent } from '../types';
 import { Terrain, terrainAt, type WorldMap } from '../world/map';
 import { carPosesOf } from '../world/trains';
+import { trackAt } from '../world/track';
 import { isPractice, runWantedLevel } from './outcome';
 
 interface BankCtx {
@@ -88,10 +89,10 @@ export function campDistance(config: SimConfig, wantedLevel: number, cover: bool
 }
 
 /** What the HUD shows about camping here: the distance off the line, the distance needed, cover, and whether the robbed train sees you. */
-export function campView(state: GameState, map: WorldMap, config: SimConfig, p: PlayerState): { distance: number; need: number; cover: boolean; seen: boolean; ground: boolean } {
+export function campView(state: GameState, map: WorldMap, config: SimConfig, p: PlayerState): { distance: number; need: number; cover: boolean; seen: boolean; ground: boolean; town: string | null; fee: number } {
   const { x, y } = riderPos(state, p);
   const cover = inCover(map, config, x, y);
-  return { distance: distanceToLine(map, x, y), need: campDistance(config, runWantedLevel(state, config), cover), cover, seen: trainSees(state, map, config, x, y, p, cover), ground: campGround(map, config, x, y) };
+  return { distance: distanceToLine(map, x, y), need: campDistance(config, runWantedLevel(state, config), cover), cover, seen: trainSees(state, map, config, x, y, p, cover), ground: campGround(map, config, x, y), town: stageTown(state, map, config, p), fee: campStashes(map, config) ? campFee(state, config) : 0 };
 }
 
 /** The train you last robbed sees you: one of its cars within `bank.trainSightTiles`, unless you are in cover. */
@@ -101,10 +102,38 @@ function trainSees(state: GameState, map: WorldMap, config: SimConfig, x: number
   return carPosesOf(state, map, config, p.robbedTrain).some((c) => (c.x - x) ** 2 + (c.y - y) ** 2 <= r2);
 }
 
-/** Whether `p` can make camp here and now: null, or why not. */
+/**
+ * The town a rider is at, for the stage home (`bank.stageHome`): the first town whose spot on the
+ * line is within `bank.stageTownTiles`; null when none is, or the stage is off.
+ */
+export function stageTown(state: GameState, map: WorldMap, config: SimConfig, p: PlayerState): string | null {
+  const b = config.values.bank;
+  if (!b.stageHome || !map.towns.length) return null;
+  const { x, y } = riderPos(state, p);
+  for (const t of map.towns) {
+    const route = map.routes.get(t.route);
+    if (!route) continue;
+    const at = trackAt(route, t.d);
+    if ((at.x - x) ** 2 + (at.y - y) ** 2 <= b.stageTownTiles ** 2) return t.id;
+  }
+  return null;
+}
+
+/** Whether making camp stashes (`bank.campStash`, on a map with towns to bank at) rather than banks. */
+export const campStashes = (map: WorldMap, config: SimConfig) => config.values.bank.campStash && map.towns.length > 0;
+
+/** The supplies fee for a night at camp: `bank.campFee` plus `campFeePerWanted` per wanted level. */
+export function campFee(state: GameState, config: SimConfig): number {
+  const b = config.values.bank;
+  return Math.max(0, Math.round(b.campFee + b.campFeePerWanted * runWantedLevel(state, config)));
+}
+
+/** Whether `p` can make camp here and now (or, at a town, take the stage home): null, or why not. */
 export function campCheck(state: GameState, map: WorldMap, config: SimConfig, p: PlayerState): CampRefusal | null {
   if (state.run) return 'run active';
   if (!mounted(state, p)) return 'not mounted';
+  // At a town C takes the stage home: no distance, ground or sight rules, just stop.
+  if (stageTown(state, map, config, p)) return (horseOf(state, p)?.speed ?? 0) > config.values.bank.campStopSpeedTilesPerSec ? 'moving' : null;
   if (p.campedAt) return 'already camped';
   // The place first, then the stop: a moving rider is told whether this spot would do.
   const v = campView(state, map, config, p);
@@ -150,17 +179,33 @@ export function campCommand(ctx: BankCtx, p: PlayerState, held: boolean): void {
  * PersistentChanged (`banked`) follows, so the host saves. Practice runs (`wanted.forceLevel`) save
  * nothing. An empty saddlebag banks nothing and emits nothing.
  */
-export function bankSaddlebag(ctx: BankCtx, p: PlayerState): void {
+export function bankSaddlebag(ctx: BankCtx, p: PlayerState, place = 'camp'): void {
   const { state, config } = ctx;
-  const bag = p.saddlebag;
-  if (bag.value <= 0 && bag.items <= 0) return;
+  // The stash banks with the saddlebag (taking the stage home, or camp where nothing stashes).
+  const bag = { value: p.saddlebag.value + p.stash.value, items: p.saddlebag.items + p.stash.items, runs: p.saddlebag.runs + p.stash.runs };
+  p.stash = emptySaddlebag();
+  if (bag.value <= 0 && bag.items <= 0) { p.saddlebag = emptySaddlebag(); return; }
   const practice = isPractice(config);
   const before = state.persistent;
   const after = practice ? before : { ...before, bank: before.bank + bag.value, lifetimeEarned: before.lifetimeEarned + bag.value };
   p.saddlebag = emptySaddlebag();
-  ctx.emit({ type: 'LootBanked', tick: state.tick, player: p.id, value: bag.value, items: bag.items, runs: bag.runs, place: 'camp', ...(practice ? { practice: true as const } : {}) });
+  ctx.emit({ type: 'LootBanked', tick: state.tick, player: p.id, value: bag.value, items: bag.items, runs: bag.runs, place, ...(practice ? { practice: true as const } : {}) });
   state.persistent = after;
   ctx.emit({ type: 'PersistentChanged', tick: state.tick, outcome: 'banked', before, after: { ...after }, ...(practice ? { practice: true as const } : {}) });
+}
+
+/**
+ * Making camp with `bank.campStash`: the saddlebag goes into the stash, then the night's supplies
+ * (`campFee`) are paid out of the stash, as much as it holds. LootStashed says what happened.
+ */
+export function stashSaddlebag(ctx: BankCtx, p: PlayerState): void {
+  const bag = p.saddlebag, s = p.stash;
+  const fee = campFee(ctx.state, ctx.config);
+  const total = s.value + bag.value;
+  const paid = Math.min(fee, total);
+  p.stash = { value: total - paid, items: s.items + bag.items, runs: s.runs + bag.runs };
+  p.saddlebag = emptySaddlebag();
+  ctx.emit({ type: 'LootStashed', tick: ctx.state.tick, player: p.id, value: bag.value, items: bag.items, fee, paid, stash: p.stash.value });
 }
 
 /** A riding crash spills `bank.crashSpillShare` of the saddlebag: that share of its value (rounded down) and of its items (rounded up). */
@@ -174,9 +219,11 @@ export function spillSaddlebag(ctx: BankCtx, p: PlayerState): void {
   ctx.emit({ type: 'SaddlebagLost', tick: ctx.state.tick, player: p.id, value, items, cause: 'crash' });
 }
 
-/** Dying loses the whole saddlebag. */
+/** Dying loses the whole saddlebag, and the stash with it. */
 export function loseSaddlebag(ctx: BankCtx, p: PlayerState): void {
-  const bag = p.saddlebag;
+  const bag = p.saddlebag, s = p.stash;
   p.saddlebag = emptySaddlebag();
+  p.stash = emptySaddlebag();
   if (bag.value > 0 || bag.items > 0) ctx.emit({ type: 'SaddlebagLost', tick: ctx.state.tick, player: p.id, value: bag.value, items: bag.items, cause: 'died' });
+  if (s.value > 0 || s.items > 0) ctx.emit({ type: 'StashLost', tick: ctx.state.tick, player: p.id, value: s.value, items: s.items });
 }

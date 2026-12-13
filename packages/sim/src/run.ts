@@ -2,7 +2,7 @@
 // Phase 1 has one player per run, so the run's phase is that player's phase.
 import { nextInt, runSeed, seedRng } from './rng';
 import { applyOutcome, decayWanted, isPractice, lootMultiplier, runWantedLevel } from './rules/outcome';
-import { bankSaddlebag, loseSaddlebag, riderPos, spillSaddlebag, stash } from './rules/bank';
+import { bankSaddlebag, campStashes, loseSaddlebag, riderPos, spillSaddlebag, stageTown, stash, stashSaddlebag } from './rules/bank';
 import { countdownExpired, HEAT_SOURCES, heatRollChance, heatRollValue, lineClock, lineClockSec, raiseHeat, raiseHeatFor, runCountdownSec } from './rules/heat';
 import type { Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
 import { advanceMeter, boardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
@@ -209,7 +209,7 @@ export function remount(state: GameState, p: PlayerState, x: number, y: number, 
  * refill it anyway; the day still counts. Saved runs from in-place cancels belong to the day that
  * ended. Then the `wanted.decay` rule runs for the new day (phase 2 M6b).
  */
-function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'camp' | 'endDay' = 'died'): void {
+function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'camp' | 'home' | 'endDay' = 'died'): void {
   const { state, config } = ctx;
   const tick = state.tick;
   // Whatever was riding in the saddlebag is lost with you (stakes PR).
@@ -218,7 +218,8 @@ function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'ca
   const quiet = !p.wantedGainedToday;
   delete p.wantedGainedToday;
   p.day += 1;
-  p.health = ctx.config.values.health.max;
+  // Camps don't heal (`bank.campHeals` off, camping doc rule 2): health carries into the new day.
+  if (cause !== 'camp' || config.values.bank.campHeals) p.health = config.values.health.max;
   p.hitCooldownTicks = 0;
   p.lastHitDamage = 0;
   p.resumeRuns = [];
@@ -261,13 +262,24 @@ export function rollHeat(state: GameState, config: SimConfig, outcome: RunOutcom
 }
 
 /**
- * Making camp where you are (Devlin, 2026-11-12, stakes PR; `campSystem` says when): the saddlebag
- * banks, then the day ends there, refilling health and starting the next day, as a death does but
- * without the losses. The rider stays at camp (`campedAt`) until they ride off or commit.
+ * Making camp where you are (Devlin, 2026-11-12, stakes PR; `campSystem` says when), then ending
+ * the day there. With `bank.campStash` (camping doc, 2026-12-13) the saddlebag goes into the stash
+ * and the night's supplies are paid from it, and health only refills with `bank.campHeals`; else the
+ * saddlebag banks. At a town (`bank.stageHome`) the rider takes the stage home instead: the
+ * saddlebag and stash bank and health refills. The rider stays at camp (`campedAt`) until they ride
+ * off or commit.
  */
 export function makeCamp(ctx: RunCtx, p: PlayerState): void {
   if (ctx.state.run) return;
-  bankSaddlebag(ctx, p);
+  // At a town, C takes the stage home: everything banks, health refills, the day ends there.
+  const town = stageTown(ctx.state, ctx.map, ctx.config, p);
+  if (town) {
+    bankSaddlebag(ctx, p, town);
+    newDay(ctx, p, false, 'home');
+    return;
+  }
+  if (campStashes(ctx.map, ctx.config)) stashSaddlebag(ctx, p);
+  else bankSaddlebag(ctx, p);
   newDay(ctx, p, false, 'camp');
   p.campedAt = riderPos(ctx.state, p);
 }

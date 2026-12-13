@@ -54,7 +54,7 @@ export interface HudState {
   boost?: { state: 'ready' | 'active' | 'cooldown'; share: number; text: string } | null;
   /** Just off the train with loot (extracted or got away): the total banked, top right, for `hud.lootTotalSec`; null hides it. */
   lootTotal?: { title: string; detail: string } | null;
-  /** Stakes PR: loot riding in the saddlebag and where to bank it; null hides it. */
+  /** Stakes PR: loot riding in the saddlebag and waiting in the stash, a line each; null hides it. */
   saddlebag?: { text: string } | null;
   /** Entering a stretch of an open line (G10a): its name and kind of land, fading in and out; null hides it. */
   place?: { title: string; sub: string; alpha: number } | null;
@@ -74,7 +74,7 @@ const CSS = `
 /* On narrow screens the countdown panel spans the top, so health and carry drop below it. */
 @media (max-width: 1000px) { .tr-hud .top { top: 118px; } .tr-hud .side { top: 158px; } }
 .tr-hud .carry { background: rgba(0,0,0,.55); padding: 4px 12px; border-radius: 8px; font-weight: 700; }
-.tr-hud .saddlebag { background: rgba(70,45,10,.8); padding: 4px 12px; border-radius: 8px; font-weight: 700; color: #ffd27a; }
+.tr-hud .saddlebag { background: rgba(70,45,10,.8); padding: 4px 12px; border-radius: 8px; font-weight: 700; color: #ffd27a; white-space: pre-line; }
 .tr-hud .heart { color: #ff5a4e; font-size: 18px; line-height: 1; }
 .tr-hud .inv { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 auto 8px; max-width: min(92vw, 900px); }
 .tr-hud .inv-title { flex-basis: 100%; font-size: 12px; opacity: .85; text-shadow: 0 1px 2px #000; }

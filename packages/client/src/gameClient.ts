@@ -438,7 +438,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Stakes PR: a bank place's name on screen, and what a run's end did with the loot.
   const bonusText = (m: number) => m > 1 ? ` (x${Math.round(m * 100) / 100} wanted bonus)` : '';
   const tookText = (e: Extract<SimEvent, { type: 'RunEnded' }>) => e.stashed > 0
-    ? `$${e.stashed} in your saddlebag${bonusText(e.lootMultiplier)}: get well off the line and hold C to make camp and bank it`
+    ? `$${e.stashed} in your saddlebag${bonusText(e.lootMultiplier)}: get well off the line and hold C to make camp and stash it`
     : `$${e.cashOut} ${e.practice ? '(practice: not banked)' : 'banked'}${bonusText(e.lootMultiplier)}`;
   const lootTotalSec = config.values.hud.lootTotalSec;
   const bankAtCamp = config.values.bank.atCamp;
@@ -449,7 +449,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     const h = sim.state.world.horses[0]!;
     return isoWorld.obstacleAt(h.x, h.y, HORSE_RADIUS + 0.25);
   };
-  let dayEndCause: 'died' | 'camp' | 'endDay' = 'died';
+  let dayEndCause: 'died' | 'camp' | 'home' | 'endDay' = 'died';
+  let campNight: Extract<SimEvent, { type: 'LootStashed' }> | null = null;
   const noticeFor = (e: SimEvent) => {
     if (e.type === 'CommandRejected' && e.command === 'camp') {
       const v = campView(sim.state, sim.map, config, sim.state.players[0]!);
@@ -512,15 +513,24 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const kept = caughtTook && caughtTook.cashOut + caughtTook.stashed > 0 ? `, ${tookText(caughtTook)}` : ', loot lost';
       show(`Caught: thrown off and the doors shut. Run over${kept}${e.practice ? ' (practice: nothing saved)' : d ? `, wanted level ${d > 0 ? '+' : ''}${d}` : ''}`, 'bad', 3500);
     }
-    // Stakes PR: the saddlebag banks at a camp or town, spills in crashes and is lost if you die.
+    // Stakes PR: the saddlebag stashes at camp and banks on the stage home, spills in crashes and is lost if you die.
     else if (e.type === 'LootBanked') {
-      show(`Banked $${e.value} at camp${e.practice ? ' (practice: not saved)' : ''}`, 'good', 3500);
+      show(`Banked $${e.value} ${e.place === 'camp' ? 'at camp' : `taking the stage home from ${townName(e.place)}`}${e.practice ? ' (practice: not saved)' : ''}`, 'good', 3500);
       lootTotal = { title: `BANKED: $${e.value}`, detail: `${e.items} item${e.items === 1 ? '' : 's'} from ${e.runs} robber${e.runs === 1 ? 'y' : 'ies'}`, at: performance.now() };
     }
     else if (e.type === 'SaddlebagLost') show(e.cause === 'crash' ? `Crash! $${e.value} spilled from your saddlebag` : `Your saddlebag ($${e.value}) is lost with you`, 'bad', 2500);
+    else if (e.type === 'LootStashed') campNight = e;
+    else if (e.type === 'StashLost') show(`Your stash ($${e.value}) is lost with you`, 'bad', 3000);
     else if (e.type === 'DayEnded') dayEndCause = e.cause;
     else if (e.type === 'DayStarted') {
-      if (dayEndCause === 'camp') show(`Made camp: health refilled. Day ${e.day} starts`, 'good', 4000);
+      if (dayEndCause === 'camp') {
+        const n = campNight;
+        campNight = null;
+        const heal = config.values.bank.campHeals ? 'health refilled' : `camps don't heal (health ${Math.round(e.health)})`;
+        const night = !n ? '' : `${n.value > 0 ? `$${n.value} into your stash, ` : ''}supplies -$${n.paid}${n.paid < n.fee ? ' (all you had)' : ''}, stash $${n.stash} (lost if you die). `;
+        show(`Made camp: ${night}${heal}. Day ${e.day} starts`, n && n.paid < n.fee ? 'warn' : 'good', 5000);
+      }
+      else if (dayEndCause === 'home') show(`Took the stage home: everything banked, health refilled. Day ${e.day} starts`, 'good', 4500);
       else if (dayEndCause === 'endDay') show(`Day ended (K): day ${e.day} starts, health refilled`, 'info', 3000);
       else show(`You died: day ${e.day} starts back at the spawn, health refilled`, 'bad', 3500);
     }
@@ -1058,7 +1068,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       if (run) carriedCount = carried.length;
       // Thrown off with loot: F gets away with it (cashOut).
       const cashHint = (phase === 'approach' || phase === 'boarding') && carried.length > 0 && config.values.cashOut.enabled
-        ? bankAtCamp ? `F: ride off with $${carriedValue(config, carried)} (bank it when you make camp)` : `F: get away with $${carriedValue(config, carried)}` : '';
+        ? bankAtCamp ? `F: ride off with $${carriedValue(config, carried)} (stash it when you make camp)` : `F: get away with $${carriedValue(config, carried)}` : '';
       // Making camp (stakes PR): off a run on the horse, whether you can camp here, and the hold's progress.
       const campHere = bankAtCamp && !s.run && physical ? campView(s, sim.map, config, player) : null;
       const campWhy = campHere ? campCheck(s, sim.map, config, player) : null;
@@ -1067,12 +1077,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         : campWhy === 'too close to the line' ? `Too close to the line to camp (${Math.floor(campHere.distance)} of ${Math.ceil(campHere.need)} tiles${campHere.cover ? ', in cover' : ''})`
           : campWhy === 'train sees you' ? 'The train you robbed can see you'
             : campWhy === 'bad ground' ? 'Too wet to camp here: find dry ground'
-            : campWhy === 'moving' ? 'Safe to camp here: stop and hold C' : campWhy ? '' : 'Safe to camp: hold C';
+            : campHere.town ? (campWhy === 'moving' ? `${townName(campHere.town)}: stop and hold C to take the stage home` : campWhy ? '' : `${townName(campHere.town)}: hold C to take the stage home (bank everything, heal)`)
+            : campWhy === 'moving' ? `Safe to camp here: stop and hold C${campHere.fee ? ` (supplies $${campHere.fee})` : ''}` : campWhy ? '' : `Safe to camp: hold C${campHere.fee ? ` (supplies $${campHere.fee})` : ''}`;
       const switchPrompt = candidate && phase !== 'idle' && !commitAsk ? `${basePrompt}  ·  Tab: switch to the outlined train` : basePrompt;
       const prompt = [switchPrompt, cashHint, phase === 'idle' ? campHint : ''].filter(Boolean).join('  ·  ');
-      const bag = player.saddlebag;
-      const saddlebag = bankAtCamp && bag.value > 0
-        ? { text: `SADDLEBAG $${bag.value}  ·  ${!campHere ? 'make camp to bank it' : campWhy === 'too close to the line' ? `too close to the line (${Math.floor(campHere.distance)}/${Math.ceil(campHere.need)})` : campWhy === 'train sees you' ? 'the train can see you' : campWhy === 'bad ground' ? 'too wet to camp' : campWhy === 'already camped' ? 'camped here' : !campWhy || campWhy === 'moving' ? 'safe to camp' : 'make camp to bank it'}` }
+      const bag = player.saddlebag, stashed = player.stash.value;
+      const bagWhere = !campHere ? 'make camp to stash it' : campHere.town ? 'stage home here' : campWhy === 'too close to the line' ? `too close to the line (${Math.floor(campHere.distance)}/${Math.ceil(campHere.need)})` : campWhy === 'train sees you' ? 'the train can see you' : campWhy === 'bad ground' ? 'too wet to camp' : campWhy === 'already camped' ? 'camped here' : !campWhy || campWhy === 'moving' ? 'safe to camp' : 'make camp to stash it';
+      // Two numbers (camping doc rule 1): what rides with you, and what waits at camp to bank in town.
+      const saddlebag = bankAtCamp && (bag.value > 0 || stashed > 0)
+        ? { text: [bag.value > 0 ? `SADDLEBAG $${bag.value}  ·  ${bagWhere}` : '', stashed > 0 ? `STASH $${stashed}  ·  ${campHere?.town ? 'stage home here' : 'bank it: stage home from a town'}` : ''].filter(Boolean).join('\n') }
         : null;
       const weight = carriedWeight(config, carried);
       const carry = run ? {

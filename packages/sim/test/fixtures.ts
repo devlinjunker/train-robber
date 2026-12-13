@@ -126,7 +126,7 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
       // Heat rolls and decay are off here so earlier tests keep their wanted levels; the M6b tests turn them on.
       wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'none', decayPerDay: 1, practiceMoves: false, lootBonusPerLevel: 0 },
       // Banking at run end, as before the stakes PR; bank tests turn `atCamp` on.
-      bank: { atCamp: false, campHoldTicks: 180, campStopSpeedTilesPerSec: 1, campLeaveTiles: 10, campDistanceTiles: 40, campDistancePerWantedTiles: 10, coverDistanceScale: 0.5, coverRadiusTiles: 3, coverMinTiles: 6, campGroundRadiusTiles: 2, trainSightTiles: 40, crashSpillShare: 0.25, crashSpillMinImpactTilesPerSec: 6 },
+      bank: { atCamp: false, campHoldTicks: 180, campStopSpeedTilesPerSec: 1, campLeaveTiles: 10, campDistanceTiles: 40, campDistancePerWantedTiles: 10, coverDistanceScale: 0.5, coverRadiusTiles: 3, coverMinTiles: 6, campGroundRadiusTiles: 2, trainSightTiles: 40, crashSpillShare: 0.25, crashSpillMinImpactTilesPerSec: 6, campStash: false, campFee: 0, campFeePerWanted: 0, campHeals: true, stageHome: false, stageTownTiles: 30 },
       outcomePolicy: {
         died: { bankRunLoot: false, wantedDelta: 0, heatRoll: false, bankLossFraction: 0, reset: [] },
         cancelled: { bankRunLoot: false, wantedDelta: 0, heatRoll: false },

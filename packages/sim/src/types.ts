@@ -147,9 +147,9 @@ export type SimEvent =
   | { type: 'HeatChanged'; tick: number; heat: number; delta: number; cause: HeatCause }
   /**
    * The day ends: health ran out (`died`; `onRun` when a run was on, which also ends `died`), or the
-   * rider made camp off a run (`camp`, stakes PR), or the debug End day key (`endDay`, off a run only).
+   * rider made camp off a run (`camp`, stakes PR), took the stage home from a town (`home`), or the debug End day key (`endDay`, off a run only).
    */
-  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'camp' | 'endDay'; onRun: boolean }
+  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'camp' | 'home' | 'endDay'; onRun: boolean }
   /**
    * At a new day the `wanted.decay` rule took wanted from `from` to `to` (phase 2 M6b). `practice`:
    * the in-session level of a `wanted.practiceMoves` session, so nothing is saved.
@@ -176,10 +176,21 @@ export type SimEvent =
    * (1 + `wanted.lootBonusPerLevel` x the run's wanted level).
    */
   | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; stashed: number; lootMultiplier: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true; town?: string }
-  /** Making camp banked the saddlebag: `value` from `items` items over `runs` robberies; `place` is `camp`. PersistentChanged (`banked`) follows. */
+  /**
+   * Banked the saddlebag and the stash: `value` from `items` items over `runs` robberies. `place` is
+   * `camp` (making camp, without `bank.campStash` or on a map with no towns) or the town the rider took
+   * the stage home from. PersistentChanged (`banked`) follows.
+   */
   | { type: 'LootBanked'; tick: number; player: PlayerId; value: number; items: number; runs: number; place: string; practice?: true }
   /** Saddlebag loot lost on the ride: a crash spilled a share of it, or dying lost all of it. */
   | { type: 'SaddlebagLost'; tick: number; player: PlayerId; value: number; items: number; cause: 'crash' | 'died' }
+  /**
+   * Making camp (`bank.campStash`) moved `value` from the saddlebag into the stash and paid `fee`
+   * for supplies out of it (`paid` is what the stash covered); `stash` is the stash after.
+   */
+  | { type: 'LootStashed'; tick: number; player: PlayerId; value: number; items: number; fee: number; paid: number; stash: number }
+  /** Dying lost the stash too. */
+  | { type: 'StashLost'; tick: number; player: PlayerId; value: number; items: number }
 
   /**
    * A whistle placed the horse behind the train: `delaySec` was drawn from the horse stream, and the
@@ -508,6 +519,11 @@ export interface PlayerState {
    * hard crashes spill some. Not saved across a reload.
    */
   saddlebag: Saddlebag;
+  /**
+   * Loot moved off the horse at camp (`bank.campStash`): safe from crashes and throw-offs, lost if you
+   * die, banked by taking the stage home from a town.
+   */
+  stash: Saddlebag;
   /** C is held to make camp, and for how many ticks it has been held where camping is allowed. */
   campHeld: boolean;
   campHoldTicks: number;
@@ -660,6 +676,7 @@ export interface SimConfig {
       atCamp: boolean; campHoldTicks: number; campStopSpeedTilesPerSec: number; campLeaveTiles: number;
       campDistanceTiles: number; campDistancePerWantedTiles: number; coverDistanceScale: number; coverRadiusTiles: number; coverMinTiles: number; campGroundRadiusTiles: number;
       trainSightTiles: number; crashSpillShare: number; crashSpillMinImpactTilesPerSec: number;
+      campStash: boolean; campFee: number; campFeePerWanted: number; campHeals: boolean; stageHome: boolean; stageTownTiles: number;
     };
     /** `heatRoll`: the run end rolls heat for +`wanted.perHeatRoll` wanted (G37). */
     outcomePolicy: {
