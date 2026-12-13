@@ -4,7 +4,8 @@ import { Container, Graphics } from 'pixi.js';
 import { COMMITTED_COLOUR, flashOn, SWITCH_CANDIDATE_COLOUR, SWITCH_FLASH_SEC, type TrainFocus } from '../cues';
 import { HORSE_RADIUS, WALKER_RADIUS, carEntryPoints, carTemplate, type BoardingCheck, type BoardingState, type CarPose } from '@train-robber/sim';
 import type { SceneContent } from '../iso/worldScene';
-import { CATEGORY_COLOURS, colourOf } from '../iso/interior';
+import { CATEGORY_COLOURS } from '../iso/interior';
+import { colourOf } from '../present/carLayout';
 import { GUARD_STATE_COLOURS, type ConeView, type GuardView } from '../guards';
 import { drawEar, drawEye, drawQuestion, drawTalk } from '../iso/worldScene';
 

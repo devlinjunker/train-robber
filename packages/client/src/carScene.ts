@@ -8,33 +8,15 @@ import { Container, Graphics, Text } from 'pixi.js';
 import type { RenderView } from './render/types';
 import { pixiApp } from './render/pixi/view';
 import type { ResolvedConfig } from '@train-robber/config';
-import { carCatalog, cellOpen, carToWorld, trainWalkerFits, WALKER_RADIUS, type CarPose, type PreparedCar } from '@train-robber/sim';
-import { drawInterior, colourOf } from './iso/interior';
+import { carCatalog, carToWorld, trainWalkerFits, WALKER_RADIUS, type CarPose } from '@train-robber/sim';
+import { drawInterior } from './iso/interior';
+import { colourOf, reachableFrom } from './present/carLayout';
 import { drawCarOutside } from './iso/outside';
 import { boxCorners, drawBox, isoPoly } from './iso/draw';
 import { clampZoom, depthOf, isoX, isoY, keyDirToWorld, stepZoom } from './projection';
 
 const WALK_TILES_PER_SEC = 4;
 const LABEL_STYLE = { fill: '#ffffff', fontSize: 11, fontFamily: 'monospace', stroke: { color: '#000000', width: 3 } } as const;
-
-/** Cells reachable on foot from a cell of a template, as a row-major mask. */
-export function reachableFrom(t: PreparedCar, start: readonly [number, number]): Uint8Array {
-  const { cols, rows } = t.size;
-  const seen = new Uint8Array(cols * rows);
-  if (!cellOpen(t, start[0], start[1])) return seen;
-  const stack: [number, number][] = [[start[0], start[1]]];
-  seen[start[1] * cols + start[0]] = 1;
-  while (stack.length) {
-    const [c, r] = stack.pop()!;
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const nc = c + dc, nr = r + dr;
-      if (!cellOpen(t, nc, nr) || seen[nr * cols + nc]) continue;
-      seen[nr * cols + nc] = 1;
-      stack.push([nc, nr]);
-    }
-  }
-  return seen;
-}
 
 /** Shows the car scene for `?car=<id>`, or a list of car ids when the id is unknown. */
 export function createCarScene(view: RenderView, config: ResolvedConfig, carId: string): void {
