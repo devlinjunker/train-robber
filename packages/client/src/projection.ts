@@ -109,3 +109,54 @@ export function stepRunZoom(zoom: number, dir: 1 | -1, base: number, range = RUN
   const k = dir > 0 ? Math.floor(at + 1e-6) + 1 : Math.ceil(at - 1e-6) - 1;
   return clampRunZoom(base + k * step, base, range);
 }
+
+/** The two ways the world is shown: the isometric view and the top-down debug view (V). */
+export type ProjectionMode = 'iso' | 'topdown';
+
+/** Pixels per tile in the top-down debug view at zoom 1 (as before M4, so zoom values mean the same there). */
+export const TOPDOWN_PX = 24;
+
+/**
+ * How one view maps the world to the screen and back, for one camera. Everything that turns a
+ * screen position or direction into the world (key directions for steering and walking, the
+ * screen's corners for culling and the minimap, a pointer later) or places a cue on screen goes
+ * through this, so a rotated or 3D camera is one more implementation
+ * (docs/architecture/renderer-decoupling-audit.md step 5). No renderer types.
+ */
+export interface ViewProjection {
+  readonly mode: ProjectionMode;
+  /** World (tiles, plus height in tiles) to screen pixels. */
+  worldToScreen(x: number, y: number, z: number): { x: number; y: number };
+  /** Screen pixels to the world point on the ground (z = 0) under them. */
+  screenToWorld(sx: number, sy: number): { x: number; y: number };
+  /** A key direction on screen (-1..1 per axis) as a unit world direction. Zero in, zero out. */
+  keyDirToWorld(dx: number, dy: number): [number, number];
+}
+
+/** The isometric view through `cam`. */
+export function isoProjection(cam: Camera): ViewProjection {
+  return {
+    mode: 'iso',
+    worldToScreen: (x, y, z) => worldToScreen(x, y, z, cam),
+    screenToWorld: (sx, sy) => screenToWorld(sx, sy, cam),
+    keyDirToWorld,
+  };
+}
+
+/** The top-down debug view through `cam`: the world's own axes, `pxPerTile` at zoom 1, height ignored. */
+export function topdownProjection(cam: Camera, pxPerTile = TOPDOWN_PX): ViewProjection {
+  return {
+    mode: 'topdown',
+    worldToScreen: (x, y) => ({ x: (x - cam.x) * pxPerTile * cam.zoom + cam.width / 2, y: (y - cam.y) * pxPerTile * cam.zoom + cam.height / 2 }),
+    screenToWorld: (sx, sy) => ({ x: (sx - cam.width / 2) / (pxPerTile * cam.zoom) + cam.x, y: (sy - cam.height / 2) / (pxPerTile * cam.zoom) + cam.y }),
+    keyDirToWorld: (dx, dy) => {
+      const n = Math.hypot(dx, dy);
+      return n === 0 ? [0, 0] : [dx / n, dy / n];
+    },
+  };
+}
+
+/** The projection for a view mode through `cam`. */
+export function viewProjection(mode: ProjectionMode, cam: Camera): ViewProjection {
+  return mode === 'iso' ? isoProjection(cam) : topdownProjection(cam);
+}

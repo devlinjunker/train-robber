@@ -12,10 +12,10 @@ import {
   lineTime,
 } from '@train-robber/sim';
 import type { MapDef, ResolvedConfig, SceneryDef } from '@train-robber/config';
-import { InputMapper, KeyboardSource, worldDirToCar, type MapContext, type ViewAction } from './input';
+import { InputMapper, KeyboardSource, WheelSource, worldDirToCar, type MapContext, type ViewAction } from './input';
 import { Interpolator } from './interp';
 import { follow, FOLLOW_RATE, lookAheadTarget } from './camera';
-import { clampRunZoom, clampZoom, DEFAULT_ZOOM, depthOf, isoX, isoY, keyDirToWorld, RUN_ZOOM_RANGE, screenToWorld, stepRunZoom, stepZoom, worldToScreen, type Camera } from './projection';
+import { clampRunZoom, clampZoom, DEFAULT_ZOOM, depthOf, isoProjection, isoX, isoY, RUN_ZOOM_RANGE, stepRunZoom, stepZoom, TOPDOWN_PX, viewProjection, type Camera } from './projection';
 import { createWorldScene } from './iso/worldScene';
 import { createWorldFacts } from './present/worldFacts';
 import { AutoResolution, FRAME_CAP_FPS, frameCap, GRAPHICS_LABELS, GRAPHICS_PRESETS, graphicsLevel, nextGraphicsLevel, saveFrameCap, saveGraphicsLevel, urlRenderScale } from './graphics';
@@ -40,10 +40,8 @@ import { createStretchTracker, createTownLimitsTracker, stretchAt, type TownZone
 import { SIGN_TOP_Z, townLimitSigns } from './iso/towns';
 import { createTicketPanel } from './poster';
 
-/** Pixels per tile in the top-down debug view at zoom 1 (as before M4, so zoom values mean the same there). */
 export type ViewMode = 'iso' | 'topdown';
 
-const TOPDOWN_PX = 24;
 /**
  * Committing to a train sets the run zoom until the run ends, aboard too (Devlin, 2026-10-10), and
  * the riding zoom comes back after it. Devlin picked 1.75 in the top-down view and 1 in iso;
@@ -275,6 +273,8 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { skipFrameTime = true; });
   // The zoom on screen eases toward `zoom`, so committing, the run ending and zoom keys never jump.
   let shownZoom = zoom;
+  // The camera of the last frame drawn: input reads key directions through its view.
+  let lastCamera: Camera = { x: 0, y: 0, zoom, width: 1, height: 1 };
 
   const items = config.values.items;
   const boostDustParam = Number(params.get('boostDust') ?? 1);
@@ -390,11 +390,11 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   // O toggles the active view's map overlay. The top-down one starts on (it is that view's only
   // terrain); the iso one starts off, since the iso view draws the ground and track itself.
   const keyboard = new KeyboardSource(onView);
-  addEventListener('wheel', (e) => {
-    const z = zoom * (e.deltaY > 0 ? 0.9 : 1 / 0.9);
+  new WheelSource((dir) => {
+    const z = zoom * (dir < 0 ? 0.9 : 1 / 0.9);
     autoZoomTo = null;
     zoom = zoomLocked ? clampRunZoom(z, runZoom(mode), runZoomRange) : Math.max(ridingFloor, clampZoom(z));
-  }, { passive: true });
+  });
   const mapper = new InputMapper();
   const roofCfg = config.values.outside.roof;
   const interp = new Interpolator();
@@ -408,11 +408,8 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     get steering() { return horseCfg.steering; },
     // Aboard (a car frame) WASD walks; on the horse it rides. Extracting is aboard too.
     get aboard() { return sim.state.players[0]!.placement.frame !== 'world'; },
-    keyDirToWorld(dx, dy) {
-      if (mode === 'iso') return keyDirToWorld(dx, dy);
-      const n = Math.hypot(dx, dy);
-      return n === 0 ? [0, 0] : [dx / n, dy / n];
-    },
+    // The active view's projection says which way a key points in the world.
+    keyDirToWorld: (dx, dy) => viewProjection(mode, lastCamera).keyDirToWorld(dx, dy),
     keyDirToCar(dx, dy) {
       // Both views show the car at its real angle in the world, so turn the key's world direction into the car's axes.
       const car = carOf(sim.state.players[0]!.placement.frame);
@@ -884,6 +881,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
       shownZoom *= (viewZoom / shownZoom) ** (1 - Math.exp(-ZOOM_RATE * dt));
       if (Math.abs(shownZoom / viewZoom - 1) < 1e-3) shownZoom = viewZoom;
       const camera: Camera = { x: cam.x, y: cam.y, zoom: shownZoom, width: W, height: H };
+      lastCamera = camera;
 
       const iso = mode === 'iso';
       const inMud = physical && terrainAt(sim.map, horseState.x, horseState.y) === Terrain.Slow;
@@ -894,11 +892,12 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         topdownOverlay.addChild(drawMapOverlay(map, scenery, !overlayGround));
         topdownDrawn = true;
       }
-      let project: (x: number, y: number, z: number) => { x: number; y: number };
+      // World to screen and back for this frame's view (projection.ts): cues, culling and the minimap's view box.
+      const view = viewProjection(mode, camera);
+      const project = view.worldToScreen;
 
       // The ground under the screen's corners, for culling scenery and the minimap's view box.
-      const corners = ([[0, 0], [W, 0], [W, H], [0, H]] as const).map(([sx, sy]) => iso ? screenToWorld(sx, sy, camera)
-        : { x: (sx - W / 2) / (TOPDOWN_PX * shownZoom) + cam.x, y: (sy - H / 2) / (TOPDOWN_PX * shownZoom) + cam.y });
+      const corners = ([[0, 0], [W, 0], [W, H], [0, H]] as const).map(([sx, sy]) => view.screenToWorld(sx, sy));
       if (!iso && overlayGround && topdownOverlay.visible) {
         const xs = corners.map((c) => c.x), ys = corners.map((c) => c.y);
         overlayGround.cull({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
@@ -1073,7 +1072,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
           zooming: shownZoom !== viewZoom,
           zoom: shownZoom,
           cullView: shownZoom > viewZoom ? (() => {
-            const far = ([[0, 0], [W, 0], [W, H], [0, H]] as const).map(([sx, sy]) => screenToWorld(sx, sy, { ...camera, zoom: viewZoom }));
+            const settled = isoProjection({ ...camera, zoom: viewZoom }), far = ([[0, 0], [W, 0], [W, H], [0, H]] as const).map(([sx, sy]) => settled.screenToWorld(sx, sy));
             return { x0: Math.min(...far.map((p) => p.x)), y0: Math.min(...far.map((p) => p.y)), x1: Math.max(...far.map((p) => p.x)), y1: Math.max(...far.map((p) => p.y)) };
           })() : undefined,
         });
@@ -1089,7 +1088,6 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         // A little over the cap: Pixi skips a frame whose whole milliseconds fall short of 1000/maxFPS, so
         // exactly 30 on a 60 Hz screen (33 ms < 33.3 ms) gave 20 fps.
         app.ticker.maxFPS = cap ? cap * 1.06 : 0;
-        project = (x, y, z) => worldToScreen(x, y, z, camera);
       } else {
         // Top-down keeps the world's orientation; aboard, it follows the player's place on the car.
         topdownView.update(cars, {
@@ -1101,7 +1099,6 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         topdown.scale.set(TOPDOWN_PX * shownZoom);
         topdown.pivot.set(cam.x, cam.y);
         topdown.position.set(W / 2, H / 2);
-        project = (x, y) => ({ x: (x - cam.x) * TOPDOWN_PX * shownZoom + W / 2, y: (y - cam.y) * TOPDOWN_PX * shownZoom + H / 2 });
       }
 
       // Trains about to come into view: every car's two ends on screen, against the screen's edges.

@@ -49,23 +49,30 @@ export interface InputSnapshot {
   actions: GameAction[];
 }
 
+/** Where input sources listen: the window in the game, a stand-in in tests. */
+export type InputTarget = Pick<Window, 'addEventListener' | 'removeEventListener'>;
+
 /** Reports held keys and queues pressed actions; no game logic. View actions go to `onView`. */
 export class KeyboardSource {
   private readonly held = new Set<string>();
   private queued: GameAction[] = [];
+  private readonly listeners: [string, (e: KeyboardEvent) => void][];
 
-  constructor(onView: (a: ViewAction) => void, target: Pick<Window, 'addEventListener'> = window) {
-    target.addEventListener('keydown', (e) => {
-      this.held.add(e.code);
-      if (NO_SCROLL.has(e.code)) e.preventDefault();
-      const a = actionFor(e.code, e.shiftKey);
-      if (!a || e.repeat) return;
-      if (GAME_ACTIONS.has(a)) this.queued.push(a as GameAction);
-      else onView(a as ViewAction);
-    });
-    target.addEventListener('keyup', (e) => this.held.delete(e.code));
-    // A key released while the window is unfocused never sends keyup.
-    target.addEventListener('blur', () => this.held.clear());
+  constructor(onView: (a: ViewAction) => void, private readonly target: InputTarget = window) {
+    this.listeners = [
+      ['keydown', (e) => {
+        this.held.add(e.code);
+        if (NO_SCROLL.has(e.code)) e.preventDefault();
+        const a = actionFor(e.code, e.shiftKey);
+        if (!a || e.repeat) return;
+        if (GAME_ACTIONS.has(a)) this.queued.push(a as GameAction);
+        else onView(a as ViewAction);
+      }],
+      ['keyup', (e) => this.held.delete(e.code)],
+      // A key released while the window is unfocused never sends keyup.
+      ['blur', () => this.held.clear()],
+    ];
+    for (const [type, fn] of this.listeners) target.addEventListener(type, fn as EventListener);
   }
 
   /** Forget held keys, e.g. after a modal dialog swallowed their keyup. */
@@ -76,6 +83,26 @@ export class KeyboardSource {
     this.queued = [];
     return { held: this.held, actions };
   }
+
+  /** Stop listening. */
+  dispose(): void {
+    for (const [type, fn] of this.listeners) this.target.removeEventListener(type, fn as EventListener);
+    this.held.clear();
+    this.queued = [];
+  }
+}
+
+/**
+ * The mouse wheel (or a touchpad's two-finger scroll) as zoom steps: `onZoom(1)` to zoom in,
+ * `onZoom(-1)` to zoom out. A view action only, like the zoom keys; it never reaches the sim.
+ */
+export class WheelSource {
+  private readonly fn = (e: WheelEvent) => this.onZoom(e.deltaY > 0 ? -1 : 1);
+  constructor(private readonly onZoom: (dir: 1 | -1) => void, private readonly target: InputTarget = window) {
+    target.addEventListener('wheel', this.fn as EventListener, { passive: true });
+  }
+  /** Stop listening. */
+  dispose(): void { this.target.removeEventListener('wheel', this.fn as EventListener); }
 }
 
 /** What the mapper needs to know about the game and the active view this tick. */
