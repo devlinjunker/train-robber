@@ -4,7 +4,9 @@
 // for checking a layout made in Tiled: 1 cell types, 2 cover, 3 noise, 4 reachable area per entry
 // (press again to step through the entries), 5 loot slots, guard spawns and patrols. Nothing here
 // runs the sim.
-import { Application, Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
+import type { RenderView } from './render/types';
+import { pixiApp } from './render/pixi/view';
 import type { ResolvedConfig } from '@train-robber/config';
 import { carCatalog, cellOpen, carToWorld, trainWalkerFits, WALKER_RADIUS, type CarPose, type PreparedCar } from '@train-robber/sim';
 import { drawInterior, colourOf } from './iso/interior';
@@ -35,7 +37,8 @@ export function reachableFrom(t: PreparedCar, start: readonly [number, number]):
 }
 
 /** Shows the car scene for `?car=<id>`, or a list of car ids when the id is unknown. */
-export function createCarScene(app: Application, config: ResolvedConfig, carId: string): void {
+export function createCarScene(view: RenderView, config: ResolvedConfig, carId: string): void {
+  const app = pixiApp(view);
   const catalog = carCatalog(config);
   const t = catalog.get(carId);
   const cellTypes = config.values.cellTypes;

@@ -30,6 +30,30 @@ module.exports = {
       to: { path: '^(apps/|packages/tools/)' },
     },
     {
+      name: 'apps-no-renderer-libs',
+      comment: 'The host app drives the game through the client and its RenderView; it never imports a renderer library (renderer-decoupling-audit.md step 1).',
+      severity: 'error',
+      from: { path: '^apps/' },
+      to: { path: '(^|node_modules/)(pixi\\.js|three)(/|$)' },
+    },
+    {
+      name: 'render-boundary-no-renderer-libs',
+      comment: 'render/types.ts is the renderer boundary: no Pixi or Three types may leak through it.',
+      severity: 'error',
+      from: { path: '^packages/client/src/render/types\\.ts$' },
+      to: { path: '(^|node_modules/)(pixi\\.js|three)(/|$)' },
+    },
+    {
+      name: 'pixi-only-in-renderer-files',
+      comment: 'A ratchet: only these client files may import pixi.js. Later steps move them under render/pixi/ and shrink the list; never add a file outside render/pixi/ to it (renderer-decoupling-audit.md).',
+      severity: 'error',
+      from: {
+        path: '^packages/client/src/',
+        pathNot: '^packages/client/src/(render/pixi/|iso/|topdown/|(gameClient|carScene|screenOverlay|minimap|lowResPass)\\.ts$)',
+      },
+      to: { path: '(^|node_modules/)pixi\\.js(/|$)' },
+    },
+    {
       name: 'no-circular',
       severity: 'error',
       from: {},

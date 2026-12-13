@@ -1,8 +1,7 @@
 // Replay mode (?replay=<session> or a dropped .commands.log): rebuilds the run from the log header
 // and feeds the logged commands to the sim, drawn by the normal game client. Nothing is logged
 // or recorded while watching.
-import type { Application } from 'pixi.js';
-import { createGameClient, showFatal } from '@train-robber/client';
+import { createGameClient, type RenderView } from '@train-robber/client';
 import { headerWarnings } from '@train-robber/config';
 import { createReplay, eventLogWriter, indexCommandLog, mapHash, parseLog, type CommandLogLine, type HeaderLine, type Replay } from '@train-robber/sim';
 import pkg from '../package.json';
@@ -19,7 +18,7 @@ const VERIFY_BUDGET_MS = 4;
 const VERIFY_SLICE = 30;
 const SEEK_SEC = 5;
 
-export async function bootReplay(app: Application, source: ReplaySource): Promise<void> {
+export async function bootReplay(view: RenderView, source: ReplaySource): Promise<void> {
   let name: string, header: HeaderLine, replay: Replay, warnings: string[];
   let config: ReturnType<typeof configForHeader>;
   try {
@@ -35,9 +34,9 @@ export async function bootReplay(app: Application, source: ReplaySource): Promis
     warnings = [...config.warnings, ...headerWarnings(header, { config, gameVersion: pkg.version, mapHash: mapHash(map), tickRateHz: config.values.sim.tickRateHz })];
     if (!header.mapId) warnings.push(`log names no map, using ${LEGACY_MAP}`);
     replay = createReplay(indexCommandLog(log), { config, map, seed: header.seed, playerIds: header.playerIds, persistent: header.persistentAtStart, ...(header.dayAtStart ? { dayAtStart: header.dayAtStart } : {}) });
-    run(app, { name, header, replay, warnings, config, map, scenery, startTick: source.startTick });
+    run(view, { name, header, replay, warnings, config, map, scenery, startTick: source.startTick });
   } catch (e) {
-    showFatal(app, `Replay: ${(e as Error).message}`);
+    view.showFatal(`Replay: ${(e as Error).message}`);
     addTopLinks();
     throw e;
   }
@@ -62,7 +61,7 @@ interface Ctx {
   startTick: number | null;
 }
 
-function run(app: Application, c: Ctx): void {
+function run(view: RenderView, c: Ctx): void {
   const { replay, header, config } = c;
   const { finalTick, notes } = replay.index;
   const hz = config.values.sim.tickRateHz;
@@ -74,7 +73,7 @@ function run(app: Application, c: Ctx): void {
   const search = new URLSearchParams(header.url ?? '');
   const here = new URLSearchParams(location.search);
   for (const k of ['view', 'runZoom', 'runZoomRange', 'distanceCue']) { const v = here.get(k); if (v !== null) search.set(k, v); }
-  const client = createGameClient(app, {
+  const client = createGameClient(view, {
     sim: replay.sim, map: c.map, scenery: c.scenery, config, search: `?${search}`,
     replayControls: 'Space play/pause  ·  ←/→ 5 s  ·  ,/. one tick  ·  ↑/↓ speed  ·  [/] notes',
   });
@@ -202,7 +201,7 @@ function run(app: Application, c: Ctx): void {
     list.querySelectorAll<HTMLElement>('[data-i]').forEach((el) => el.classList.toggle('current', Number(el.dataset.i) === current));
   };
 
-  app.ticker.add(() => {
+  view.onFrame((frame) => {
     const now = performance.now();
     if (playing) acc += (now - last) * speed;
     last = now;
@@ -224,7 +223,7 @@ function run(app: Application, c: Ctx): void {
       while (!replay.verify(VERIFY_SLICE).done && performance.now() < until);
     }
     client.poll();
-    fps = fps * 0.9 + app.ticker.FPS * 0.1;
+    fps = fps * 0.9 + frame.fps * 0.1;
     client.render(playing ? acc / STEP_MS : 1, { fps, tickMs, seed: header.seed, recentEvents: recent.toArray() });
     updatePanel();
   });

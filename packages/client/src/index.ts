@@ -9,3 +9,5 @@ export * from './audio';
 export * from './carScene';
 export * from './summary';
 export * from './poster';
+export type { FrameTiming, RenderView } from './render/types';
+export { createPixiView } from './render/pixi/view';
