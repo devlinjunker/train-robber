@@ -123,7 +123,7 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   state.run = {
     runNumber: state.runCount, startedTick: state.tick, trainId: id, phase: 'approach',
     countdownSec, countdownTotalSec: countdownSec, clockRunning: cd.enabled && cd.startsAt === 'commit', ...(towards ? { clockTo: towards.to } : {}), graceTicks: 0, thrownOffs: 0,
-    heat: 0, players: { [p.id]: rp }, loot, nextLootId: loot.length, guards, horse: freshHorseCall(), hatchCars: hatchCars(config, train, loot),
+    heat: 0, players: { [p.id]: rp }, loot, nextLootId: loot.length, guards, horse: freshHorseCall(), hatchCars: hatchCars(config, train, loot, runSeed(state.seed, state.runCount)),
   };
   // Back on a train left by an in-place cancel: the clock, heat, health and meter carry on.
   const resume = p.resumeRuns.find((r) => r.trainId === id);
@@ -182,7 +182,7 @@ export function switchTrain(ctx: RunCtx, p: PlayerState, trainId: string | undef
   run.loot = made.loot;
   run.nextLootId = run.loot.length;
   run.guards = made.guards;
-  run.hatchCars = hatchCars(config, train, made.loot);
+  run.hatchCars = hatchCars(config, train, made.loot, runSeed(state.seed, run.runNumber));
   ctx.emit({ type: 'TrainSwitched', tick: state.tick, player: p.id, from, to: id });
 }
 

@@ -10,6 +10,7 @@ import { alertGuardsToLanding, fromTrain, gridCell, gridWalkable, onRoof, roofCa
 import { carriedSpeedScale, isPrize } from './loot';
 import type { WorldMap } from './map';
 import { curvePull } from './curve';
+import { nextU32, seedRng } from '../rng';
 import { WALKER_RADIUS, walkerFits } from './separate';
 
 export { curvePull };
@@ -54,13 +55,19 @@ export function ladderInReach(state: GameState, config: SimConfig, p: PlayerStat
 
 /**
  * The cars of a train that get a roof hatch for a run (`outside.roof.hatch.cars`): the cars a prize
- * was placed in (`prize`), every car (`all`) or none. Off with roofs off.
+ * was placed in (`prize`), every car (`all`) or none, each kept with chance `hatch.share` (Devlin,
+ * PR #68: hatches were too common), rolled from `rollSeed` (the run's seed and the train) so the
+ * same run always gets the same hatches without drawing from the run's streams. Off with roofs off.
  */
-export function hatchCars(config: SimConfig, train: TrainState, loot: readonly LootState[]): number[] {
+export function hatchCars(config: SimConfig, train: TrainState, loot: readonly LootState[], rollSeed = ''): number[] {
   const rc = config.values.outside.roof;
   if (!rc.enabled || rc.hatch.cars === 'none') return [];
-  if (rc.hatch.cars === 'all') return train.cars.map((_, k) => k);
-  return [...new Set(loot.filter((l) => isPrize(config, l.item)).map((l) => l.car))].sort((a, b) => a - b);
+  const cars = rc.hatch.cars === 'all' ? train.cars.map((_, k) => k)
+    : [...new Set(loot.filter((l) => isPrize(config, l.item)).map((l) => l.car))].sort((a, b) => a - b);
+  const share = rc.hatch.share;
+  if (share >= 1) return cars;
+  const rng = seedRng(`${rollSeed}/hatch/${train.id}`);
+  return cars.filter(() => nextU32(rng, 'misc') / 4294967296 < share);
 }
 
 const hatchCache = new WeakMap<object, Map<string, { x: number; y: number } | null>>();

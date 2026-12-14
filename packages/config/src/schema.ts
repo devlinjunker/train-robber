@@ -826,6 +826,8 @@ export const GameSchema = z.object({
       hatch: z.object({
         /** Which cars have one: `prize`, the cars a prize was placed in at commit; `all`; or `none`. */
         cars: z.enum(['prize', 'all', 'none']),
+        /** The chance each of those cars really gets one, rolled per run (Devlin, PR #68: half the prize cars). */
+        share: z.number().min(0).max(1),
         /** How long going through a hatch takes, either way. */
         climbSec: z.number().min(0),
         /** E works within this distance of the hatch. */

@@ -231,7 +231,7 @@ describe('playtest follow-ups (Devlin, PR #68)', () => {
 });
 
 describe('roof hatches', () => {
-  const withHatch = (cars: 'prize' | 'all' | 'none') => config({ outside: { ...OUTSIDE, roof: { ...ROOF, hatch: { cars, climbTicks: 90, reachTiles: 1 } } } }, { layouts: ['mail-a'] });
+  const withHatch = (cars: 'prize' | 'all' | 'none', share = 1) => config({ outside: { ...OUTSIDE, roof: { ...ROOF, hatch: { cars, share, climbTicks: 90, reachTiles: 1 } } } }, { layouts: ['mail-a'] });
 
   it('goes on the cars with a prize, every car, or none', () => {
     const cfg = withHatch('prize');
@@ -242,6 +242,19 @@ describe('roof hatches', () => {
     const train = S(sim).world.trains.find((t) => t.id === run.trainId)!;
     expect(hatchCars(withHatch('all'), train, run.loot)).toEqual(train.cars.map((_, k) => k));
     expect(hatchCars(withHatch('none'), train, run.loot)).toEqual([]);
+  });
+
+  it('keeps each hatch car with chance `share`, the same for the same run', () => {
+    const sim = committed(withHatch('all'));
+    const train = S(sim).world.trains.find((t) => t.id === S(sim).run!.trainId)!;
+    const loot = S(sim).run!.loot;
+    expect(hatchCars(withHatch('all', 0), train, loot, 'a')).toEqual([]);
+    const half = withHatch('all', 0.5);
+    expect(hatchCars(half, train, loot, 'a')).toEqual(hatchCars(half, train, loot, 'a'));
+    let kept = 0, total = 0;
+    for (let i = 0; i < 200; i++) { kept += hatchCars(half, train, loot, `seed${i}`).length; total += train.cars.length; }
+    expect(kept / total).toBeGreaterThan(0.4);
+    expect(kept / total).toBeLessThan(0.6);
   });
 
   it('sits on an inside floor cell near the middle of the car', () => {

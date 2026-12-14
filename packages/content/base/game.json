@@ -50,7 +50,7 @@
       "jump": { "airSec": 0.5, "pushTiles": 0.75, "liftTiles": 0.6 },
       "fallAlert": { "enabled": true, "cars": 1, "checkSec": 8, "landedCar": true },
       "slip": { "enabled": true, "thresholdTilesPerSec2": 0.9, "slideTilesPerSec": 3, "leanSec": 0.3, "cooldownSec": 1, "guards": true, "guardCatchSec": 0.8 },
-      "hatch": { "cars": "prize", "climbSec": 1.5, "reachTiles": 1 }
+      "hatch": { "cars": "prize", "share": 0.5, "climbSec": 1.5, "reachTiles": 1 }
     }
   },
   "commit": { "rangeTiles": 12, "timerSec": 2, "closeRangeTiles": 4, "promptSwitch": true, "switchTimerSec": 3, "cancelInPlace": true, "switchRangeTiles": 30, "autoSwitch": false, "autoSwitchMarginTiles": 4 },

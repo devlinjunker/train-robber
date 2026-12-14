@@ -84,7 +84,7 @@ export const ROOF: Values['outside']['roof'] = {
   jump: { airTicks: 30, pushTiles: 0.75, liftTiles: 0.6 }, fallAlert: { enabled: true, cars: 1, checkTicks: 480, landedCar: true },
   slip: { enabled: true, thresholdTilesPerSec2: 2, slideTilesPerTick: 3 / 60, leanTicks: 18, cooldownTicks: 60, guards: true, guardCatchTicks: 48 },
   // Hatches off, as before the core loop PR; hatch tests switch them on.
-  hatch: { cars: 'none', climbTicks: 90, reachTiles: 1 },
+  hatch: { cars: 'none', share: 1, climbTicks: 90, reachTiles: 1 },
 };
 /** The roof switched off, as before sneaking PR 3. */
 export const ROOF_OFF: Values['outside']['roof'] = { ...ROOF, enabled: false };
