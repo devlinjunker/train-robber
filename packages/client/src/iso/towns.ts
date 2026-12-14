@@ -10,6 +10,9 @@ import { drawBox, isoPoly, shade, type Box } from './draw';
 type Town = NonNullable<MapDef['towns']>[number];
 
 const DIRT = 0xb89a68, PLATFORM = 0x8a6a48, ROOF = 0x5d4636, SIGN = 0xe8d9a8;
+const POST = 0x5a4026, BOARD = 0xc9a46a;
+/** Height of a stretch sign's post, in tiles; the name label sits just above it. */
+export const SIGN_TOP_Z = 2;
 const WALLS: Record<TownBuilding['kind'], number> = {
   station: 0xa4572f, platform: PLATFORM, 'water-tower': 0x7a5a3a, house: 0xc9a46a, store: 0xb08850,
   saloon: 0x9c6b3e, church: 0xe6e0d0, stable: 0x8c5a32,
@@ -75,7 +78,7 @@ export function drawBuilding(g: Graphics, b: TownBuilding, town: Town, z: number
  * its own Graphics with zIndex at its depth, for the sorted `land` layer. Towns off the ends of the
  * line have no layout and draw nothing.
  */
-export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => number = () => 0): { flat: Graphics; buildings: Graphics[] } {
+export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => number = () => 0, signs = true): { flat: Graphics; buildings: Graphics[] } {
   const flat = new Graphics();
   flat.label = 'iso-towns';
   const buildings: Graphics[] = [];
@@ -96,6 +99,13 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
       g.zIndex = depthOf(b.x, b.y);
       buildings.push(g);
     }
+  }
+  // Stretch signs (G10a): one post and a board where each named stretch begins; the name is drawn
+  // over it on screen (screenOverlay `signs`).
+  for (const st of signs ? map.stretches ?? [] : []) {
+    const { x, y } = st.sign, z = surfaceZ(x, y);
+    drawBox(flat, { x, y, ux: 1, uy: 0, halfLength: 0.08, halfWidth: 0.08, z0: z, z1: z + SIGN_TOP_Z }, POST);
+    drawBox(flat, { x, y, ux: 0.7071, uy: -0.7071, halfLength: 0.9, halfWidth: 0.05, z0: z + SIGN_TOP_Z - 0.7, z1: z + SIGN_TOP_Z }, BOARD);
   }
   return { flat, buildings };
 }

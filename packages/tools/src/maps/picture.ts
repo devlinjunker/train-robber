@@ -49,6 +49,14 @@ export function mapPicture(map: MapDef, scenery: SceneryDef | null, scale = 3): 
   }
   for (const r of map.routes) for (let i = 0; i < r.samples.x.length; i++) dot(r.samples.x[i]!, r.samples.y[i]!, 0, [110, 20, 10]);
   dot(map.markers.playerSpawn.x, map.markers.playerSpawn.y, 3, [230, 30, 30]);
+  // Stretches of an open line (G10a): a dashed line at each border and a dot at each sign.
+  for (const st of map.stretches ?? []) {
+    for (const bx of [st.x0, st.x1]) {
+      if (bx <= 0 || bx >= cols) continue;
+      for (let y = 0; y < H; y++) if ((y >> 3) % 2 === 0) set(Math.round(bx * scale), y, [60, 20, 60]);
+    }
+    dot(st.sign.x, st.sign.y, Math.max(2, scale), [60, 20, 60]);
+  }
   // Towns: a ring round the clearing and a dot on each building (the end towns are off the map).
   for (const t of map.towns ?? []) {
     if (t.end) continue;

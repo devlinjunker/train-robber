@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { resolveMapGen, type MapDef } from '@train-robber/config';
 import { generateLine, townLayout } from '@train-robber/mapgen';
 import {
-  createSim, lineClock, lineDepartTick, lineGapBehind, lineStartOffset, lineTrainNumber, lineTrainType, routeOf, townTimetable, trackAt, trainClockOf,
+  createSim, lineClock, lineDepartTick, lineGapBehind, lineStartOffset, lineTrainNumber, lineTrainType, routeOf, townTimetable, trackAt, trainClockOf, trainLengthOf,
   type GameState, type SimEvent,
 } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -230,11 +230,13 @@ describe('the trainClock variant', () => {
     expect(res.ended!.outcome).toBe('expired');
     expect(res.ended!.town).toBe(town.id);
     expect(res.ended!.endOfLine).toBeUndefined();
-    // It ended the tick the train reached the town (no grace: the player was never aboard).
+    // It ended the tick the train's last car reached the town (countdown.townClock last-car; no
+    // grace: the player was never aboard).
     const speed = nextTown.values.trains['mail-express']!.speedTilesPerTick;
-    const train = (res.sim.state as GameState).world.trains.find((t) => t.d >= town.d - speed && t.d < town.d + speed);
+    const train = (res.sim.state as GameState).world.trains.find((t) => { const tail = t.d - trainLengthOf(nextTown, t); return tail >= town.d - speed && tail < town.d + speed; });
     expect(train).toBeTruthy();
-    expect(res.started && 'countdownSec' in res.started ? res.started.countdownSec : 0).toBeCloseTo((town.d - res.trainD) / nextTown.values.trains['mail-express']!.speedTilesPerSec, 1);
+    const len = trainLengthOf(nextTown, train!);
+    expect(res.started && 'countdownSec' in res.started ? res.started.countdownSec : 0).toBeCloseTo((town.d - (res.trainD - len)) / nextTown.values.trains['mail-express']!.speedTilesPerSec, 1);
   }, 60_000);
 
   it('next-town: past the last inner town the clock runs to the town at the end of the line, not the end of the line', () => {
