@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "id": "peek-next-car",
   "title": "See into the next car",
-  "question": "Core loop PR: within 5 tiles of an end of your car (or on its platform), with a clear line through the end doors, the first 9 tiles of the next car open at once and its guards show. Guards show as far as they could see you, and their cones show through the walls 4 tiles before they can reach you. Is spotting fair now, and are prizes still hard to reach?",
+  "question": "Core loop PR: near an end of your car (or on its platform), with a clear line through the end doors, the next car opens up gradually out to 9 tiles from you and its guards show. Guards show as far as they could see you, and their cones show through the walls 4 tiles before they can reach you. Is spotting fair now, and are prizes still hard to reach?",
   "pr": 68,
   "setups": [
     {
       "id": "default",
-      "name": "Peek at 5, 9 deep, cones +4 (default)"
+      "name": "Peek 9, cones +4 (default)"
     },
     {
       "id": "off",
@@ -19,10 +19,10 @@
       }
     },
     {
-      "id": "far",
-      "name": "Peek opens from 9 tiles",
+      "id": "short",
+      "name": "Peek 5 tiles",
       "set": {
-        "hud.peekNextCar.rangeTiles": 9
+        "hud.peekNextCar.rangeTiles": 5
       }
     },
     {

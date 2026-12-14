@@ -803,9 +803,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         if (roofPeekOn) for (const g of guardPoses) if (!outsideIds.has(g.id) && g.car === (climbing?.car ?? frame.car)) seenIds.add(g.id);
       } else if (runGrid && frame && runTrain && frame.trainId === runTrain.id) {
         const plx = toTrain(runGrid, frame.car, placement.x), ply = placement.y;
-        // Peeking into the next car through the end doors (Devlin, PR #68): within
-        // hud.peekNextCar.rangeTiles of its facing end, its first depthTiles open all at once (a
-        // growing opening showed the roof slices vanishing one by one) and the guards in it show.
+        // Peeking into the next car through the end doors (Devlin, PR #68): its near part, out to
+        // hud.peekNextCar.rangeTiles from you, is drawn open and the guards in it show. The roof is
+        // trimmed smoothly at the edge as you walk (not whole slices at a time).
         const peekSpans: { car: number; lx0: number; lx1: number }[] = [];
         const mySpace = spaceAt(runGrid, plx, ply);
         // Inside a car, or out on an end platform or the coupling, facing the end doors.
@@ -819,8 +819,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
             // A clear line from you to the middle of its facing end, through both end doors.
             const rows = runGrid.carRows[k] ?? 0;
             if (!lineOfSight(runGrid, plx, ply, front ? near - 0.5 : near + 0.5, rows / 2)) continue;
-            const D = peekCfg.depthTiles;
-            const lx0 = front ? Math.max(k0, k1 - D) : k0, lx1 = front ? k1 : Math.min(k1, k0 + D);
+            const lx0 = front ? Math.max(k0, plx - R) : k0, lx1 = front ? k1 : Math.min(k1, plx + R);
             peekSpans.push({ car: k, lx0, lx1 });
             const half = (k1 - k0) / 2;
             // Along the car from its centre toward the front (car-frame x 0 is the front end).

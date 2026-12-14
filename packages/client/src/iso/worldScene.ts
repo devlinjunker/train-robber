@@ -254,7 +254,7 @@ function drawGapGlow(g: Graphics, car: CarPose, at: { x: number; y: number }, t:
 }
 
 /** One slice of a car: its box, the stretch of the car it covers, and whether it holds the car's real ends. */
-interface CarSlice { box: Box; along0: number; along1: number; first: boolean; last: boolean }
+interface CarSlice { box: Box; along0: number; along1: number; first: boolean; last: boolean; /** Draw the front chevron (default: `first`). */ chevron?: boolean }
 type DoorSpan = { side: 'left' | 'right'; a0: number; a1: number };
 
 /** Car slices turn in steps this fine (radians, half a degree) so their drawings can be cached. */
@@ -278,7 +278,7 @@ function drawSliceBody(g: Graphics | GraphicsContext, s: CarSlice, box: Box, col
     sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 0.55, 0.75, DOOR_BAR_COLOUR);
     sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 1.35, 1.55, DOOR_BAR_COLOUR);
   }
-  if (s.first) {
+  if (s.chevron ?? s.first) {
     // A pale chevron on the roof at the front, so the direction of travel reads at a glance.
     const b = box, lx = b.uy, ly = -b.ux, tip = b.halfLength - 0.2, back = tip - 1.4;
     gg.poly(isoPoly([
@@ -686,26 +686,38 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
           return;
         }
         const pk = input.peeks?.find((p) => p.trainId === car.trainId && p.index === car.index);
-        if (pk) {
-          // The slices the peek reaches are open; the open span is rounded out to them so no floor is left bare.
-          const slices = carSlices(car), open = slices.filter((s) => s.along1 > pk.along0 + 1e-6 && s.along0 < pk.along1 - 1e-6);
-          if (open.length > 0) {
-            const a0 = Math.min(...open.map((s) => s.along0)), a1 = Math.max(...open.map((s) => s.along1));
+        if (pk && pk.along1 - pk.along0 > 1e-3) {
+          // The open span touches the car's end nearer you; the rest keeps its roof, trimmed exactly
+          // at the edge so it shrinks smoothly as you walk (Devlin, PR #68: not slice by slice).
+          const hl = car.halfLength, openFront = pk.along1 >= hl - 1e-3;
+          const c0 = openFront ? -hl : pk.along1, c1 = openFront ? pk.along0 : hl;
+          {
             drawInterior(floors, () => piece(), {
               car, template: carTemplate(content.catalog, car.template), cellTypes: content.cellTypes, items: content.items,
-              loot: [], searching: null, inReach: null, timeSec: input.timeSec, openAlong: [a0, a1],
+              loot: [], searching: null, inReach: null, timeSec: input.timeSec, openAlong: [pk.along0, pk.along1],
             }, (b, boxColour) => {
               const g = piece(false, false);
               g.context = cached(`box|${b.halfLength}|${b.halfWidth}|${b.z1}|${boxColour}|${turn}`, (ctx) => drawBox(ctx as unknown as Graphics, { ...b, x: 0, y: 0, ux: Math.cos(turn * SLICE_ANGLE_STEP), uy: Math.sin(turn * SLICE_ANGLE_STEP) }, boxColour));
               g.position.set(isoX(b.x, b.y), isoY(b.x, b.y));
               return g;
             });
-            for (const s of slices) {
-              if (open.includes(s)) continue;
-              const g = piece(hole !== null && sliceNearHole(s.box, hole), false);
-              g.context = sliceContext(car.template, s, colour, doors, shut);
-              g.position.set(isoX(s.box.x, s.box.y), isoY(s.box.x, s.box.y));
-              g.zIndex = depthOf(s.box.x, s.box.y);
+            for (const s of carSlices(car)) {
+              const a0 = Math.max(s.along0, c0), a1 = Math.min(s.along1, c1);
+              if (a1 - a0 < 1e-3) continue;
+              if (a0 === s.along0 && a1 === s.along1 && !(openFront ? a1 === c1 : a0 === c0)) {
+                // A whole closed slice away from the edge: its cached drawing.
+                const g = piece(hole !== null && sliceNearHole(s.box, hole), false);
+                g.context = sliceContext(car.template, s, colour, doors, shut);
+                g.position.set(isoX(s.box.x, s.box.y), isoY(s.box.x, s.box.y));
+                g.zIndex = depthOf(s.box.x, s.box.y);
+                continue;
+              }
+              // The slice at the edge, trimmed to the closed part, with a wall where it was cut.
+              const mid = (a0 + a1) / 2;
+              const box = { ...s.box, x: car.x + car.ux * mid, y: car.y + car.uy * mid, halfLength: (a1 - a0) / 2 };
+              const g = piece(hole !== null && sliceNearHole(box, hole));
+              drawSliceBody(g, { box, along0: a0, along1: a1, first: openFront ? true : s.first, last: openFront ? s.last : true, chevron: s.first && a1 === s.along1 }, box, colour, doors, shut);
+              g.zIndex = depthOf(box.x, box.y);
             }
             return;
           }
