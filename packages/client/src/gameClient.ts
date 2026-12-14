@@ -1029,7 +1029,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
       const myCar = frame && runTrain && frame.trainId === runTrain.id ? cars.find((c) => c.trainId === runTrain.id && c.index === frame.car) : undefined;
       if (mouse && myCar && run && (phase === 'aboard' || phase === 'extracting') && !onRoofNow && !climbing && !run.air && throwCfg.perRun > 0 && rocksLeft(config, run.throwsUsed ?? 0) > 0) {
         const m = mouse as { x: number; y: number };
-        const ground = iso ? screenToWorld(m.x, m.y, camera) : { x: (m.x - W / 2) / (TOPDOWN_PX * shownZoom) + cam.x, y: (m.y - H / 2) / (TOPDOWN_PX * shownZoom) + cam.y };
+        const ground = view.screenToWorld(m.x, m.y);
         const target = worldToCar(myCar, ground.x, ground.y);
         const land = aimLanding(config, runTrain!.cars, frame!.car, placement.x, placement.y, target.x, target.y);
         if (land) {
