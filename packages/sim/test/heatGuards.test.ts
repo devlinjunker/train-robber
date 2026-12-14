@@ -104,7 +104,7 @@ describe('heat bands', () => {
   it('are off with heatGuards off: the plain ai values at any heat', () => {
     const cfg = m6bConfig({ heatGuards: false, guardMemory: false });
     const ai = cfg.values.ai;
-    expect(guardTuning(cfg, 100)).toEqual({ sightBonusTiles: 0, hearingScale: 1, calmTicks: ai.calmTicks, alertCalmTicks: ai.alertCalmTicks, chaseSpeedTilesPerTick: ai.chaseSpeedTilesPerTick });
+    expect(guardTuning(cfg, 100)).toEqual({ sightBonusTiles: 0, hearingScale: 1, calmTicks: ai.calmTicks, alertCalmTicks: ai.alertCalmTicks, chaseSpeedTilesPerTick: ai.chaseSpeedTilesPerTick, lookAroundTicks: ai.search.lookAroundTicks });
   });
 
   it('let a guard at mid heat see 2 tiles farther in the car (range 7 + 2)', () => {

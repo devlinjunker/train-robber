@@ -947,6 +947,50 @@ export const GameSchema = z.object({
       hearingScale: positive,
     }).strict(),
     /**
+     * Searching where they lost you (Devlin, PR #58 playtest): an alert guard that loses you always
+     * walks to the last spot it saw or heard you, and does not calm down on the way (up to
+     * `reachTimeoutSec`). There it looks around for `lookAroundSec` (+ the band's `heatGuards.searchBonusSec`):
+     * it checks up to `maxSpots` hiding places within `radiusTiles` of that spot, nearest first, at
+     * `speedTilesPerSec`, peeking `peekSec` at each, then sweeps where it stands until the time is up.
+     * Only then can it calm down. `places` picks the kinds of hiding place. Off, an alert guard that
+     * loses you walks to the spot and sweeps there until `alertCalmSec` runs out, as before.
+     */
+    search: z.object({
+      /** Guards that lose you check the last spot and look round the hiding places near it. */
+      enabled: z.boolean(),
+      /** A guard that remembers you (`guardMemory`) also checks and searches when it is only suspicious (heard or glimpsed you). */
+      whenSuspicious: z.boolean(),
+      /** A guard that hears a distraction rock land searches round where it landed the same way (Devlin, PR #68). */
+      distractions: z.boolean(),
+      /** How long the look-around lasts once it reaches the last spot, before heat bands add `heatGuards.searchBonusSec`. */
+      lookAroundSec: z.number().min(0),
+      /** How long it may take to reach the last spot before it gives up and looks around where it is. */
+      reachTimeoutSec: z.number().min(0),
+      /** How far (walking steps from the last spot) it goes to check hiding places. */
+      radiusTiles: z.number().min(0),
+      /** How many hiding places it checks at most. */
+      maxSpots: z.number().int().min(0),
+      /** How long it looks each way at a hiding place: a doorway has one way (out), a platform by the gap three (across to the next car, then along each side). */
+      peekSec: z.number().min(0),
+      /** After the look-around, until it calms down: `stand` still where it is, facing the way it last looked, or keep turning to `sweep` back and forth. */
+      afterSearch: z.enum(['stand', 'sweep']),
+      /** How fast it turns while sweeping back and forth, in degrees per second (its full turn rate is `ai.turnRateDegPerSec`). */
+      sweepTurnRateDegPerSec: z.number().min(0),
+      /** How long it turns one way before turning back while sweeping. */
+      sweepSec: z.number().min(0),
+      /** Its pace while searching (patrol 1.5, chase 4). */
+      speedTilesPerSec: positive,
+      /** Which hiding places it checks. */
+      places: z.object({
+        /** Doorways: it steps out of a door (end or side), looks out, then both ways along the platform or ledge. */
+        doors: z.boolean(),
+        /** The gap between cars: it steps onto the coupling and looks both ways along the sides. */
+        gaps: z.boolean(),
+        /** Low cover inside (crates, barrels, benches): it stands beside it and looks past it at both sides, where you would crouch. */
+        cover: z.boolean(),
+      }).strict(),
+    }).strict(),
+    /**
      * Rounds between cars (Devlin, 2026-10-28): this share of the guards that have a patrol route walk
      * rounds instead, through the end doors and over the platforms to a stop in each car up to
      * `reachCars` either side of their own (cars with guard spawns or routes only), pausing `pauseSec`
