@@ -415,16 +415,20 @@ export const GameSchema = z.object({
     /**
      * Seeing past your car (Devlin, PR #68 playtest: guards in the next car saw you before you could
      * see them). Inside a car (or on an end platform or the coupling) within rangeTiles of an end with a clear line through the end doors,
-     * the near part of the next car is drawn open (no loot) out to rangeTiles from you, with the
-     * guards in it and their cones. With matchGuardSight, a guard in another car shows (through the
+     * the first depthTiles of the next car are drawn open (no loot), with the guards in it and their
+     * cones; guards' cones alone show from coneMarginTiles past their reach. With matchGuardSight, a guard in another car shows (through the
      * doorways, nothing in between) as far away as it could see you: its sight range with the heat
      * band and memory bonuses, never less than ai.sight.rangeTiles.
      */
     peekNextCar: z.object({
       /** Near an end door, the near part of the next car opens up and its guards show. */
       enabled: z.boolean(),
-      /** How far from you the peek reaches into the next car (about a rock throw). */
+      /** How close to the next car's facing end you must be for the peek to open. */
       rangeTiles: z.number().min(0),
+      /** How deep into the next car the peek opens, all at once. */
+      depthTiles: z.number().min(0),
+      /** A guard's cone shows through walls and roof while it is within its sight range plus this many tiles of you, so you see it coming (0 never). */
+      coneMarginTiles: z.number().min(0),
       /** A guard in another car shows as far away as it could see you (its heat and memory sight bonuses included). */
       matchGuardSight: z.boolean(),
     }).strict(),
