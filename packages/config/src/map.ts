@@ -15,7 +15,7 @@ const nums = z.array(z.number());
 export const TOWN_SIZES = ['halt', 'village', 'town'] as const;
 export type TownSize = (typeof TOWN_SIZES)[number];
 /** What a town building is; the view draws each its own way. */
-export const TOWN_BUILDINGS = ['station', 'platform', 'water-tower', 'house', 'store', 'saloon', 'church', 'stable', 'shack', 'corral'] as const;
+export const TOWN_BUILDINGS = ['station', 'platform', 'water-tower', 'house', 'store', 'saloon', 'church', 'stable', 'shack', 'corral', 'windmill', 'cemetery', 'stock-pen', 'haystack', 'wagon'] as const;
 export type TownBuildingKind = (typeof TOWN_BUILDINGS)[number];
 /** One building of a town's layout: a box centred on (x, y), its length along (ux, uy). Every kind but the platform is solid ground (`townBuildingTiles`). */
 const townBuilding = z.object({

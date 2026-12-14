@@ -52,7 +52,8 @@ const STREET: Record<TownSize, { lots: [number, number]; kinds: readonly TownBui
 const BUILDING_SIZE: Record<TownBuildingKind, [number, number, number]> = {
   station: [8, 4.5, 3], platform: [0, 2, 0.35], 'water-tower': [2.2, 2.2, 5.5],
   house: [4, 4, 2.4], store: [6, 5, 3], saloon: [7, 6, 3.6], church: [5, 8, 4.2], stable: [6, 5, 2.6],
-  shack: [3, 3, 2.1], corral: [7, 5, 1.2],
+  shack: [3, 3, 2.1], corral: [7, 5, 1.2], windmill: [2, 2, 6.5], cemetery: [7, 5, 0.9], 'stock-pen': [6, 4, 1.3],
+  haystack: [2.2, 2.2, 1.6], wagon: [3, 1.6, 1.4],
 };
 
 /**
@@ -121,25 +122,34 @@ export function townLayout(r: Rng, size: TownSize, spot: TownSpot, ux: number, u
   return out;
 }
 
+/** What can stand on an outskirts lot: [kind, along, across] in tiles from the lot's middle, and how often each set comes up. */
+const LOT_SETS: readonly { weight: number; parts: readonly [TownBuildingKind, number, number][] }[] = [
+  { weight: 3, parts: [['shack', 0, 0]] },
+  { weight: 2, parts: [['corral', 0, 0]] },
+  { weight: 3, parts: [['corral', -2.3, 0], ['shack', 3.6, 0]] },
+  { weight: 2, parts: [['windmill', -2, 0], ['haystack', 2, 1.2]] },
+  { weight: 1, parts: [['cemetery', 0, 0]] },
+  { weight: 2, parts: [['shack', -2, 0], ['wagon', 3, 0.8]] },
+  { weight: 2, parts: [['haystack', -2, -1], ['haystack', 0.6, 1.4], ['wagon', 3.5, -1]] },
+  { weight: 2, parts: [['stock-pen', 0, 0], ['haystack', 4.4, 0]] },
+];
+
 /**
- * One outskirts lot (Devlin, PR #92): a shack, a corral, or a corral with a shack beside it, lined
- * up with the track, inside the lot's flat disc.
+ * One outskirts lot (Devlin, PR #92: more kinds, rounds 2 and 3): a set from `LOT_SETS` (a shack,
+ * a corral, a windmill with hay, a cemetery, a wagon, a stock pen...), lined up with the track
+ * (`ux`, `uy`), each piece turned end for end at random, inside the lot's flat disc.
  */
 function outskirtLot(r: Rng, lot: { x: number; y: number }, ux: number, uy: number): TownBuilding[] {
-  const out: TownBuilding[] = [];
-  const at = (kind: TownBuildingKind, along: number) => {
+  const total = LOT_SETS.reduce((n, l) => n + l.weight, 0);
+  let u = r.next() * total;
+  const set = LOT_SETS.find((l) => (u -= l.weight) < 0) ?? LOT_SETS[0]!;
+  const flip = r.next() < 0.5 ? 1 : -1;
+  const ox = -uy, oy = ux;
+  return set.parts.map(([kind, along, across]) => {
     const [l, w, h] = BUILDING_SIZE[kind];
-    out.push({ kind, x: r4(lot.x + ux * along), y: r4(lot.y + uy * along), ux: r4(ux), uy: r4(uy), halfLength: r4(l / 2), halfWidth: r4(w / 2), heightTiles: h });
-  };
-  const u = r.next();
-  if (u < 0.4) at('shack', 0);
-  else if (u < 0.7) at('corral', 0);
-  else {
-    const flip = r.next() < 0.5 ? 1 : -1;
-    at('corral', -2.3 * flip);
-    at('shack', 3.6 * flip);
-  }
-  return out;
+    const a = along * flip;
+    return { kind, x: r4(lot.x + ux * a + ox * across), y: r4(lot.y + uy * a + oy * across), ux: r4(ux), uy: r4(uy), halfLength: r4(l / 2), halfWidth: r4(w / 2), heightTiles: h };
+  });
 }
 
 /**

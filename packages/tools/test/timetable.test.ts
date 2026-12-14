@@ -13,6 +13,9 @@ const defaults = readJson(join(CONTENT_DIR, 'base/map-gen.json'));
 const settings = resolveMapGen(defaults);
 const lazyLine = (seed: string, over?: Record<string, unknown>) => generateLine(seed, over ? resolveMapGen(defaults, over) : settings, { whole: false });
 
+/** What stands on outskirts lots (PR #92), outside the clearing. */
+const OUTSKIRTS = new Set(['shack', 'corral', 'windmill', 'cemetery', 'stock-pen', 'haystack', 'wagon']);
+
 describe('towns', () => {
   it('have a name, a size and buildings, with a town off each end of the line', () => {
     for (const seed of ['towns-1', 'towns-2', 'towns-3', 'towns-4']) {
@@ -32,7 +35,7 @@ describe('towns', () => {
         expect(kinds).toContain('platform');
         // Every building but the platform and the outskirts (PR #92) stands inside the clearing.
         for (const b of t.layout) {
-          if (b.kind === 'platform' || b.kind === 'shack' || b.kind === 'corral') continue;
+          if (b.kind === 'platform' || OUTSKIRTS.has(b.kind)) continue;
           const lx = -b.uy, ly = b.ux;
           for (const [a, c] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
             const x = b.x + b.ux * b.halfLength * a + lx * b.halfWidth * c, y = b.y + b.uy * b.halfLength * a + ly * b.halfWidth * c;
@@ -49,7 +52,7 @@ describe('towns', () => {
       const { map } = generateLine(seed, settings);
       const zones = decodeZones(map), blocked = map.zoneLegend.indexOf('blocked'), cols = map.size.cols;
       for (const t of map.towns!.filter((q) => !q.end)) {
-        const out = t.layout.filter((b) => b.kind === 'shack' || b.kind === 'corral');
+        const out = t.layout.filter((b) => OUTSKIRTS.has(b.kind));
         outskirts += out.length;
         // Within reach of the town along the line (the limits run 60 before to 120 after).
         for (const b of out) expect(Math.sqrt((b.x - t.x) ** 2 + (b.y - t.y) ** 2)).toBeLessThan(200);
@@ -143,7 +146,8 @@ describe('seeded timetables', () => {
   });
 
   it('say exactly when the sim\'s trains reach each town, with their types', () => {
-    const ticks = 60 * 400;
+    // 560 s: enough trains to check with the 1,200-tile gap (PR #92 round 3).
+    const ticks = 60 * 560;
     // Trains enter at the start town (distance 0) rather than pass it; that is checked below.
     const ds = Object.fromEntries(map.towns!.filter((t) => t.d > 0).map((t) => [t.id, t.d]));
     const seen = passes(map, seed, config, ticks, ds);
@@ -165,7 +169,7 @@ describe('seeded timetables', () => {
     const start = map.towns!.find((t) => t.d === 0)!;
     const known = new Set((sim.state as GameState).world.trains.map((t) => t.id));
     const entered: number[] = [];
-    for (let i = 0; i < 60 * 300; i++) {
+    for (let i = 0; i < 60 * 420; i++) {
       sim.step([]);
       const s = sim.state as GameState;
       for (const t of s.world.trains) {
@@ -186,17 +190,17 @@ describe('seeded timetables', () => {
   it('are the same whatever the player does, and look far ahead without stepping the sim', () => {
     const sim = createSim({ config, map, seed, playerIds: [1] });
     const town = map.towns!.find((t) => !t.end)!;
-    const day = townTimetable(sim.map, config, seed, town.id, 0, 60 * 60 * 12);
-    // About one train per headway at the mail speed: 12 minutes of trains.
+    const day = townTimetable(sim.map, config, seed, town.id, 0, 60 * 60 * 20);
+    // About one train per headway at the mail speed: 20 minutes of trains.
     const perHeadway = sim.map.openLine!.headwayTiles / (config.values.trains['mail-express']!.speedTilesPerSec);
-    expect(day.length).toBeGreaterThan((12 * 60) / perHeadway - 3);
-    expect(day.length).toBeLessThan((12 * 60) / perHeadway + 3);
+    expect(day.length).toBeGreaterThan((20 * 60) / perHeadway - 3);
+    expect(day.length).toBeLessThan((20 * 60) / perHeadway + 3);
     for (let i = 1; i < day.length; i++) expect(day[i]!.arriveTick).toBeGreaterThan(day[i - 1]!.arriveTick);
     // A slice of it is the same slice.
     const slice = townTimetable(sim.map, config, seed, town.id, day[3]!.arriveTick, day[6]!.arriveTick);
     expect(slice).toEqual(day.slice(3, 7));
     // Another seed, another timetable.
-    expect(townTimetable(sim.map, config, 'timetable-2', town.id, 0, 60 * 60 * 12).map((e) => e.arriveTick)).not.toEqual(day.map((e) => e.arriveTick));
+    expect(townTimetable(sim.map, config, 'timetable-2', town.id, 0, 60 * 60 * 20).map((e) => e.arriveTick)).not.toEqual(day.map((e) => e.arriveTick));
   });
 });
 

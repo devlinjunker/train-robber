@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "town-pace",
   "title": "Town speed, train gap and train length",
-  "question": "Trains ease to 3.5 tiles/s in town, 5 cars, 900 \u00b1 100 tiles apart (Devlin, round 1). Do trains still bunch up in towns? Compare a 1,000 or 1,100-tile gap, and 6-car trains.",
+  "question": "Trains ease to 3.5 tiles/s in town, 5 cars. 900 apart still felt like a train was always in town (round 3), so the default gap is now 1,200 \u00b1 100. Does a town clear between trains now? Compare 1,000, 1,400, and 6-car trains.",
   "pr": 92,
   "base": {
     "map": "line"
@@ -10,7 +10,7 @@
   "setups": [
     {
       "id": "default",
-      "name": "3.5 t/s, gap 900 \u00b1 100 (default)"
+      "name": "Gap 1,200 \u00b1 100 (default)"
     },
     {
       "id": "gap-1000",
@@ -20,10 +20,10 @@
       }
     },
     {
-      "id": "gap-1100",
-      "name": "Gap 1,100 \u00b1 100",
+      "id": "gap-1400",
+      "name": "Gap 1,400 \u00b1 100",
       "set": {
-        "mapGen.line.trainHeadwayTiles": 1100
+        "mapGen.line.trainHeadwayTiles": 1400
       }
     },
     {

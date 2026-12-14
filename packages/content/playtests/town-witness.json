@@ -27,5 +27,7 @@
     "banked",
     "spotted",
     "thrownOff"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "The low band seems like a good starting point for the witnesses (Devlin, PR #92 round 3, 2026-12-14). townLaw.witness.heatShare stays 0.3334."
 }

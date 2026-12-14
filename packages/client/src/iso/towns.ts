@@ -19,6 +19,7 @@ export const SIGN_TOP_Z = 2;
 const WALLS: Record<TownBuilding['kind'], number> = {
   station: 0xa4572f, platform: PLATFORM, 'water-tower': 0x7a5a3a, house: 0xc9a46a, store: 0xb08850,
   saloon: 0x9c6b3e, church: 0xe6e0d0, stable: 0x8c5a32, shack: 0x8f7a5e, corral: 0x7a5a38,
+  windmill: 0x8a7a66, cemetery: 0xd8d4c8, 'stock-pen': 0x6a4c30, haystack: 0xd9b75a, wagon: 0x7d5a3a,
 };
 
 /** A box for one building at ground height z, `inset` tiles smaller each side and between z0 and z1 above it. */
@@ -52,12 +53,56 @@ export function drawBuilding(g: Graphics, b: TownBuilding, town: Town, z: number
     drawBox(g, boxOf(b, z, 0, h), wall);
     return;
   }
-  if (b.kind === 'corral') {
+  if (b.kind === 'windmill') {
+    // A lattice tower (a thin tapering box), a vane wheel facing along the track and a tail behind it.
+    const top = z + h;
+    drawSorted(g, [
+      [{ ...boxOf(b, z, 0, h * 0.85), halfLength: 0.5, halfWidth: 0.5 }, shade(wall, 0.85)],
+      [{ ...boxOf(b, z, h * 0.85, h * 0.9), halfLength: 0.7, halfWidth: 0.7 }, wall],
+    ]);
+    drawBox(g, { x: b.x + b.ux * 0.6, y: b.y + b.uy * 0.6, ux: b.ux, uy: b.uy, halfLength: 0.06, halfWidth: 1.4, z0: top - 2.3, z1: top - 0.2 }, 0xe8e2d2);
+    drawBox(g, { x: b.x - b.ux * 0.9, y: b.y - b.uy * 0.9, ux: b.ux, uy: b.uy, halfLength: 0.9, halfWidth: 0.05, z0: top - 1.4, z1: top - 0.9 }, wall);
+    return;
+  }
+  if (b.kind === 'haystack') {
+    drawBox(g, boxOf(b, z, 0, h * 0.7), wall);
+    drawBox(g, boxOf(b, z, h * 0.7, h, 0.35), shade(wall, 1.08));
+    return;
+  }
+  if (b.kind === 'wagon') {
+    // A bed on four wheels, wheels as thin dark discs-in-boxes along each side.
+    const parts: [Box, number][] = [];
+    const nx2 = -b.uy, ny2 = b.ux;
+    for (const a of [-1, 1]) for (const o of [-1, 1]) {
+      parts.push([{ x: b.x + b.ux * a * b.halfLength * 0.7 + nx2 * o * b.halfWidth, y: b.y + b.uy * a * b.halfLength * 0.7 + ny2 * o * b.halfWidth, ux: b.ux, uy: b.uy, halfLength: 0.4, halfWidth: 0.06, z0: z, z1: z + 0.8 }, 0x3a2a1c]);
+    }
+    parts.push([boxOf(b, z, 0.55, h, 0.1), wall]);
+    drawSorted(g, parts);
+    return;
+  }
+  if (b.kind === 'cemetery') {
+    // A low picket fence and rows of headstones, a cross at the head.
+    const parts: [Box, number][] = [];
+    const L = b.halfLength, W = b.halfWidth;
+    const pt = (a: number, o: number) => ({ x: b.x + b.ux * a + nx * o, y: b.y + b.uy * a + ny * o });
+    for (const o of [-W, W]) parts.push([{ ...pt(0, o), ux: b.ux, uy: b.uy, halfLength: L, halfWidth: 0.04, z0: z, z1: z + h * 0.8 }, wall]);
+    for (const a of [-L, L]) parts.push([{ ...pt(a, 0), ux: b.ux, uy: b.uy, halfLength: 0.04, halfWidth: W, z0: z, z1: z + h * 0.8 }, wall]);
+    for (const a of [-L * 0.6, -L * 0.2, L * 0.2, L * 0.6]) for (const o of [-W * 0.45, W * 0.45]) {
+      parts.push([{ ...pt(a, o), ux: b.ux, uy: b.uy, halfLength: 0.12, halfWidth: 0.35, z0: z, z1: z + 0.7 }, 0x9a958a]);
+    }
+    parts.push([{ ...pt(-L * 0.9, 0), ux: b.ux, uy: b.uy, halfLength: 0.08, halfWidth: 0.08, z0: z, z1: z + 1.6 }, 0x5a4026]);
+    parts.push([{ ...pt(-L * 0.9, 0), ux: b.ux, uy: b.uy, halfLength: 0.08, halfWidth: 0.45, z0: z + 1.1, z1: z + 1.25 }, 0x5a4026]);
+    drawSorted(g, parts);
+    return;
+  }
+  if (b.kind === 'corral' || b.kind === 'stock-pen') {
     // A rail fence round the lot (Devlin, PR #92 outskirts): a post at each corner and midway, two rails between.
     const parts: [Box, number][] = [];
     const L = b.halfLength, W = b.halfWidth;
     const pt = (a: number, o: number) => ({ x: b.x + b.ux * a + nx * o, y: b.y + b.uy * a + ny * o });
     for (const a of [-L, 0, L]) for (const o of [-W, W]) parts.push([{ ...pt(a, o), ux: b.ux, uy: b.uy, halfLength: 0.1, halfWidth: 0.1, z0: z, z1: z + h }, shade(wall, 0.85)]);
+    // A stock pen: a gate in the middle of each long side, a little taller.
+    if (b.kind === 'stock-pen') for (const o of [-W, W]) parts.push([{ ...pt(0, o), ux: b.ux, uy: b.uy, halfLength: 0.7, halfWidth: 0.08, z0: z, z1: z + h + 0.3 }, shade(wall, 1.15)]);
     for (const o of [-W, W]) for (const [z0, z1] of RAILS) parts.push([{ ...pt(0, o), ux: b.ux, uy: b.uy, halfLength: L, halfWidth: 0.05, z0: z + z0, z1: z + z1 }, wall]);
     for (const a of [-L, L]) for (const [z0, z1] of RAILS) parts.push([{ ...pt(a, 0), ux: b.ux, uy: b.uy, halfLength: 0.05, halfWidth: W, z0: z + z0, z1: z + z1 }, wall]);
     drawSorted(g, parts);

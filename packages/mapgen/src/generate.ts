@@ -27,7 +27,7 @@ export const LINE_MAP_ID = 'line';
  * got names, sizes, buildings and a town off each end; every tile, route and marker is unchanged.
  * 4 (G10a): the line is cut into named stretches. 5: shorter stretches, fewer flats, denser timber,
  * and the stretch into each town is open flats (towns placed first). 6 (PR #92): towns get outskirts
- * (shacks and corrals on flat lots along the track), and town buildings are blocked ground.
+ * (shacks, corrals, windmills, cemeteries, stock pens, hay and wagons on flat lots along the track), and town buildings are blocked ground.
  */
 export const LINE_GENERATOR_VERSION = 6;
 
