@@ -146,7 +146,7 @@ describe('open lines are deterministic', () => {
     const { map, scenery } = generateLine('pinned-line-1', settings);
     expect(sha(map)).toBe(PINNED.map);
     expect(sha(scenery)).toBe(PINNED.scenery);
-    expect(sha(map.zones)).toBe('d3a36fe0b67062b7');
+    expect(sha(map.zones)).toBe('35eb3e65822e3de4');
     expect(sha(map.stretches)).toBe('aec2e92262554d0f');
     expect(sha(map.routes)).toBe('69a90b6ca7b0618e');
   });
@@ -172,7 +172,7 @@ describe('open lines are deterministic', () => {
 
 // The map pin also moves with the default train gap (900 ± 100 for town law, Devlin's PR #92 playtest): openLine is part of the map.
 // Line generator 6 (PR #92 round 2): outskirts and solid town buildings; round 3: more outskirts kinds and lots, gap 1,200 ± 100.
-const PINNED = { map: 'b9c1bee46fbdff3a', scenery: '443690fa6765456f' };
+const PINNED = { map: 'be672a024b3c33e8', scenery: 'a15389e164291582' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);

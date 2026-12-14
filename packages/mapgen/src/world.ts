@@ -37,6 +37,21 @@ export interface TownSpot {
   id: string; route: string; d: number; x: number; y: number; side: 1 | -1; radiusTiles: number;
   /** Outskirts (`towns.outskirts`): small flat lots beside the track near the town, each a disc of `radius` round (x, y); `along` from the town's middle, `side` of the track. */
   lots?: { x: number; y: number; radius: number; along: number; side: 1 | -1 }[];
+  /** Dirt roads (PR #92) from the outskirts lots in toward the town, each a line of points; ground within `ROAD_HALF` of them is cleared. */
+  roads?: { x: number; y: number }[][];
+  /** How far from (x, y) anything of the town reaches: lots and roads included (skips far tiles fast). */
+  reachTiles?: number;
+}
+
+/** Half a road's cleared width, in tiles. */
+export const ROAD_HALF = 1.5;
+
+/** Distance from (px, py) to the segment a-b. */
+function segDist(px: number, py: number, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / l2)) : 0;
+  const ex = a.x + dx * t - px, ey = a.y + dy * t - py;
+  return Math.sqrt(ex * ex + ey * ey);
 }
 
 interface Stretch { side: number; strip: number | null; inner: number; outer: number }
@@ -179,8 +194,12 @@ const onDeck = (p: WorldPlan, tx: number, ty: number) => p.bridges.some((b) => t
 function townGap(towns: readonly TownSpot[], cx: number, cy: number): number {
   let best = Infinity;
   for (const t of towns) {
-    best = Math.min(best, Math.sqrt((cx - t.x) * (cx - t.x) + (cy - t.y) * (cy - t.y)) - t.radiusTiles);
+    const dc = Math.sqrt((cx - t.x) * (cx - t.x) + (cy - t.y) * (cy - t.y));
+    best = Math.min(best, dc - t.radiusTiles);
+    // Lots and roads only reach so far: past that the clearing's own distance is the nearest.
+    if (t.reachTiles !== undefined && dc - t.reachTiles > best) continue;
     for (const l of t.lots ?? []) best = Math.min(best, Math.sqrt((cx - l.x) * (cx - l.x) + (cy - l.y) * (cy - l.y)) - l.radius);
+    for (const r of t.roads ?? []) for (let k = 1; k < r.length; k++) best = Math.min(best, segDist(cx, cy, r[k - 1]!, r[k]!) - ROAD_HALF);
   }
   return best;
 }
@@ -536,6 +555,39 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
           lots.push({ x: r4(x), y: r4(y), radius: R, along: r4(along), side });
         }
         if (lots.length) t.lots = lots.sort((a, b) => a.along - b.along);
+        // Roads (Devlin, PR #92): the lots on each side of the track and each end of the town, in
+        // a line toward it, joined one to the next, then to the end of the town's street (or, across
+        // the track, to the track opposite the platform). A stretch over water ends the road there.
+        const i0 = Math.round(t.d / spacing), tg0 = tangents[i0]!;
+        const ux = tg0.x, uy = tg0.y, ox = -tg0.y * t.side, oy = tg0.x * t.side;
+        const roads: { x: number; y: number }[][] = [];
+        const dry = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+          const steps = Math.max(1, Math.ceil(Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) / 2));
+          for (let k = 0; k <= steps; k++) if (wetNear(a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps, 1)) return false;
+          return true;
+        };
+        for (const side of [t.side, t.side === 1 ? -1 : 1] as const) {
+          for (const dir of [-1, 1] as const) {
+            const group = lots.filter((l) => l.side === side && Math.sign(l.along) === dir).sort((a, b) => Math.abs(b.along) - Math.abs(a.along));
+            if (!group.length) continue;
+            const end = side === t.side
+              ? [{ x: t.x + ux * dir * (t.radiusTiles - 3), y: t.y + uy * dir * (t.radiusTiles - 3) }]
+              : [{ x: xs[i0]! - ox * 4, y: ys[i0]! - oy * 4 }, { x: xs[i0]! + ox * 4.5, y: ys[i0]! + oy * 4.5 }];
+            const pts = [...group.map((l) => ({ x: l.x, y: l.y })), ...end];
+            // Built from the town outward, so a wet stretch cuts off only the lots beyond it.
+            const road: { x: number; y: number }[] = [pts[pts.length - 1]!];
+            for (let k = pts.length - 2; k >= 0; k--) {
+              if (!dry(pts[k + 1]!, pts[k]!)) break;
+              road.unshift(pts[k]!);
+            }
+            if (road.length >= 2 && road.length > end.length) roads.push(road.map((q) => ({ x: r4(q.x), y: r4(q.y) })));
+          }
+        }
+        if (roads.length) t.roads = roads;
+        let reach = t.radiusTiles;
+        for (const l of lots) reach = Math.max(reach, Math.sqrt((l.x - t.x) * (l.x - t.x) + (l.y - t.y) * (l.y - t.y)) + l.radius);
+        for (const r of roads) for (const q of r) reach = Math.max(reach, Math.sqrt((q.x - t.x) * (q.x - t.x) + (q.y - t.y) * (q.y - t.y)) + ROAD_HALF);
+        t.reachTiles = reach;
       }
     }
   }

@@ -333,7 +333,7 @@ function lineStretches(plan: WorldPlan, routeId: string, west: boolean): NonNull
 /** A town mirrored x to cols - x with the line: its side of the track and its buildings flip too. */
 function mirrorTown(t: Town, cols: number): Town {
   const mx = (x: number) => r4(cols - x);
-  return { ...t, x: mx(t.x), side: (t.side === 1 ? -1 : 1) as 1 | -1, layout: t.layout.map((b) => ({ ...b, x: mx(b.x), ux: r6(-b.ux) + 0 })) };
+  return { ...t, x: mx(t.x), side: (t.side === 1 ? -1 : 1) as 1 | -1, layout: t.layout.map((b) => ({ ...b, x: mx(b.x), ux: r6(-b.ux) + 0 })), ...(t.roads ? { roads: t.roads.map((r) => r.map((q) => ({ x: mx(q.x), y: q.y }))) } : {}) };
 }
 
 /** The route mirrored x to cols - x; it keeps its direction of travel, so it now runs west. */

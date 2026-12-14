@@ -122,6 +122,8 @@ export const MapDefSchema = z.object({
     x: z.number(), y: z.number(), side: z.union([z.literal(1), z.literal(-1)]), radiusTiles: z.number().min(0),
     end: z.enum(['start', 'end']).optional(),
     layout: z.array(townBuilding),
+    /** Dirt roads out to its outskirts lots (PR #92), each a line of points; the ground along them is cleared flat. */
+    roads: z.array(z.array(z.object({ x: z.number(), y: z.number() }).strict()).min(2)).optional(),
   }).strict()).optional(),
   /**
    * Named stretches of an open line (G10a), in order along route `route`: from `d0` to `d1` along it,

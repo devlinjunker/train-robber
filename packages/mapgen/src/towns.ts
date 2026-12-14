@@ -167,7 +167,9 @@ export function lineTowns(seed: string, spots: readonly TownSpot[], track: Track
     towns.push({ id: 'line-start', name: named(0), size: 'town', route: route.id, d: 0, x: route.samples.x[0]!, y: route.samples.y[0]!, side: 1, radiusTiles: 0, end: 'start', layout: [] });
   }
   for (const spot of spots) {
-    const { lots, ...place } = spot;
+    const { lots, roads, ...rest } = spot;
+    const place = { ...rest };
+    delete place.reachTiles;
     const r = rng(`${seed}/town/${spot.d}`);
     const size = townSize(r, s.sizeWeights);
     const i = Math.round(spot.d / route.spacing);
@@ -176,7 +178,7 @@ export function lineTowns(seed: string, spots: readonly TownSpot[], track: Track
       const j = Math.max(0, Math.min(tangents.length - 1, Math.round((spot.d + lot.along) / route.spacing)));
       return outskirtLot(rng(`${seed}/outskirt-lot/${spot.d}/${k}`), lot, tangents[j]!.x, tangents[j]!.y);
     });
-    towns.push({ ...place, name: named(spot.d), size, layout: [...townLayout(r, size, spot, tg.x, tg.y, s.gapTiles), ...outskirts] });
+    towns.push({ ...place, name: named(spot.d), size, layout: [...townLayout(r, size, spot, tg.x, tg.y, s.gapTiles), ...outskirts], ...(roads ? { roads } : {}) });
   }
   if (s.endTowns) {
     towns.push({ id: 'line-end', name: named(route.length), size: 'town', route: route.id, d: route.length, x: route.samples.x[last]!, y: route.samples.y[last]!, side: 1, radiusTiles: 0, end: 'end', layout: [] });
