@@ -1375,11 +1375,11 @@ function walkRounds(grid: TrainGrid, g: GuardState, w: Walker, stops: NonNullabl
  * else the walkable inside cell nearest the car's middle), as long as the car is reached from the
  * post over the deck (inside, platforms, couplings). Null when there is no other car to go to.
  */
-function roundsStops(config: SimConfig, grid: TrainGrid, train: TrainState, post: GuardState['post'], reach: number): GuardState['rounds'] {
+function roundsStops(config: SimConfig, grid: TrainGrid, train: TrainState, post: GuardState['post'], reach: number, anyInside = false): GuardState['rounds'] {
   const start = gridCell(grid, toTrain(grid, post.car, post.x), post.y);
   if (reach <= 0 || start < 0) return null;
   const stop = (car: number): { car: number; x: number; y: number } | null => {
-    const cell = carStopCell(config, grid, train, car);
+    const cell = carStopCell(config, grid, train, car, anyInside);
     if (!cell) return null;
     const i = gridCell(grid, toTrain(grid, car, cell[0] + 0.5), cell[1] + 0.5);
     if (i < 0 || distancesTo(grid, i, 'deck')[start]! < 0) return null;
@@ -1394,14 +1394,16 @@ function roundsStops(config: SimConfig, grid: TrainGrid, train: TrainState, post
 
 /**
  * A car's stop for rounds and lawmen: the middle of its first spawn's route, else of its first
- * route, else the walkable inside cell nearest the car's middle. Null for a car with none of these.
+ * route, else the walkable inside cell nearest the car's middle. Null for a car with none of these,
+ * and (unless `anyInside`, for lawmen, who search every car down to the caboose) for a car with no
+ * guard spawns or routes.
  */
-function carStopCell(config: SimConfig, grid: TrainGrid, train: Pick<TrainState, 'cars'>, car: number): readonly [number, number] | null {
+function carStopCell(config: SimConfig, grid: TrainGrid, train: Pick<TrainState, 'cars'>, car: number, anyInside = false): readonly [number, number] | null {
   const catalog = carCatalog(config);
   const t = carTemplate(catalog, train.cars[car]!);
   const routes = config.values.carTemplates[train.cars[car]!]?.patrols ?? {};
   const name = t.guardSpawns.find((sp) => sp.patrol && routes[sp.patrol]?.length)?.patrol ?? Object.keys(routes).find((k) => routes[k]!.length > 0);
-  if (!name && t.guardSpawns.length === 0) return null;
+  if (!name && t.guardSpawns.length === 0 && !anyInside) return null;
   let cell: readonly [number, number] | null = name ? routes[name]![Math.floor(routes[name]!.length / 2)]! : null;
   if (!cell) {
     // No route: the walkable inside cell nearest the car's middle.
@@ -1448,7 +1450,8 @@ export function makeLawman(config: SimConfig, train: Pick<TrainState, 'cars'>, c
   const cell = carStopCell(config, grid, train, car);
   if (!cell) return null;
   const post = { car, x: cell[0] + 0.5, y: cell[1] + 0.5, fx: 1, fy: 0 };
-  const all = roundsStops(config, grid, train as TrainState, post, train.cars.length);
+  // Every car from here to the back that has an inside to walk through, caboose included (Devlin, PR #92).
+  const all = roundsStops(config, grid, train as TrainState, post, train.cars.length, true);
   const stops = all ? all.filter((q) => q.car >= car) : null;
   let at = 0;
   const pace = lawWalkSpeed(config);

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { decodeZones, resolveMapGen, townBuildingTiles, type MapDef } from '@train-robber/config';
 import { generateLine, townLayout } from '@train-robber/mapgen';
 import {
-  createSim, lineClock, lineDepartTick, lineGapBehind, lineStartOffset, lineTrainNumber, lineTrainType, routeOf, townTimetable, trackAt, trainClockOf, trainLengthOf,
+  createSim, lineClock, lineDepartTick, lineGapBehind, lineMinGap, lineStartOffset, lineTicksTo, townYards, lineTrainNumber, lineTrainType, routeOf, townTimetable, trackAt, trainClockOf, trainLengthOf,
   type GameState, type SimEvent,
 } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -136,6 +136,30 @@ describe('seeded timetables', () => {
     expect(gaps.reduce((a, b) => a + b, 0) / gaps.length).toBeLessThan(line.headwayTiles + spread / 4);
   });
 
+  it('keep each town quiet for townLaw.quietAfterSec after a train clears it, and still vary the gap (PR #92 round 4)', () => {
+    const v = config.values.trains[config.values.trainMix.mailTrain]!.speedTilesPerTick;
+    const quiet = config.values.townLaw!.quietAfterSec! * config.values.sim.tickRateHz;
+    expect(quiet).toBeGreaterThan(0);
+    const yards = townYards(map, config);
+    expect(yards.length).toBeGreaterThan(0);
+    const departs = Array.from({ length: 80 }, (_, j) => lineDepartTick(map, config, seed, 20 - j));
+    for (const y of yards) {
+      for (let j = 1; j < departs.length; j++) {
+        // Train ahead out of the yard, then the next engine at the near sign: at least `quiet` apart.
+        const cleared = departs[j - 1]! + lineTicksTo(map, config, v, y.b);
+        const next = departs[j]! + lineTicksTo(map, config, v, y.a);
+        expect(next - cleared).toBeGreaterThanOrEqual(quiet - 1e-6);
+      }
+    }
+    // The gaps still vary by the spread, and with no quiet window the timetable is as before.
+    const gaps = departs.slice(1).map((d, j) => Math.round(d - departs[j]!));
+    expect(new Set(gaps).size).toBeGreaterThan(20);
+    expect(lineMinGap(map, config)).toBeGreaterThan(0);
+    const off = loadConfig({ preset: 'alpha-default', overrides: { townLaw: { quietAfterSec: 0 } } });
+    expect(lineMinGap(map, off)).toBe(0);
+    expect(lineDepartTick(map, off, seed, 3)).toBeCloseTo(-lineStartOffset(map, seed, 3) / v, 9);
+  });
+
   it('mix train types by hash at about the blank share', () => {
     const types = Array.from({ length: 400 }, (_, k) => lineTrainType(config, seed, k - 200));
     const blank = types.filter((t) => t === config.values.trainMix.blankTrain).length / types.length;
@@ -146,8 +170,8 @@ describe('seeded timetables', () => {
   });
 
   it('say exactly when the sim\'s trains reach each town, with their types', () => {
-    // 560 s: enough trains to check with the 1,200-tile gap (PR #92 round 3).
-    const ticks = 60 * 560;
+    // 760 s: enough trains to check with the 1,400-tile gap and the quiet window (PR #92 round 4).
+    const ticks = 60 * 760;
     // Trains enter at the start town (distance 0) rather than pass it; that is checked below.
     const ds = Object.fromEntries(map.towns!.filter((t) => t.d > 0).map((t) => [t.id, t.d]));
     const seen = passes(map, seed, config, ticks, ds);
@@ -169,7 +193,7 @@ describe('seeded timetables', () => {
     const start = map.towns!.find((t) => t.d === 0)!;
     const known = new Set((sim.state as GameState).world.trains.map((t) => t.id));
     const entered: number[] = [];
-    for (let i = 0; i < 60 * 420; i++) {
+    for (let i = 0; i < 60 * 580; i++) {
       sim.step([]);
       const s = sim.state as GameState;
       for (const t of s.world.trains) {
@@ -190,17 +214,19 @@ describe('seeded timetables', () => {
   it('are the same whatever the player does, and look far ahead without stepping the sim', () => {
     const sim = createSim({ config, map, seed, playerIds: [1] });
     const town = map.towns!.find((t) => !t.end)!;
-    const day = townTimetable(sim.map, config, seed, town.id, 0, 60 * 60 * 20);
-    // About one train per headway at the mail speed: 20 minutes of trains.
-    const perHeadway = sim.map.openLine!.headwayTiles / (config.values.trains['mail-express']!.speedTilesPerSec);
-    expect(day.length).toBeGreaterThan((20 * 60) / perHeadway - 3);
-    expect(day.length).toBeLessThan((20 * 60) / perHeadway + 3);
+    const day = townTimetable(sim.map, config, seed, town.id, 0, 60 * 60 * 30);
+    // About one train per headway at the mail speed, the quiet window's lift counted: 30 minutes of trains.
+    const line = sim.map.openLine!;
+    const lift = Math.max(0, lineMinGap(sim.map, config) - (line.headwayTiles - (line.headwaySpreadTiles ?? 0)));
+    const perHeadway = (line.headwayTiles + lift) / (config.values.trains['mail-express']!.speedTilesPerSec);
+    expect(day.length).toBeGreaterThan((30 * 60) / perHeadway - 3);
+    expect(day.length).toBeLessThan((30 * 60) / perHeadway + 3);
     for (let i = 1; i < day.length; i++) expect(day[i]!.arriveTick).toBeGreaterThan(day[i - 1]!.arriveTick);
     // A slice of it is the same slice.
     const slice = townTimetable(sim.map, config, seed, town.id, day[3]!.arriveTick, day[6]!.arriveTick);
     expect(slice).toEqual(day.slice(3, 7));
     // Another seed, another timetable.
-    expect(townTimetable(sim.map, config, 'timetable-2', town.id, 0, 60 * 60 * 20).map((e) => e.arriveTick)).not.toEqual(day.map((e) => e.arriveTick));
+    expect(townTimetable(sim.map, config, 'timetable-2', town.id, 0, 60 * 60 * 30).map((e) => e.arriveTick)).not.toEqual(day.map((e) => e.arriveTick));
   });
 });
 

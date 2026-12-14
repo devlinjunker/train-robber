@@ -669,7 +669,7 @@ export interface SimConfig {
     /** Town limits, yard speed and lawmen (see the game.json schema). Absent or off: towns end the run as G6 shipped. */
     townLaw?: {
       enabled: boolean; limitsBeforeTiles: number; limitsAfterTiles: number; yardTailTiles: number; yardSpeedTilesPerTick: number;
-      easeTiles?: number; walkTilesPerTick?: number; outsideSeenTicks?: number;
+      easeTiles?: number; walkTilesPerTick?: number; outsideSeenTicks?: number; quietAfterTicks?: number;
       boardAt: readonly number[]; boardAtByHeatBand: readonly (readonly number[])[]; pauseTicks: number; catchEndsRun: boolean;
       witness: { heatShare: number }; promptOnlyInLimits: boolean;
     };

@@ -13,7 +13,7 @@ type Town = NonNullable<MapDef['towns']>[number];
 /** Half a road's drawn width, tiles. */
 const ROAD_HALF_WIDTH = 1.3;
 /** Road dirt: darker than the sand around it, so it reads as a worn track. */
-const ROAD = 0x8f7048;
+const ROAD = 0x9a7b50;
 const DIRT = 0xb89a68, PLATFORM = 0x8a6a48, ROOF = 0x5d4636, SIGN = 0xe8d9a8;
 /** The corral fence's two rails, bottom and top heights in tiles. */
 const RAILS: readonly (readonly [number, number])[] = [[0.45, 0.6], [0.9, 1.05]];
@@ -176,10 +176,10 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
         // Each end at its own ground height, so a road over a gentle rise follows it.
         const za = surfaceZ(a.x, a.y), zb = surfaceZ(b.x, b.y);
         flat.poly([isoX(a.x + px, a.y + py), isoY(a.x + px, a.y + py, za), isoX(b.x + px, b.y + py), isoY(b.x + px, b.y + py, zb),
-          isoX(b.x - px, b.y - py), isoY(b.x - px, b.y - py, zb), isoX(a.x - px, a.y - py), isoY(a.x - px, a.y - py, za)]).fill({ color: ROAD, alpha: 0.85 });
+          isoX(b.x - px, b.y - py), isoY(b.x - px, b.y - py, zb), isoX(a.x - px, a.y - py), isoY(a.x - px, a.y - py, za)]).fill({ color: ROAD });
       }
       // Round the bends: a small square at each inner point.
-      for (const q of road.slice(1, -1)) flat.poly(isoPoly([[q.x - ROAD_HALF_WIDTH, q.y - ROAD_HALF_WIDTH], [q.x + ROAD_HALF_WIDTH, q.y - ROAD_HALF_WIDTH], [q.x + ROAD_HALF_WIDTH, q.y + ROAD_HALF_WIDTH], [q.x - ROAD_HALF_WIDTH, q.y + ROAD_HALF_WIDTH]], surfaceZ(q.x, q.y))).fill({ color: ROAD, alpha: 0.85 });
+      for (const q of road.slice(1, -1)) flat.poly(isoPoly([[q.x - ROAD_HALF_WIDTH, q.y - ROAD_HALF_WIDTH], [q.x + ROAD_HALF_WIDTH, q.y - ROAD_HALF_WIDTH], [q.x + ROAD_HALF_WIDTH, q.y + ROAD_HALF_WIDTH], [q.x - ROAD_HALF_WIDTH, q.y + ROAD_HALF_WIDTH]], surfaceZ(q.x, q.y))).fill({ color: ROAD });
     }
     // The street: a dirt strip through the clearing, along the line.
     const along = t.layout[0]!;

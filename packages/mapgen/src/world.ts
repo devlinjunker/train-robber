@@ -43,8 +43,14 @@ export interface TownSpot {
   reachTiles?: number;
 }
 
-/** Half a road's cleared width, in tiles. */
-export const ROAD_HALF = 1.5;
+/** Ground within this of a road is cleared flat and open (Devlin, PR #92): the road is drawn ~1.3 tiles to each side, so this leaves room to ride beside it, clear of rocks, trees and the first rise of a hill. */
+export const ROAD_HALF = 4;
+/** How far out from the track a road runs beside it: clear of the cars, short of the outskirts lots. */
+const ROAD_LANE_TILES = 6.5;
+/** Points along a road beside the track, tiles apart, so it follows the bends. */
+const ROAD_STEP_TILES = 8;
+/** A spur stops this far from its lot's middle: just in front of the lot's buildings. */
+const ROAD_LOT_EDGE_TILES = 4.5;
 
 /** Distance from (px, py) to the segment a-b. */
 function segDist(px: number, py: number, a: { x: number; y: number }, b: { x: number; y: number }): number {
@@ -555,32 +561,66 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
           lots.push({ x: r4(x), y: r4(y), radius: R, along: r4(along), side });
         }
         if (lots.length) t.lots = lots.sort((a, b) => a.along - b.along);
-        // Roads (Devlin, PR #92): the lots on each side of the track and each end of the town, in
-        // a line toward it, joined one to the next, then to the end of the town's street (or, across
-        // the track, to the track opposite the platform). A stretch over water ends the road there.
-        const i0 = Math.round(t.d / spacing), tg0 = tangents[i0]!;
-        const ux = tg0.x, uy = tg0.y, ox = -tg0.y * t.side, oy = tg0.x * t.side;
+        // Roads (Devlin, PR #92, round 4): roads run beside things, never through them. On each side
+        // of the track and each end of the town, a lane follows the track `ROAD_LANE_TILES` out
+        // (between the cars and the lots), from the farthest lot in toward the town; each lot gets a
+        // short spur from that lane to the edge of its buildings. On the town's side the lane turns
+        // out just past the clearing and into the end of the main street; a road to lots across the
+        // track crosses the line there too, so every road joins the street. The lane is built from the town outward, so water cuts off only
+        // what lies beyond it.
         const roads: { x: number; y: number }[][] = [];
+        const at = (along: number, out: number, side: 1 | -1) => {
+          const i = Math.max(0, Math.min(n - 1, Math.round((t.d + along) / spacing))), tg = tangents[i]!;
+          return { x: xs[i]! - tg.y * out * side, y: ys[i]! + tg.x * out * side };
+        };
         const dry = (a: { x: number; y: number }, b: { x: number; y: number }) => {
           const steps = Math.max(1, Math.ceil(Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) / 2));
           for (let k = 0; k <= steps; k++) if (wetNear(a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps, 1)) return false;
           return true;
         };
-        for (const side of [t.side, t.side === 1 ? -1 : 1] as const) {
+        const lane = ROAD_LANE_TILES, other = t.side === 1 ? -1 : 1;
+        for (const side of [t.side, other] as const) {
           for (const dir of [-1, 1] as const) {
-            const group = lots.filter((l) => l.side === side && Math.sign(l.along) === dir).sort((a, b) => Math.abs(b.along) - Math.abs(a.along));
+            const group = lots.filter((l) => l.side === side && Math.sign(l.along) === dir);
             if (!group.length) continue;
-            const end = side === t.side
-              ? [{ x: t.x + ux * dir * (t.radiusTiles - 3), y: t.y + uy * dir * (t.radiusTiles - 3) }]
-              : [{ x: xs[i0]! - ox * 4, y: ys[i0]! - oy * 4 }, { x: xs[i0]! + ox * 4.5, y: ys[i0]! + oy * 4.5 }];
-            const pts = [...group.map((l) => ({ x: l.x, y: l.y })), ...end];
-            // Built from the town outward, so a wet stretch cuts off only the lots beyond it.
-            const road: { x: number; y: number }[] = [pts[pts.length - 1]!];
-            for (let k = pts.length - 2; k >= 0; k--) {
-              if (!dry(pts[k + 1]!, pts[k]!)) break;
-              road.unshift(pts[k]!);
+            const far = Math.max(...group.map((l) => Math.abs(l.along)));
+            // Every road starts in the town's main street, at its end, and leaves the clearing just
+            // past its edge; a road to lots across the track crosses the line there.
+            const start = t.radiusTiles + 1, street = c.gapTiles + t.radiusTiles;
+            const road: { x: number; y: number }[] = [at(dir * (t.radiusTiles - 3), street, t.side), at(dir * start, street, t.side)];
+            if (side !== t.side) road.push(at(dir * start, lane, t.side));
+            let reached = start - 1;
+            for (let a = start; ; a = Math.min(far, a + ROAD_STEP_TILES)) {
+              const q = at(dir * a, lane, side);
+              if (!dry(road[road.length - 1]!, q)) break;
+              road.push(q);
+              reached = a;
+              if (a >= far) break;
             }
-            if (road.length >= 2 && road.length > end.length) roads.push(road.map((q) => ({ x: r4(q.x), y: r4(q.y) })));
+            if (reached < start) continue;
+            roads.push(road.map((q) => ({ x: r4(q.x), y: r4(q.y) })));
+            // Across the track lots can sit opposite the town too: a branch runs back along the lane
+            // toward them from where the road crossed.
+            const near = Math.min(...group.map((l) => Math.abs(l.along)));
+            let back = start;
+            if (near < start) {
+              const branch = [at(dir * start, lane, side)];
+              for (let a = start - ROAD_STEP_TILES; ; a = Math.max(near, a - ROAD_STEP_TILES)) {
+                const q = at(dir * a, lane, side);
+                if (!dry(branch[branch.length - 1]!, q)) break;
+                branch.push(q);
+                back = a;
+                if (a <= near) break;
+              }
+              if (branch.length >= 2) roads.push(branch.map((q) => ({ x: r4(q.x), y: r4(q.y) })));
+            }
+            // Spurs: from the lane to just short of the lot's buildings.
+            for (const l of group) {
+              if (Math.abs(l.along) > reached || Math.abs(l.along) < back) continue;
+              const from = at(l.along, lane, side), dx = from.x - l.x, dy = from.y - l.y, dl = Math.sqrt(dx * dx + dy * dy) || 1;
+              const to = { x: l.x + (dx / dl) * ROAD_LOT_EDGE_TILES, y: l.y + (dy / dl) * ROAD_LOT_EDGE_TILES };
+              if (dl > ROAD_LOT_EDGE_TILES + 0.5 && dry(from, to)) roads.push([from, to].map((q) => ({ x: r4(q.x), y: r4(q.y) })));
+            }
           }
         }
         if (roads.length) t.roads = roads;

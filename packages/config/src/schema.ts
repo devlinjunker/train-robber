@@ -262,6 +262,13 @@ export const GameSchema = z.object({
      */
     outsideSeenSec: z.number().min(0).optional(),
     /**
+     * The quiet window (Devlin, PR #92 round 4): seconds each town stays empty after a train has
+     * cleared it (engine `yardTailTiles` past the far sign) before the next engine reaches the near
+     * sign. The shared timetable spaces trains out to keep it, so it is the same for every player.
+     * Absent or 0: only the train gap spaces them.
+     */
+    quietAfterSec: z.number().min(0).optional(),
+    /**
      * Where lawmen step on, one per entry, as a share along the train's guarded cars (0: the first,
      * 0.5: the middle). Each waits on the platform and steps onto that car as it rolls past.
      */

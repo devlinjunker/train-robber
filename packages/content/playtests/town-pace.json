@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "town-pace",
   "title": "Town speed, train gap and train length",
-  "question": "Trains ease to 3.5 tiles/s in town, 5 cars. 900 apart still felt like a train was always in town (round 3), so the default gap is now 1,200 \u00b1 100. Does a town clear between trains now? Compare 1,000, 1,400, and 6-car trains.",
+  "question": "Trains ease to 3.5 tiles/s in town, 5 cars. 900 apart still felt like a train was always in town (round 3), so the gap went to 1,200 ± 100; compare 1,000, 1,400, and 6-car trains.",
   "pr": 92,
   "base": {
     "map": "line"
@@ -10,18 +10,21 @@
   "setups": [
     {
       "id": "default",
-      "name": "Gap 1,200 \u00b1 100 (default)"
+      "name": "Gap 1,200 ± 100 (round 3 default)",
+      "set": {
+        "mapGen.line.trainHeadwayTiles": 1200
+      }
     },
     {
       "id": "gap-1000",
-      "name": "Gap 1,000 \u00b1 100",
+      "name": "Gap 1,000 ± 100",
       "set": {
         "mapGen.line.trainHeadwayTiles": 1000
       }
     },
     {
       "id": "gap-1400",
-      "name": "Gap 1,400 \u00b1 100",
+      "name": "Gap 1,400 ± 100 (now the default)",
       "set": {
         "mapGen.line.trainHeadwayTiles": 1400
       }
@@ -42,5 +45,7 @@
     "banked",
     "spotted",
     "thrownOff"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "1,400 feels better (Devlin, PR #92, 2026-12-14). mapGen.line.trainHeadwayTiles is now 1400 (± 100); 5 cars stay."
 }
