@@ -106,7 +106,7 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   state.rng = seedRng(runSeed(state.seed, state.runCount));
   const rp = {
     meter: { phase: 0, zoneCentre: 0 }, boardingAttempts: 0, stumbleTicks: 0,
-    carried: [], search: null, searchLatched: false, crouched: false, throwsUsed: 0, ...freshRoofState(),
+    carried: [], search: null, searchLatched: false, crouched: false, throwsUsed: 0, whistleTicks: 0, ...freshRoofState(),
   };
   // A health bar per run refills at every commit; a day's bar carries on (Devlin, 2026-10-28).
   if (config.values.health.scope === 'run') p.health = config.values.health.max;

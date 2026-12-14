@@ -20,7 +20,7 @@ import { curvePull } from './curve';
 import { parseCarFrame } from './frames';
 import type { WorldMap } from './map';
 import { heatBandIndex, raiseHeatFor } from '../rules/heat';
-import { searchNoiseTiles } from './loot';
+import { burstNoiseTiles, carriedSpeedScale } from './loot';
 
 const GEN: StreamName = 'gen';
 
@@ -472,13 +472,13 @@ const RUN_AXIS = 0.75;
  * `thud` the landing of a jump and nothing while `airborne`): `ai.noise.walkRadiusTiles` walking,
  * `runRadiusTiles` running or `crouchRadiusTiles` crouched, times the `noise` of the cell they
  * stand on; 0 standing still. Searching loot (`searching`) makes `searchRadiusTiles` of noise (or,
- * passed as a number, that many tiles: `searchNoiseTiles`, further for a prize),
+ * passed as a number, that many tiles: `burstNoiseTiles`, further for a prize or a whistle),
  * crouched or not, or the footsteps if they carry further (Devlin, 2026-10-20). Stumbling after a
  * good landing (`stumbling`) makes `stumbleRadiusTiles` of noise, moving or not.
  */
 export function noiseRadius(config: SimConfig, g: TrainGrid, p: PlayerState, lx: number, crouched = false, searching: boolean | number = false, stumbling = false, thud = false, airborne = false): number {
   const cfg = config.values.ai.noise;
-  // A number is how far this search carries (`searchNoiseTiles`: further for a prize).
+  // A number is how far this search or whistle carries (`burstNoiseTiles`).
   const searchTiles = typeof searching === 'number' ? searching : searching ? cfg.searchRadiusTiles : 0;
   const search = Math.max(searchTiles, stumbling ? cfg.stumbleRadiusTiles : 0);
   const mx = p.move.x / 127, my = p.move.y / 127;
@@ -761,6 +761,29 @@ function nearestLadder(g: TrainGrid, ladders: readonly Ladder[], car: number, lx
 }
 
 /** What `moveGuard` needs besides the guard. */
+/**
+ * The most a guard at `w` may move this tick under `ai.matchPlayerSpeed` (Devlin, PR #68 playtest):
+ * scale x the fastest a player of the run could go in the guard's space right now, slowed by what
+ * they carry but not by crouching or searching. Infinity where the rule is off for that space.
+ */
+export function playerPace(ctx: Pick<GuardCtx, 'state' | 'config'>, grid: TrainGrid, w: { lx: number; y: number }, onRoof: boolean): number {
+  const { config } = ctx;
+  const mp = config.values.ai.matchPlayerSpeed;
+  const run = ctx.state.run;
+  if (!run) return Infinity;
+  const i = gridCell(grid, w.lx, w.y);
+  const inside = !onRoof && i >= 0 && grid.space[i] === Space.Inside;
+  if (inside ? !mp.inside : !mp.outside) return Infinity;
+  let best = 0;
+  for (const rp of Object.values(run.players)) {
+    const carried = carriedSpeedScale(config, rp.carried);
+    const v = onRoof ? config.values.outside.roof.speedTilesPerTick * carried
+      : Math.min(i >= 0 ? grid.speedCap[i]! : Infinity, config.values.player.speedTilesPerTick * carried);
+    if (v > best) best = v;
+  }
+  return best > 0 ? best * mp.scale : Infinity;
+}
+
 interface MoveCtx { ctx: GuardCtx; grid: TrainGrid; ladders: readonly Ladder[]; turn: (w: Walker, x: number, y: number) => void }
 
 /**
@@ -777,6 +800,7 @@ function moveGuard(m: MoveCtx, g: GuardState, w: Walker, tx: number, ty: number,
   const { grid, ladders, turn, ctx } = m;
   const rc = ctx.config.values.outside.roof;
   if (g.climb || g.jump) return false;
+  speed = Math.min(speed, playerPace(ctx, grid, w, g.roof));
   if (!g.roof && !roof) return walkToward(grid, w, tx, ty, speed, turn, keep);
   const jumps = rc.guardJump.enabled;
   const roofSpeed = Math.min(speed, rc.speedTilesPerTick);
@@ -944,7 +968,7 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
       const rp = run.players[p.id]!;
       target = {
         p, lx, y: p.placement.y, roof: p.placement.layer === 'roof', car: f.car, x: p.placement.x, crouched: rp.crouched, air: rp.air !== null,
-        noise: noiseRadius(config, grid, p, lx, rp.crouched, searchNoiseTiles(state, config, rp), rp.stumbleTicks > 0, rp.thudTicks > 0, rp.air !== null),
+        noise: noiseRadius(config, grid, p, lx, rp.crouched, burstNoiseTiles(state, config, rp), rp.stumbleTicks > 0, rp.thudTicks > 0, rp.air !== null),
       };
       break;
     }

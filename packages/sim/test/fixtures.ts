@@ -145,7 +145,8 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
       ai: {
         guardCatch: 'heat-only', patrolSpeedTilesPerTick: 1.5 / 60, patrolPauseTicks: 90, chaseSpeedTilesPerTick: 5 / 60,
         turnRateCosPerTick: Math.cos(guardRad), turnRateSinPerTick: Math.sin(guardRad),
-        sight: { rangeTiles: 7, ledgeRangeTiles: 7, coneCos: Math.cos((40 * Math.PI) / 180), crouchCoverMin: 0.4 }, noise: { walkRadiusTiles: 1.5, runRadiusTiles: 5, crouchRadiusTiles: 0.3, searchRadiusTiles: 3, stumbleRadiusTiles: 5 },
+        sight: { rangeTiles: 7, ledgeRangeTiles: 7, coneCos: Math.cos((40 * Math.PI) / 180), crouchCoverMin: 0.4 }, noise: { walkRadiusTiles: 1.5, runRadiusTiles: 5, crouchRadiusTiles: 0.3, searchRadiusTiles: 3, stumbleRadiusTiles: 5, whistleRadiusTiles: 0, whistleTicks: 0 },
+        matchPlayerSpeed: { outside: false, inside: false, scale: 1 },
         alertAfterTicks: 60, calmTicks: 240, alertCalmTicks: 360, loseSightTicks: 180, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, fellLootShare: 0.5, roofFallLootShare: 0.5, suspiciousStepOutside: false, suspiciousApproach: false,
         // Off here so earlier guard tests keep their numbers; the M6b tests turn them on.
         heatGuards: {
@@ -161,7 +162,7 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
       trains: { blank: { route: 'main', speedTilesPerTick: 9 / 60, engine: 'engine', carType: 'blank-car', carCount: 3, requireSideDoors: 'off', countdown: { baseSec: 150 }, verbs: [] } },
       trainMix: { mode: 'map', mailTrain: 'blank', blankTrain: 'blank', trainCount: 3, blankShare: 0 },
       carry: { limitEnabled: true, slowdownEnabled: true, maxWeight: 10, maxItems: 20, slowdownFromWeight: 6, minSpeedScale: 0.5, prizeSpeedScale: 1 },
-      verbs: { search: { searchTimeTicks: 72, hiddenSearchTimeTicks: 108, timeScale: 1, walkSpeedScale: 0.3, cancelRangeTiles: 1.5, reachTiles: 1.2, hiddenLoot: false }, throw: { perRun: 2, rangeTiles: 6, noiseRadiusTiles: 6, checkTicks: 360 } },
+      verbs: { search: { searchTimeTicks: 72, hiddenSearchTimeTicks: 108, timeScale: 1, walkSpeedScale: 0.3, cancelRangeTiles: 1.5, reachTiles: 1.2, hiddenLoot: false }, throw: { perRun: 2, rangeTiles: 6, noiseRadiusTiles: 6, checkTicks: 360, overFurniture: false } },
       // The core loop PR's prize changes off, as before; prize tests switch them on.
       loot: { densityScale: 1, prizePlacement: 'any', prize: { searchTimeScale: 1, searchNoiseTiles: 0 } },
       cellTypes: TEST_CELL_TYPES,

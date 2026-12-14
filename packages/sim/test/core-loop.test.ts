@@ -2,7 +2,7 @@
 // prizes, distraction rocks (G) and roof hatches into the prize car.
 import { describe, it, expect } from 'vitest';
 import {
-  carriedSpeedScale, createSim, entryPointWorld, generateLoot, hatchCars, hatchSpot, searchNoiseTiles, searchTicksFor, throwLanding, toTrain, trainGrid,
+  burstNoiseTiles, carriedSpeedScale, createSim, entryPointWorld, generateLoot, hatchCars, hatchSpot, playerPace, searchNoiseTiles, searchTicksFor, throwLanding, toTrain, trainGrid,
   type Command, type GameState, type GuardState, type Sim, type SimConfig, type SimEvent,
 } from '../src';
 import { asciiCar, OUTSIDE, ROOF, TEST_CARS, TEST_MAIL_TRAIN, testConfig, testMap } from './fixtures';
@@ -172,6 +172,61 @@ describe('distraction rocks', () => {
     const off = config({ verbs: { ...cfg.values.verbs, throw: { ...cfg.values.verbs.throw, perRun: 0 } } }, { carType: 'guarded', layouts: ['guard-car'], carCount: 1, loot: undefined, guards: { base: 1 } });
     const sim2 = aboardAt(off, 3, 2.5);
     expect(ofType(step(sim2, { type: 'move', x: -127, y: 0 }, { type: 'throw' }), 'CommandRejected')[0]?.reason).toBe('disabled');
+  });
+});
+
+describe('playtest follow-ups (Devlin, PR #68)', () => {
+  const CRATE_CAR = asciiCar('crates', ['################', '#..............#', '#....CC........#', '#..............#', '#..............#', '################']);
+  const crateCfg = (over: boolean) => {
+    const c = config({ carTemplates: { ...TEST_CARS, 'crate-car': CRATE_CAR } });
+    return config({ carTemplates: { ...TEST_CARS, 'crate-car': CRATE_CAR }, verbs: { ...c.values.verbs, throw: { ...c.values.verbs.throw, overFurniture: over } } });
+  };
+
+  it('throws over crates but not through walls with overFurniture', () => {
+    const g = trainGrid(crateCfg(true), ['engine', 'crate-car']);
+    const lx = toTrain(g, 1, 2);
+    expect(throwLanding(g, lx, 2.5, 1, 0, 10).lx).toBeLessThan(toTrain(g, 1, 5));
+    expect(throwLanding(g, lx, 2.5, 1, 0, 10, true).lx).toBeCloseTo(lx + 10, 6);
+    // A wall still stops it.
+    expect(throwLanding(g, lx, 2.5, 1, 0, 30, true).lx).toBeLessThan(toTrain(g, 1, 15));
+    // Aimed at a crate, it lands on the floor before it.
+    expect(throwLanding(g, lx, 2.5, 1, 0, 3.5, true).lx).toBeLessThan(toTrain(g, 1, 5));
+  });
+
+  it('makes a whistle for the horse heard for a while', () => {
+    const base = config();
+    const cfg = config({ ai: { ...base.values.ai, noise: { ...base.values.ai.noise, whistleRadiusTiles: 3, whistleTicks: 90 } } }, { carType: 'guarded', layouts: ['guard-car'], carCount: 1, loot: undefined, guards: { base: 0 } });
+    const sim = aboardAt(cfg, 8, 1.5);
+    const rp = S(sim).run!.players[1]!;
+    expect(burstNoiseTiles(S(sim), cfg, rp)).toBe(0);
+    const ev = step(sim, { type: 'whistle' });
+    expect(ofType(ev, 'HorseWhistled')).toHaveLength(1);
+    expect(rp.whistleTicks).toBe(90);
+    expect(burstNoiseTiles(S(sim), cfg, rp)).toBe(3);
+    steps(sim, 90);
+    expect(rp.whistleTicks).toBe(0);
+    expect(burstNoiseTiles(S(sim), cfg, rp)).toBe(0);
+  });
+
+  it('keeps a guard no faster than the player could go, slowed by a prize', () => {
+    const base = config();
+    const cfg = (outside: boolean, inside: boolean, scale = 1) => config({
+      ai: { ...base.values.ai, matchPlayerSpeed: { outside, inside, scale } },
+      carry: { ...base.values.carry, prizeSpeedScale: 0.5 },
+    });
+    const g = trainGrid(base, ['engine', 'blank-car']);
+    const ctx = (c: SimConfig, carried: string[]) => ({ config: c, state: { run: { players: { 1: { carried } } } } as unknown as GameState });
+    const insideAt = { lx: toTrain(g, 1, 8), y: 2.5 };
+    const roofSpeed = base.values.outside.roof.speedTilesPerTick;
+    // On a roof: the roof speed, halved by the prize.
+    expect(playerPace(ctx(cfg(true, false), []), g, insideAt, true)).toBeCloseTo(roofSpeed, 9);
+    expect(playerPace(ctx(cfg(true, false), ['mail-sack']), g, insideAt, true)).toBeCloseTo(roofSpeed * 0.5, 9);
+    expect(playerPace(ctx(cfg(true, false, 0.9), ['mail-sack']), g, insideAt, true)).toBeCloseTo(roofSpeed * 0.45, 9);
+    // Inside the car only with `inside`.
+    expect(playerPace(ctx(cfg(true, false), ['mail-sack']), g, insideAt, false)).toBe(Infinity);
+    expect(playerPace(ctx(cfg(true, true), ['mail-sack']), g, insideAt, false)).toBeCloseTo(base.values.player.speedTilesPerTick * 0.5, 9);
+    // Off: no cap anywhere.
+    expect(playerPace(ctx(cfg(false, false), ['mail-sack']), g, insideAt, true)).toBe(Infinity);
   });
 });
 

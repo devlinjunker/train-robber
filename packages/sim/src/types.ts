@@ -343,6 +343,8 @@ export interface PlayerRunState {
   climb: { ticks: number; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck' } | null;
   /** Distraction rocks thrown this run (G, `verbs.throw.perRun` each run). */
   throwsUsed: number;
+  /** Ticks left of the noise of a whistle for the horse (`ai.noise.whistleRadiusTiles`). */
+  whistleTicks: number;
   /** In the air after a roof jump: ticks left, and the step per tick in the takeoff car's frame. */
   air: { ticks: number; vx: number; vy: number } | null;
   /** Slipping on a roof on a curve: sliding toward side `dir` (car-frame y) until leaned against for `outside.roof.slip.leanSec`. */
@@ -681,7 +683,9 @@ export interface SimConfig {
       sight: { rangeTiles: number; ledgeRangeTiles: number; coneCos: number; crouchCoverMin: number };
       /** `searchRadiusTiles`: how far searching loot (holding E on a slot, hidden or not) carries, crouched or not. */
       /** `stumbleRadiusTiles`: how far the stumble after a good landing carries, moving or not (Devlin, 2026-10-20: loud, like running). */
-      noise: { walkRadiusTiles: number; runRadiusTiles: number; crouchRadiusTiles: number; searchRadiusTiles: number; stumbleRadiusTiles: number };
+      noise: { walkRadiusTiles: number; runRadiusTiles: number; crouchRadiusTiles: number; searchRadiusTiles: number; stumbleRadiusTiles: number; whistleRadiusTiles: number; whistleTicks: number };
+      /** Guards no faster than the player could go (`ai.matchPlayerSpeed`). */
+      matchPlayerSpeed: { outside: boolean; inside: boolean; scale: number };
       alertAfterTicks: number;
       calmTicks: number;
       alertCalmTicks: number;
@@ -736,7 +740,7 @@ export interface SimConfig {
     trains: Readonly<Record<string, TrainDef>>;
     trainMix: { mode: 'map' | 'all-mail' | 'mixed' | 'mostly-blank'; mailTrain: string; blankTrain: string; trainCount: number; blankShare: number };
     carry: { limitEnabled: boolean; slowdownEnabled: boolean; maxWeight: number; maxItems: number; slowdownFromWeight: number; minSpeedScale: number; prizeSpeedScale: number };
-    verbs: { search: { searchTimeTicks: number; hiddenSearchTimeTicks: number; timeScale: number; walkSpeedScale: number; cancelRangeTiles: number; reachTiles: number; hiddenLoot: boolean }; throw: { perRun: number; rangeTiles: number; noiseRadiusTiles: number; checkTicks: number } };
+    verbs: { search: { searchTimeTicks: number; hiddenSearchTimeTicks: number; timeScale: number; walkSpeedScale: number; cancelRangeTiles: number; reachTiles: number; hiddenLoot: boolean }; throw: { perRun: number; rangeTiles: number; noiseRadiusTiles: number; checkTicks: number; overFurniture: boolean } };
     /** Scales every train's loot density (a balance knob, like countdown.scale). */
     loot: { densityScale: number; prizePlacement: 'any' | 'guarded'; prize: { searchTimeScale: number; searchNoiseTiles: number } };
     cellTypes: readonly CellTypeDef[];

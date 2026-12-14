@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "whistle-noise",
+  "title": "Whistling is heard",
+  "question": "Core loop PR: whistling for your horse (F aboard) makes a noise ring for 1.5 s, as far as a loot search. Does it make the getaway more tense without feeling unfair? Is 3 tiles the right size?",
+  "pr": 68,
+  "setups": [
+    {
+      "id": "three",
+      "name": "3 tiles (default)"
+    },
+    {
+      "id": "silent",
+      "name": "Before: silent",
+      "set": {
+        "ai.noise.whistleRadiusTiles": 0
+      }
+    },
+    {
+      "id": "six",
+      "name": "6 tiles",
+      "set": {
+        "ai.noise.whistleRadiusTiles": 6
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "banked",
+    "lootLeft",
+    "heat"
+  ],
+  "status": "open"
+}

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "distraction-rocks",
   "title": "Distraction rocks",
-  "question": "Core loop PR: G throws a rock the way you are moving and guards near where it lands go to look. Does it give you a way to reach a guarded prize? How many rocks per run feel right?",
+  "question": "Core loop PR: click to throw a rock where you point; it flies over crates and barrels, and guards near where it lands go to look. Does it pull a guard off the prize? How many rocks per run feel right?",
   "pr": 68,
   "setups": [
     {
@@ -13,8 +13,16 @@
       }
     },
     {
-      "id": "two",
-      "name": "2 rocks (default)"
+      "id": "three",
+      "name": "3 rocks, 14 tiles (default)"
+    },
+    {
+      "id": "short",
+      "name": "Before: 6 tiles, stopped by crates",
+      "set": {
+        "verbs.throw.rangeTiles": 6,
+        "verbs.throw.overFurniture": false
+      }
     },
     {
       "id": "five",

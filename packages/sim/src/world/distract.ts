@@ -3,7 +3,7 @@
 // moving); guards near where it lands go to look there.
 import type { GameState, PlayerState, SimConfig, SimEvent } from '../types';
 import { parseCarFrame } from './frames';
-import { fromTrain, gridCell, hearDistraction, toTrain, trainGrid, type TrainGrid } from './guards';
+import { fromTrain, gridCell, hearDistraction, Space, toTrain, trainGrid, type TrainGrid } from './guards';
 
 /** What throwing needs from the tick; `RunCtx` satisfies it. */
 export interface ThrowCtx {
@@ -21,14 +21,20 @@ const STEP = 0.2;
 /**
  * Where a rock thrown from train point (lx, y) along unit (ux, uy) lands: up to `range` tiles away,
  * stopped just short of the first cell that blocks movement (a wall, a window, a crate) or the
- * edge of the train. Returns the landing point in train coordinates.
+ * edge of the train. With `overFurniture` it flies over furniture inside a car (cells that block
+ * movement but not sight and give cover: crates, barrels) and lands on the last floor it passed.
+ * Returns the landing point in train coordinates.
  */
-export function throwLanding(g: TrainGrid, lx: number, y: number, ux: number, uy: number, range: number): { lx: number; y: number } {
+export function throwLanding(g: TrainGrid, lx: number, y: number, ux: number, uy: number, range: number, overFurniture = false): { lx: number; y: number } {
   let best = { lx, y };
   for (let d = STEP; d <= range + 1e-9; d += STEP) {
     const px = lx + ux * d, py = y + uy * d;
     const i = gridCell(g, px, py);
-    if (i < 0 || g.blocksMove[i]) break;
+    if (i < 0) break;
+    if (g.blocksMove[i]) {
+      if (overFurniture && g.space[i] === Space.Inside && g.blocksSight[i] === 0 && g.cover[i]! > 0) continue;
+      break;
+    }
     best = { lx: px, y: py };
   }
   return best;
@@ -48,7 +54,8 @@ export function aimLanding(config: SimConfig, cars: readonly string[], car: numb
   const g = trainGrid(config, cars);
   const dx = tx - px, dy = ty - py, d = Math.sqrt(dx * dx + dy * dy);
   if (d < 1e-6) return null;
-  return throwLanding(g, toTrain(g, car, px), py, dx / d, dy / d, Math.min(d, config.values.verbs.throw.rangeTiles));
+  const t = config.values.verbs.throw;
+  return throwLanding(g, toTrain(g, car, px), py, dx / d, dy / d, Math.min(d, t.rangeTiles), t.overFurniture);
 }
 
 /**
@@ -74,7 +81,7 @@ export function throwRock(ctx: ThrowCtx, p: PlayerState, reject: (why: ThrowReje
   else {
     const mx = -axis(p.move.x), my = axis(p.move.y);
     const n = Math.sqrt(mx * mx + my * my);
-    land = n === 0 ? null : throwLanding(g, toTrain(g, f.car, p.placement.x), p.placement.y, mx / n, my / n, t.rangeTiles);
+    land = n === 0 ? null : throwLanding(g, toTrain(g, f.car, p.placement.x), p.placement.y, mx / n, my / n, t.rangeTiles, t.overFurniture);
   }
   if (!land) return reject('standing still');
   rp.throwsUsed += 1;

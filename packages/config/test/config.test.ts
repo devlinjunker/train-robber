@@ -23,7 +23,8 @@ const base = {
   },
   ai: {
     guardCatch: 'heat-only', patrolSpeedTilesPerSec: 1.5, patrolPauseSec: 1.5, chaseSpeedTilesPerSec: 5, turnRateDegPerSec: 240,
-    sight: { rangeTiles: 7, ledgeRangeTiles: 30, coneHalfAngleDeg: 40, crouchCoverMin: 0.4 }, noise: { walkRadiusTiles: 1.5, runRadiusTiles: 5, crouchRadiusTiles: 0.3, searchRadiusTiles: 3, stumbleRadiusTiles: 5 },
+    sight: { rangeTiles: 7, ledgeRangeTiles: 30, coneHalfAngleDeg: 40, crouchCoverMin: 0.4 }, noise: { walkRadiusTiles: 1.5, runRadiusTiles: 5, crouchRadiusTiles: 0.3, searchRadiusTiles: 3, stumbleRadiusTiles: 5, whistleRadiusTiles: 3, whistleSec: 1.5 },
+    matchPlayerSpeed: { outside: true, inside: false, scale: 1 },
     alertAfterSec: 1, calmSec: 4, alertCalmSec: 6, loseSightSec: 3, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, fellLootShare: 0.5, roofFallLootShare: 0.5, suspiciousStepOutside: true, suspiciousApproach: true,
     heatGuards: { enabled: true, sightBonusTiles: [0, 2, 4], calmBonusSec: [0, 1, 2], searchBonusSec: [0, 1, 2], hearingScale: [1, 1.15, 1.3], chaseBonusTilesPerSec: [0, 0.5, 1], roundsBonusShare: [0, 0.25, 0.5] },
     guardMemory: { enabled: true, sightBonusTiles: 5, hearingScale: 1.25 },
@@ -51,7 +52,7 @@ const base = {
   trains: { blank: { name: 'Blank', route: 'main', speedTilesPerSec: 9, engine: 'engine', carType: 'blank-car', carCount: 3, requireSideDoors: 'off', countdown: { baseSec: 150 }, verbs: [] } },
   trainMix: { mode: 'map', mailTrain: 'blank', blankTrain: 'blank', trainCount: 3, blankShare: 0 },
   carry: { limitEnabled: true, slowdownEnabled: true, maxWeight: 10, maxItems: 20, slowdownFromWeight: 6, minSpeedScale: 0.5, prizeSpeedScale: 0.7 },
-  verbs: { search: { searchTimeSec: 1.2, hiddenSearchTimeSec: 1.8, timeScale: 1, walkSpeedScale: 0.3, cancelRangeTiles: 1.5, reachTiles: 1.2, hiddenLoot: false }, throw: { perRun: 2, rangeTiles: 6, noiseRadiusTiles: 6, checkSec: 6 } },
+  verbs: { search: { searchTimeSec: 1.2, hiddenSearchTimeSec: 1.8, timeScale: 1, walkSpeedScale: 0.3, cancelRangeTiles: 1.5, reachTiles: 1.2, hiddenLoot: false }, throw: { perRun: 2, rangeTiles: 6, noiseRadiusTiles: 6, checkSec: 6, overFurniture: true } },
   hud: { showTrainNames: true, showTownEta: false, lootTotalSec: 4, stretchBannerSec: 4, stretchSigns: true, stretchZoom: 'cap', stretchZoomOut: { flats: 0.35 }, stretchZoomEaseSec: 3, summaryDelaySec: 3.5, lostLootSec: 3.5 },
   camera: { scoutZoomOnlyStill: false, ridingMinZoom: 0.5, stillTilesPerSec: 0.5 },
   audio: { volume: 1, tickVolume: 1, tickEverySec: 30, finalCountdownSec: 30, finalTickEverySec: 1 },

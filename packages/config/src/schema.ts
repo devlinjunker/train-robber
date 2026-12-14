@@ -383,8 +383,8 @@ export const GameSchema = z.object({
       hiddenLoot: z.boolean(),
     }).strict(),
     /**
-     * G aboard: throw a rock the way you are moving (core loop PR). It lands up to rangeTiles away,
-     * stopped by walls, and every guard not already alert within noiseRadiusTiles of where it lands
+     * Click aboard: throw a rock at the mouse (core loop PR). It lands up to rangeTiles away,
+     * stopped by walls (and furniture unless overFurniture), and every guard not already alert within noiseRadiusTiles of where it lands
      * turns suspicious and goes to look there for at least checkSec.
      */
     throw: z.object({
@@ -396,6 +396,8 @@ export const GameSchema = z.object({
       noiseRadiusTiles: z.number().min(0),
       /** A guard that heard it searches there at least this long before it can calm down. */
       checkSec: z.number().min(0),
+      /** The rock flies over crates and barrels (Devlin, PR #68 playtest); only walls, windows and shut doors stop it. Off, anything you can't walk through stops it. */
+      overFurniture: z.boolean(),
     }).strict(),
   }).strict(),
   /** HUD options that presets may set. */
@@ -850,6 +852,10 @@ export const GameSchema = z.object({
       searchRadiusTiles: z.number().min(0),
       /** How far the stumble after a good landing carries, moving or not (Devlin, 2026-10-20: loud, like running). */
       stumbleRadiusTiles: z.number().min(0),
+      /** How far whistling for your horse (F aboard) carries, for whistleSec (Devlin, PR #68 playtest: about a loot search; 0 is silent). */
+      whistleRadiusTiles: z.number().min(0),
+      /** How long the whistle's noise lasts. */
+      whistleSec: z.number().min(0),
     }).strict(),
     /** A suspicious guard that keeps seeing the player this long goes alert and raises the alarm. */
     alertAfterSec: z.number().min(0),
@@ -879,6 +885,18 @@ export const GameSchema = z.object({
      * that lost you searches this much longer before it gives up, 3 / 4 / 5 s with the defaults);
      * hearing (how far your noise reaches it) x hearingScale; chase speed + chaseBonusTilesPerSec. roundsBonusShare is added to the share of patrolling guards on rounds (`ai.rounds.share`).
      */
+    /**
+     * Guards chasing you no faster than you can go (Devlin, PR #68 playtest: guards outside the car
+     * outran a player carrying loot, worse at high heat). With several players, the fastest counts.
+     */
+    matchPlayerSpeed: z.object({
+      /** Out on a platform, ledge, coupling or roof, a guard goes no faster than scale x the speed the player could go there now, slowed by what they carry (not by crouching or searching). */
+      outside: z.boolean(),
+      /** The same cap inside the cars. */
+      inside: z.boolean(),
+      /** The guard's cap as a share of the player's speed. */
+      scale: positive,
+    }).strict(),
     heatGuards: z.object({
       /** Heat bands change the guards. Off, every guard plays at the low band at any heat. */
       enabled: z.boolean(),

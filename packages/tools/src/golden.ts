@@ -76,6 +76,7 @@ export function recordGolden(): string {
       trains: { 'mail-express': { carCount: 3, layouts: ['mail-car-a', 'mail-car-b', 'mail-car-c'] } },
       loot: { prizePlacement: 'any', prize: { searchTimeScale: 1, searchNoiseTiles: 0 } }, carry: { prizeSpeedScale: 1 },
       verbs: { throw: { perRun: 0 } }, outside: { roof: { hatch: { cars: 'none' } } },
+      ai: { noise: { whistleRadiusTiles: 0 }, matchPlayerSpeed: { outside: false } },
     } });
   const map = loadMapDef(DEFAULT_MAP);
   const lines: string[] = [];

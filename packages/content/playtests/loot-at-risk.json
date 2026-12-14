@@ -23,5 +23,6 @@
     "banked",
     "lootCarried"
   ],
-  "status": "open"
+  "status": "done",
+  "conclusion": "The HUD isn't super well designed right now. so we need to have a task to redesign it and better inform players of what is going on. I do think you should lose it all when you are thrown off though yes. We want it to be bad to be caught."
 }

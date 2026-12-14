@@ -60,6 +60,15 @@ export function searchNoiseTiles(state: GameState, config: SimConfig, rp: Pick<P
   return l && !l.hidden && isPrize(config, l.item) ? Math.max(base, config.values.loot.prize.searchNoiseTiles) : base;
 }
 
+/**
+ * How far the player's own noise beyond footsteps carries this tick: a search
+ * (`searchNoiseTiles`) or a whistle for the horse (`ai.noise.whistleRadiusTiles` while it lasts),
+ * whichever is further; 0 with neither.
+ */
+export function burstNoiseTiles(state: GameState, config: SimConfig, rp: Pick<PlayerRunState, 'search' | 'whistleTicks'>): number {
+  return Math.max(searchNoiseTiles(state, config, rp), rp.whistleTicks > 0 ? config.values.ai.noise.whistleRadiusTiles : 0);
+}
+
 /** Why picking up `item` would break a carry cap, or null when it fits (or the limit is off). */
 export function carryRefusal(config: SimConfig, carried: readonly string[], item: string): 'too heavy' | 'too many items' | null {
   const c = config.values.carry;

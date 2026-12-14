@@ -31,5 +31,6 @@
     "banked",
     "lootLost"
   ],
-  "status": "open"
+  "status": "done",
+  "conclusion": "I think this will be superseded by #92 and yes getting thrown off should add a wanted level. We should keep the settings that let us turn it off though because we might want to change that when we switch to bounties."
 }

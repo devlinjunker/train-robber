@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "guard-pace",
+  "title": "Guards no faster than you",
+  "question": "Core loop PR: out on a platform, ledge or roof, a chasing guard goes no faster than you could go there, slowed by what you carry. Does a chase outside feel fair now, even at high heat? Should the cap apply inside the cars too?",
+  "pr": 68,
+  "setups": [
+    {
+      "id": "outside",
+      "name": "Capped outside (default)"
+    },
+    {
+      "id": "off",
+      "name": "Before: no cap",
+      "set": {
+        "ai.matchPlayerSpeed.outside": false
+      }
+    },
+    {
+      "id": "everywhere",
+      "name": "Capped inside too",
+      "set": {
+        "ai.matchPlayerSpeed.inside": true
+      }
+    },
+    {
+      "id": "slower",
+      "name": "Guards at 0.9x your pace",
+      "set": {
+        "ai.matchPlayerSpeed.scale": 0.9
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "banked",
+    "lootLeft",
+    "heat"
+  ],
+  "status": "open"
+}
