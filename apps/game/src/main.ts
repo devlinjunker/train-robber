@@ -41,6 +41,7 @@ function saveStorage(): KeyValueStorage {
  * `?resetSave=1` (G28): confirm, then wipe the save. The parameter is taken off the URL either way,
  * so a reload does not ask again.
  */
+// dev-only: remove ?resetSave=1 (options menu "New save" instead).
 async function resetSaveFromUrl(store: LocalStorageStore): Promise<boolean> {
   const q = new URLSearchParams(location.search);
   if (q.get('resetSave') !== '1') return false;
@@ -55,10 +56,12 @@ async function boot() {
   const app = await createApp();
   // Dropping a .commands.log anywhere on the page opens it in the replay viewer.
   installLogDrop();
+  // dev-only: dev flag replay viewer (?replay=, dropped .commands.log).
   const replay = replaySourceFromUrl();
   if (replay) return bootReplay(app, replay);
 
   // ?car=<id>: one car template on its own, for checking a layout made in Tiled.
+  // dev-only: remove ?car= car template viewer.
   const carId = new URLSearchParams(location.search).get('car');
   if (carId !== null) return createCarScene(app, setupFromUrl().config, carId);
 

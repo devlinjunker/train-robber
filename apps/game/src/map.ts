@@ -20,6 +20,7 @@ export class MapLoadError extends Error {
   constructor(id: string, detail: string) { super(`map ${id}: ${detail}`); this.name = 'MapLoadError'; }
 }
 
+// dev-only: dev flag ?map= (test maps, gen, line).
 export function mapIdFromUrl(search = location.search): string {
   return new URLSearchParams(search).get('map') || DEFAULT_MAP;
 }
@@ -43,6 +44,7 @@ export async function loadMap(id: string, maps: ReadonlyMap<string, Loader> = by
  */
 export async function loadScenery(map: MapDef, files: ReadonlyMap<string, Loader> = sceneryById, search = location.search): Promise<SceneryDef | null> {
   // ?scenery=off draws the bare map, to compare frame rates or see the zones under the trees.
+  // dev-only: dev flag ?scenery=off, ?stream=off.
   if (new URLSearchParams(search).get('scenery') === 'off') return null;
   const load = files.get(map.id);
   if (!load) return null;

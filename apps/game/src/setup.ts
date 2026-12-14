@@ -33,6 +33,7 @@ const content = loadContent({
 
 export interface Setup { config: ResolvedConfig; seed: string }
 
+// dev-only: dev flag ?preset=, ?v=, ?set=, ?wanted=, ?seed= (release loads one baked config).
 export function setupFromUrl(search = location.search): Setup {
   const q = new URLSearchParams(search);
   const variants: Record<string, string> = {};

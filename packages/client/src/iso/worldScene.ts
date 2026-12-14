@@ -46,6 +46,7 @@ function urlNumber(name: string, fallback: number, min: number): number {
  */
 const urlFlag = (name: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(name));
 const FAR_DETAIL_ZOOM = (() => {
+  // dev-only: options menu ?farDetail= (or dev flag).
   const raw = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('farDetail');
   if (raw === 'off') return 0.35;
   if (raw === null) return null;
@@ -388,6 +389,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   // the movers where they cover them (see overdraw.ts).
   const objects = new Container();
   objects.sortableChildren = true;
+  // dev-only: dev flag ?landBands=off.
   // ?landBands=off keeps the land in one band (one render group), as before PR #42 round 2, to compare.
   const land = new DepthBands(urlFlag('landBands') === 'off' ? Infinity : LAND_BAND_DEPTH);
   land.label = 'iso-land';
