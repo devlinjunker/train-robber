@@ -2,8 +2,8 @@
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
 import { Application, Container, Text } from 'pixi.js';
 import {
-  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, carriedValue, carriedWeight, carryRefusal, carrySpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, searchTicksForLoot,
-  HORSE_RADIUS, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
+  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
+  HORSE_RADIUS, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
   isPractice, runWantedLevel,
   type Command, type Sim, type SimEvent, type TrainState,
 } from '@train-robber/sim';
@@ -21,6 +21,7 @@ import { createHud, type NoticeKind } from './hud';
 import { collisionNotice, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
 import { createWorldView } from './topdown/worldView';
 import { createAudioBus } from './audio';
+import { ApproachTracker, type ApproachCue, type ApproachTrain } from './approach';
 import { heatBand, heatNotice, tickBucket } from './clock';
 import { createStreamedOverlayGround, drawMapOverlay } from './topdown/mapOverlay';
 import { createMinimap } from './minimap';
@@ -28,7 +29,7 @@ import { timetableText, townEta } from './townEta';
 import { guardsInWorld, sightCones } from './guards';
 import { climbPose, jumpLanding } from './roof';
 import { CAR_HEIGHT } from './iso/worldScene';
-import { createSummaryPanel, createSummaryTracker, type BestRun } from './summary';
+import { createSummaryPanel, createSummaryTracker, type BestRun, type RunSummaryView } from './summary';
 import { createStretchTracker, createTownLimitsTracker, stretchAt, type TownZone } from './stretches';
 import { SIGN_TOP_Z, townLimitSigns } from './iso/towns';
 
@@ -71,8 +72,6 @@ export const RIDE_HOOF_VOLUME = 0.3;
 const SIGN_LABEL_TILES = 40;
 /** The town-limits signs' label colour: the red of their band, lightened to read on sand. */
 const TOWN_LIMITS_LABEL = 0xffa08a;
-/** How long "LOST LOOT" floats over the rider after a good mount spills loot. */
-export const LOST_LOOT_SEC = 2;
 
 
 /** Numbers only the host knows, for the debug readout. */
@@ -305,6 +304,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   };
   // Volumes and how often the countdown ticks: `audio` in game.json, e.g. ?set=audio.tickVolume=0.3.
   const audioCfg = config.values.audio;
+  // Warning that a train is about to come into view: rumble, a distant whistle, an edge glow
+  // (`trainApproach` in game.json, e.g. ?set=trainApproach.triggerTiles=60, ?set=trainApproach.edgeGlow.enabled=true).
+  const approachCfg = config.values.trainApproach;
+  const approach = new ApproachTracker(approachCfg);
   // The inventory panel (I): what you carry, numbered so 1 to 9 drop that item.
   let inventoryOpen = false;
 
@@ -379,7 +382,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     // At the foot or the top of a ladder, E climbs it (not while already climbing).
     climbable: () => {
       const p = sim.state.players[0]!, rp = sim.state.run?.players[p.id];
-      return !!rp && !rp.climb && !rp.air && ladderInReach(sim.state, config, p) !== null;
+      return !!rp && !rp.climb && !rp.air && (ladderInReach(sim.state, config, p) !== null || hatchInReach(sim.state, config, p) !== null);
     },
   };
 
@@ -396,6 +399,14 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const wantedCfg = config.values.wanted;
   // Commands the client adds itself (the summary's Quick retry button), sent with the next poll.
   let queued: Command[] = [];
+  // The mouse on the canvas, and a click waiting to throw a rock there (core loop PR, Devlin's
+  // PR #68 playtest: point and click, ahead of combat).
+  let mouse: { x: number; y: number } | null = null, clicked = false;
+  if (!replay) {
+    app.canvas.addEventListener('pointermove', (e) => { mouse = { x: e.offsetX, y: e.offsetY }; });
+    app.canvas.addEventListener('pointerleave', () => { mouse = null; });
+    app.canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) { mouse = { x: e.offsetX, y: e.offsetY }; clicked = true; } });
+  }
   // Stretches of an open line (G10a): the banner on the way in, the zoom limit, and where a run went.
   const stretchList = map.stretches ?? [];
   const hudCfg = config.values.hud;
@@ -412,7 +423,11 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const placeOf = () => { const h = sim.state.world.horses[0]; return h ? stretchAt(stretchList, h.x)?.name ?? null : null; };
   let runFrom: string | null = null;
   // The end-of-run summary (phase 2 M5); not while watching a log, and ?summary=off hides it.
-  const summaryTracker = createSummaryTracker();
+  const summaryTracker = createSummaryTracker((id) => items[id]?.name ?? id);
+  // A finished summary waits `hud.summaryDelaySec` so the mount, LOST LOOT and banked notices can be read first (issue #79).
+  const summaryDelayMs = config.values.hud.summaryDelaySec * 1000;
+  const lostLootSec = config.values.hud.lostLootSec;
+  let pendingSummary: { view: RunSummaryView; at: number } | null = null;
   const summary = replay || params.get('summary') === 'off' ? null : createSummaryPanel({
     tickRateHz, maxWantedLevel: wantedCfg.maxLevel, perHeatRoll: wantedCfg.perHeatRoll, quickRetry: config.values.playtest.quickRetry,
     onRetry: () => { queued.push({ type: 'quickRetry' }); }, bestRuns: opts.bestRuns,
@@ -436,7 +451,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Items lost to the last throw off, for its notice.
   let lostOnThrow: string[] = [], lostValue = 0, fallShare = 0;
   // The last good mount's spill, for the "LOST LOOT" floater over the rider.
-  let spilled: { detail: string; at: number; title?: string } | null = null;
+  let spilled: { detail: string; at: number; title?: string; what?: string } | null = null;
+  // Where the last distraction rock landed (car frame) and when, for its ring.
+  let thrownAt: { car: number; x: number; y: number; at: number } | null = null;
   // The loot total in the top right after getting off the train with loot (`hud.lootTotalSec`), and the item count it shows.
   let lootTotal: { title: string; detail: string; at: number } | null = null, carriedCount = 0, caughtBanked = 0;
   const lootTotalSec = config.values.hud.lootTotalSec;
@@ -466,6 +483,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       switchedAt = performance.now();
       if (!e.resumed) runFrom = placeOf();
       summary?.hide();
+      pendingSummary = null;
       if (e.resumed) show('Back on the train you left: clock and meter carried over', 'info', 2000);
       else if (e.practice) show(`Practice run at wanted level ${e.wantedLevel}: nothing is saved`, 'info', 2500);
     }
@@ -481,7 +499,11 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const why = e.endOfLine || to === 'end' ? 'The train reached the end of the line' : to ? `The train pulled into ${townName(to)}` : "Time's up";
       show(`${why}: run expired${wantedOnExpiry ? `, wanted level ${wantedOnExpiry > 0 ? '+' : ''}${wantedOnExpiry}${e.practice ? ' (practice: not saved)' : ''}` : ''}`, 'bad', 3500);
     } else if (e.type === 'RunEnded' && e.outcome === 'extracted') {
-      show(`Extracted! $${e.cashOut} ${e.practice ? '(practice: not banked)' : 'banked'}`, 'good', 3500);
+      // A good mount's spill comes in the same tick: keep it in the notice and under LOST LOOT, so the loss is readable (issue #79).
+      const justSpilled = spilled && spilled.what && performance.now() - spilled.at < 100 ? spilled : null;
+      const banked = `$${e.cashOut} ${e.practice ? '(practice: not banked)' : 'banked'}`;
+      show(justSpilled ? `Extracted: ${banked}. Lost ${justSpilled.what} on the landing` : `Extracted! ${banked}`, justSpilled ? 'warn' : 'good', justSpilled ? 4500 : 3500);
+      if (justSpilled) spilled = { ...justSpilled, detail: `${justSpilled.detail}\nkept $${e.cashOut}` };
       if (e.cashOut > 0) lootTotal = { title: `LOOT: $${e.cashOut}`, detail: `extracted with ${carriedCount} item${carriedCount === 1 ? '' : 's'}`, at: performance.now() };
     }
     else if (e.type === 'RunEnded' && e.outcome === 'cashedOut') {
@@ -520,9 +542,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       landing = { result: e.result, at: performance.now() };
       show(`mount ${e.attempt}: ${e.result === 'perfect' ? 'PERFECT - clean getaway' : 'good - you lose some loot'}`, e.result === 'perfect' ? 'good' : 'warn', 2500);
     } else if (e.type === 'LootSpilled') {
-      const what = e.items.length ? `${e.items.map(itemName).join(', ')} ($${e.value})` : `$${e.value}`;
+      const what = e.items.length ? `${e.items.map(itemName).join(', ')} ($${e.value})` : `${Math.round(config.values.extraction.spillShare * 100)}% of your loot ($${e.value})`;
       show(`Spilled ${what}`, 'warn', 2500);
-      spilled = { detail: `-${what}`, at: performance.now() };
+      spilled = { detail: `-${what}`, what, at: performance.now() };
     }
     else if (e.type === 'PlayerSpotted') show('Spotted! A guard saw you', 'warn', 2000);
     else if (e.type === 'GuardLostTrack') show('A guard lost you and is searching', 'good', 2000);
@@ -542,6 +564,11 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       fallShare = e.cause === 'rock' ? config.values.ai.fellLootShare : config.values.ai.roofFallLootShare;
       const heard = e.cause !== 'rock' && config.values.outside.roof.fallAlert.enabled ? ' The guards nearby heard you fall' : '';
       show(`${e.cause === 'jump' ? 'Bad jump: you fell off the train!' : e.cause === 'slip' ? 'You slipped off the roof!' : 'A rock knocked you off the ledge!'}${heard}`, 'bad', 2500);
+    }
+    else if (e.type === 'Climbed' && e.end === 'hatch') show(e.to === 'roof' ? 'Out through the hatch onto the roof' : 'Dropped in through the hatch: that was loud', e.to === 'roof' ? 'info' : 'warn', 1800);
+    else if (e.type === 'DistractionThrown') {
+      thrownAt = { car: e.car, x: e.x, y: e.y, at: performance.now() };
+      show(`${e.heard ? `Rock thrown: ${e.heard} guard${e.heard === 1 ? '' : 's'} went to look` : 'Rock thrown: no guard heard it'}  ·  ${e.left} left`, e.heard ? 'good' : 'info', 2000);
     }
     else if (e.type === 'Climbed') show(e.to === 'roof' ? 'On the roof: guards inside cannot see you. Space jumps the gaps, E at a ladder climbs down' : 'Climbed down', 'info', e.to === 'roof' ? 3000 : 1200);
     else if (e.type === 'RoofLanded' && e.on === 'roof') { if (e.jumped) show('Clean jump', 'good', 1200); }
@@ -573,7 +600,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const controls = replay ? `replay  ·  ${opts.replayControls}  ·  Q/Z zoom  ·  V view  ·  O map  ·  M minimap  ·  B zones  ·  \` debug` : [
     horseCfg.steering === 'screen' ? 'arrows steer, W/S throttle' : 'A/D steer, W/S throttle',
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
-    'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders', 'Space jump on roofs'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
+    'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.verbs.throw.perRun > 0 ? ['Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),
     ...(config.values.playtest.endDayKey ? ['K end day (debug, off a run)'] : []),
     'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics', 'J frame cap',
@@ -611,14 +638,17 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       for (const e of events) {
         noticeFor(e);
         const done = summaryTracker.event(e);
-        if (done) {
+        if (done && summary) {
           const to = placeOf();
-          summary?.show(runFrom || to ? { ...done, where: runFrom && to && runFrom !== to ? `${runFrom} to ${to}` : (runFrom ?? to)! } : done);
+          const view = runFrom || to ? { ...done, where: runFrom && to && runFrom !== to ? `${runFrom} to ${to}` : (runFrom ?? to)! } : done;
+          if (summaryDelayMs > 0) pendingSummary = { view, at: performance.now() + summaryDelayMs };
+          else summary.show(view);
         }
       }
     },
     render(alpha, host) {
       const now = performance.now();
+      if (pendingSummary && now >= pendingSummary.at) { summary?.show(pendingSummary.view); pendingSummary = null; }
       const dt = app.ticker.deltaMS / 1000;
       if (skipFrameTime) skipFrameTime = false;
       else {
@@ -761,9 +791,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const faintCones = !showDebug && conesMode === 'faint';
       // The footstep ring aboard: how far a guard can hear you, while there are guards to hear.
       let noise: { x: number; y: number; r: number; running: boolean; roof: boolean } | null = null;
-      if (noiseRingOn && runTrain && frame && aboardAt && run && !climbing && s.run!.guards.length > 0 && phase === 'aboard') {
+      if (noiseRingOn && runTrain && frame && aboardAt && run && !climbing && s.run!.guards.length > 0 && (phase === 'aboard' || phase === 'extracting')) {
         const grid = trainGrid(config, runTrain.cars);
-        const r = noiseRadius(config, grid, player, toTrain(grid, frame.car, player.placement.x), crouched, run.search !== null, run.stumbleTicks > 0, run.thudTicks > 0, run.air !== null);
+        const r = noiseRadius(config, grid, player, toTrain(grid, frame.car, player.placement.x), crouched, burstNoiseTiles(s, config, run), run.stumbleTicks > 0, run.thudTicks > 0, run.air !== null);
         const walkR = onRoofNow ? roofCfg.noise.walkRadiusTiles : config.values.ai.noise.walkRadiusTiles;
         if (r > 0) noise = { x: aboardAt.x, y: aboardAt.y, r, running: r > walkR * 1.01, roof: onRoofNow };
       }
@@ -782,19 +812,79 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const outsideIds = new Set(runGrid ? guardPoses.filter((g) => g.roof || g.climb !== null || spaceAt(runGrid, toTrain(runGrid, g.car, g.x), g.y) !== Space.Inside).map((g) => g.id) : []);
       // Guards in another car you can see through the open doorways (within sight range, nothing in
       // between): drawn through its roof, with their cones, so you see them coming (Devlin, 2026-10-21).
-      const seenIds = new Set<number>();
+      const seenIds = new Set<number>(), coneOnlyIds = new Set<number>();
+      const peekCfg = config.values.hud.peekNextCar;
+      const peeks: { trainId: string; index: number; along0: number; along1: number }[] = [];
       if (runGrid && frame && runTrain && frame.trainId === runTrain.id && (onRoofNow || climbing)) {
         // Up on a roof (or a ladder) you peek at the guards in the car under you: drawn through its
         // roof, so you can tell who might hear you (shown with ?roofPeek=on).
         if (roofPeekOn) for (const g of guardPoses) if (!outsideIds.has(g.id) && g.car === (climbing?.car ?? frame.car)) seenIds.add(g.id);
       } else if (runGrid && frame && runTrain && frame.trainId === runTrain.id) {
         const plx = toTrain(runGrid, frame.car, placement.x), ply = placement.y;
+        // Peeking into the next car through the end doors (Devlin, PR #68): its near part, out to
+        // hud.peekNextCar.rangeTiles from you, is drawn open and the guards in it show. The roof is
+        // trimmed smoothly at the edge as you walk (not whole slices at a time).
+        const peekSpans: { car: number; lx0: number; lx1: number }[] = [];
+        const mySpace = spaceAt(runGrid, plx, ply);
+        // Inside a car, or out on an end platform or the coupling, facing the end doors.
+        if (peekCfg.enabled && peekCfg.rangeTiles > 0 && !climbing && (mySpace === Space.Inside || mySpace === Space.Platform || mySpace === Space.Coupling)) {
+          const R = peekCfg.rangeTiles, n = runTrain.cars.length;
+          for (const k of [frame.car - 1, frame.car + 1]) {
+            if (k < 0 || k >= n) continue;
+            const k0 = toTrain(runGrid, k, 0), k1 = toTrain(runGrid, k, runGrid.carCols[k]!);
+            const front = k < frame.car, near = front ? k1 : k0;
+            if (Math.abs(plx - near) >= R) continue;
+            // A clear line from you to the middle of its facing end, through both end doors.
+            const rows = runGrid.carRows[k] ?? 0;
+            if (!lineOfSight(runGrid, plx, ply, front ? near - 0.5 : near + 0.5, rows / 2)) continue;
+            const lx0 = front ? Math.max(k0, plx - R) : k0, lx1 = front ? k1 : Math.min(k1, plx + R);
+            peekSpans.push({ car: k, lx0, lx1 });
+            const half = (k1 - k0) / 2;
+            // Along the car from its centre toward the front (car-frame x 0 is the front end).
+            peeks.push({ trainId: runTrain.id, index: k, along0: half - (lx1 - k0), along1: half - (lx0 - k0) });
+          }
+        }
         for (const g of guardPoses) {
           if (inOpenCar(g.car) || outsideIds.has(g.id)) continue;
           const glx = toTrain(runGrid, g.car, g.x);
-          if (Math.hypot(glx - plx, g.y - ply) <= config.values.ai.sight.rangeTiles && lineOfSight(runGrid, plx, ply, glx, g.y)) seenIds.add(g.id);
+          if (peekSpans.some((p) => p.car === g.car && glx >= p.lx0 && glx <= p.lx1)) { seenIds.add(g.id); continue; }
+          // As far as it could see you (hud.peekNextCar.matchGuardSight), so it can't spot you unseen.
+          const range = config.values.ai.sight.rangeTiles + (peekCfg.matchGuardSight ? guardTuning(config, s.run?.heat ?? 0, g.remembers === true).sightBonusTiles : 0);
+          const d = Math.hypot(glx - plx, g.y - ply);
+          if (d <= range && lineOfSight(runGrid, plx, ply, glx, g.y)) seenIds.add(g.id);
+          // Its cone alone, through the walls and roof, while it is within coneMarginTiles of reaching
+          // you: you see it coming before it can see you (Devlin, PR #68).
+          else if (peekCfg.coneMarginTiles > 0 && d <= config.values.ai.sight.rangeTiles + guardTuning(config, s.run?.heat ?? 0, g.remembers === true).sightBonusTiles + peekCfg.coneMarginTiles) coneOnlyIds.add(g.id);
         }
       }
+      // Roof hatches on the run's train, and where the last rock landed, in world space.
+      const openCar = aboardCar && !onRoofNow && climbing == null ? aboardCar.index : -1;
+      const hatches = runTrain && s.run ? (s.run.hatchCars ?? []).flatMap((k) => {
+        const pose = cars.find((c) => c.trainId === runTrain.id && c.index === k), spot = hatchSpot(config, runTrain.cars, k);
+        if (!pose || !spot) return [];
+        const at = carToWorld(pose, spot.x, spot.y);
+        return [{ x: at.x, y: at.y, ux: pose.ux, uy: pose.uy, open: k === openCar }];
+      }) : [];
+      const rockPose = thrownAt && runTrain ? cars.find((c) => c.trainId === runTrain.id && c.index === thrownAt!.car) : undefined;
+      const rock = thrownAt && rockPose ? { ...carToWorld(rockPose, thrownAt.x, thrownAt.y), age: (now - thrownAt.at) / 1000 } : null;
+      // Aiming a rock: inside a car with rocks left, the point under the mouse, and where a rock thrown
+      // there would land (capped at its range, short of walls). A click throws it.
+      let aim: { x: number; y: number; atMouse: boolean } | null = null;
+      const throwCfg = config.values.verbs.throw;
+      const myCar = frame && runTrain && frame.trainId === runTrain.id ? cars.find((c) => c.trainId === runTrain.id && c.index === frame.car) : undefined;
+      if (mouse && myCar && run && (phase === 'aboard' || phase === 'extracting') && !onRoofNow && !climbing && !run.air && throwCfg.perRun > 0 && rocksLeft(config, run.throwsUsed ?? 0) > 0) {
+        const m = mouse as { x: number; y: number };
+        const ground = iso ? screenToWorld(m.x, m.y, camera) : { x: (m.x - W / 2) / (TOPDOWN_PX * shownZoom) + cam.x, y: (m.y - H / 2) / (TOPDOWN_PX * shownZoom) + cam.y };
+        const target = worldToCar(myCar, ground.x, ground.y);
+        const land = aimLanding(config, runTrain!.cars, frame!.car, placement.x, placement.y, target.x, target.y);
+        if (land) {
+          const g = trainGrid(config, runTrain!.cars), at = fromTrain(g, land.lx);
+          const pose = cars.find((c) => c.trainId === runTrain!.id && c.index === at.car);
+          if (pose) aim = { ...carToWorld(pose, at.x, land.y), atMouse: Math.hypot(target.x - placement.x, target.y - placement.y) <= throwCfg.rangeTiles + 1e-6 };
+          if (clicked) queued.push({ type: 'throw', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 });
+        }
+      }
+      clicked = false;
       if (iso) {
         // Aboard, the world view stays: the player's car is drawn open and they walk inside it.
         isoWorld.update({
@@ -805,9 +895,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           slipping: !!run?.slip, jumpCue,
           horseSpeed: horseState.speed, inMud,
           guards: guardViews.filter((v) => inOpenCar(v.car) || outsideIds.has(v.id)),
-          cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => inOpenCar(g.car) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise,
+          cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => inOpenCar(g.car) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise, hatches, rock, aim,
           throughGuards: guardViews.filter((v) => seenIds.has(v.id)),
-          throughCones: showCones && seenIds.size > 0 ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => seenIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null,
+          peeks,
+          throughCones: showCones && seenIds.size + coneOnlyIds.size > 0 ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => seenIds.has(g.id) || coneOnlyIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null,
           boosting: horseState.boostTicks > 0,
           gap: gap && distanceCueMode === 'world' ? { trainId: gap.car.trainId, index: gap.car.index, x: gap.x, y: gap.y, distance: gap.distance } : null,
           view: {
@@ -850,6 +941,26 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         project = (x, y) => ({ x: (x - cam.x) * TOPDOWN_PX * shownZoom + W / 2, y: (y - cam.y) * TOPDOWN_PX * shownZoom + H / 2 });
       }
 
+      // Trains about to come into view: every car's two ends on screen, against the screen's edges.
+      let approachCues: ApproachCue[] = [];
+      if (approachCfg.sound || approachCfg.edgeGlow.enabled) {
+        const byTrain = new Map<string, ApproachTrain>();
+        for (const c of cars) {
+          let t = byTrain.get(c.trainId);
+          if (!t) { t = { id: c.trainId, points: [] }; byTrain.set(c.trainId, t); }
+          const z = iso ? 1 + isoWorld.groundZ(c.x, c.y) : 0;
+          (t.points as { x: number; y: number }[]).push(
+            project(c.x + c.ux * c.halfLength, c.y + c.uy * c.halfLength, z),
+            project(c.x - c.ux * c.halfLength, c.y - c.uy * c.halfLength, z));
+        }
+        // A tile's size on screen at the view's centre, the mean of its two sides (iso squashes one).
+        const o = project(cam.x, cam.y, 0), px = project(cam.x + 1, cam.y, 0), py = project(cam.x, cam.y + 1, 0);
+        const pxPerTile = (Math.hypot(px.x - o.x, px.y - o.y) + Math.hypot(py.x - o.x, py.y - o.y)) / 2;
+        const f = approach.update([...byTrain.values()], W, H, pxPerTile, now / 1000);
+        approachCues = f.cues;
+        audio.rumble(f.rumble.level * audioCfg.volume, f.rumble.pan);
+        for (const w of f.whistles) audio.play('trainWhistle', approachCfg.volume * approachCfg.whistleVolume * audioCfg.volume, w.pan);
+      }
       // Screen-space cues: meter and speed above the horse, arrows to trains off screen.
       const trains: TrainPointer[] = [];
       if (ridden) {
@@ -905,14 +1016,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         horse: ridden ? project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0)
           : meter && aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 2.4 + playerZ : 0) : null,
         meter, check, toleranceTilesPerSec: b.speedToleranceTilesPerSec, showSpeed: phase === 'approach', trains, distanceCue,
+        approach: approachCues, timeSec: now / 1000, approachStyle: approachCfg.edgeGlow,
         town, ...(edgeArrows === 'town' ? { maxTrainArrows: 0 } : {}),
         player: aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 1.7 + playerZ : 0) : null,
         landing: landing && aboardPhase && !riding && landingAge < LANDING_CUE_SEC ? { result: landing.result, ageSec: landingAge } : null,
         stumble: stumbling && run ? run.stumbleTicks / Math.max(1, b.landing.stumbleTicks) : null,
         search: searching ? Math.min(1, searching.ticks / searchTicks) : null,
         overtime: meter ? overtimeText : null,
-        lostLoot: lostLootTextOn && spilled && ridden && (now - spilled.at) / 1000 < LOST_LOOT_SEC
-          ? { ...project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0), detail: spilled.detail, ageSec: (now - spilled.at) / 1000, sec: LOST_LOOT_SEC, ...(spilled.title ? { title: spilled.title } : {}) }
+        lostLoot: lostLootTextOn && spilled && ridden && (now - spilled.at) / 1000 < lostLootSec
+          ? { ...project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0), detail: spilled.detail, ageSec: (now - spilled.at) / 1000, sec: lostLootSec, ...(spilled.title ? { title: spilled.title } : {}) }
           : null,
       });
       if (minimap.root.visible) {
@@ -993,6 +1105,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       } : null;
       const outsideSpace = aboardPhase ? playerSpace(s, config, player) : null;
       const ladder = aboardPhase && !riding && run && !run.climb && !run.air ? ladderInReach(s, config, player) : null;
+      const hatch = aboardPhase && !riding && run && !run.climb && !run.air && !ladder ? hatchInReach(s, config, player) : null;
       // Walking toward a roof end with another car beyond it: too slow to clear the gap (Devlin, PR #36 playtest).
       const walkingAtGap = (() => {
         if (!onRoofNow || !run || run.air || run.climb || run.slip || !runTrain) return false;
@@ -1012,13 +1125,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           ? 'The train is pulling into town: wait until it is through' : `Ride within ${commitCfg.rangeTiles} tiles of a train to commit`
         : phase === 'approach' ? readShut ? 'The train shut its doors: Tab to another train' : check && check.state !== 'too far' ? 'Space: jump!' : 'Ride beside a door and match the train\'s speed'
           : phase === 'boarding' ? 'Thrown clear: the horse is stunned'
-            : aboardPhase ? run?.climb ? `Climbing ${run.climb.to === 'roof' ? 'up to the roof' : 'down'}...`
+            : aboardPhase ? run?.climb ? run.climb.end === 'hatch' ? `${run.climb.to === 'roof' ? 'Climbing out through the hatch' : 'Lowering yourself through the hatch'}...` : `Climbing ${run.climb.to === 'roof' ? 'up to the roof' : 'down'}...`
               : run?.air ? 'In the air!'
               : run?.slip ? 'SLIPPING: push away from the edge to lean into the curve'
               : stumbling ? 'Stumbling: you landed off balance'
               : mountPrompt ? mountPrompt
               : searching ? `Searching... keep holding E (${(searchTicks / tickRateHz).toFixed(1)} s)`
                 : reachLoot ? lootPrompt(reachLoot.item, reachLoot.hidden)
+                  : onRoofNow && hatch ? 'E: drop in through the hatch (loud, and you stagger as you land)'
+                  : hatch ? 'E: climb out through the roof hatch'
                   : onRoofNow ? `ON THE ROOF: guards inside cannot see you, the one below can hear you. ${ladder ? 'E: climb down here' : walkingAtGap ? 'Walking is too slow to clear the gap: hold Shift to run, then Space' : 'Slower going; run (Shift) and Space to jump the gap'}${crouched ? '  ·  crouched: quiet, low on the edges' : ''}`
                   : ladder ? 'E: climb the ladder to the roof'
                   : outsideSpace === Space.Ledge ? 'On the ledge: slow and quiet, but guards see you through the windows and doors. Watch for trackside rocks'
@@ -1034,7 +1149,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const weight = carriedWeight(config, carried);
       const carry = run ? {
         value: carriedValue(config, carried), weight, items: carried.length, maxWeight: config.values.carry.maxWeight, maxItems: config.values.carry.maxItems,
-        limit: config.values.carry.limitEnabled, speed: carrySpeedScale(config, weight),
+        limit: config.values.carry.limitEnabled, speed: carriedSpeedScale(config, carried),
+        rocks: config.values.verbs.throw.perRun > 0 ? rocksLeft(config, run.throwsUsed ?? 0) : null,
+        // Carrying something with a guard after you: say what being caught would cost.
+        atRisk: carried.length > 0 && (s.run?.guards ?? []).some((g) => g.state === 'alert'),
       } : null;
       const heading = ((Math.atan2(horseState.hx, -horseState.hy) * 180) / Math.PI + 360) % 360;
       const train = s.world.trains.find((t) => t.id === readTrain);

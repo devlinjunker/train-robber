@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "id": "alpha-default",
-  "variants": { "boardingFailure": "time-and-damage", "steering": "heading", "throttleModel": "coast", "collisionDamage": "on", "trainSwitch": "key", "lootCarry": "limit-and-slowdown", "trainMix": "mixed", "guardCatch": "thrown-off", "handlingModel": "arcade-boost", "mountSpill": "random", "trainClock": "next-town", "guards": "on", "timer": "on" },
+  "variants": { "boardingFailure": "time-and-damage", "steering": "heading", "throttleModel": "coast", "collisionDamage": "on", "trainSwitch": "key", "lootCarry": "limit-and-slowdown", "trainMix": "mixed", "guardCatch": "thrown-off", "handlingModel": "arcade-boost", "mountSpill": "share", "trainClock": "next-town", "guards": "on", "timer": "on" },
   "mapVariants": { "alpha-flats": { "trainMix": "all-mail" } }
 }

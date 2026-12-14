@@ -486,7 +486,13 @@ export function extractionSystem(ctx: RunCtx, whistles: ReadonlySet<PlayerId>, j
     if (!run || !rp) { if (whistles.has(p.id)) reject(ctx, p.id, 'whistle', 'not aboard'); continue; }
     const call = run.horse;
     if (call.cooldownTicks > 0) call.cooldownTicks -= 1;
-    if (whistles.has(p.id)) whistle(ctx, p);
+    if (rp.whistleTicks > 0) rp.whistleTicks -= 1;
+    if (whistles.has(p.id)) {
+      const before = call.whistles;
+      whistle(ctx, p);
+      // A whistle that called the horse is heard (Devlin, PR #68 playtest), `ai.noise.whistleRadiusTiles`.
+      if (call.whistles !== before) rp.whistleTicks = config.values.ai.noise.whistleTicks;
+    }
     const h = horseOf(state, p);
     if (call.state === 'leaving') {
       if (call.ticks > 0) call.ticks -= 1;
