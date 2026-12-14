@@ -948,10 +948,18 @@ export function searchSpots(g: TrainGrid, config: SimConfig, lx: number, y: numb
     else if (pl.gaps && gap !== undefined) { const [ax, ay] = dir(gap); looks = [[-ax, -ay], [0, -1], [0, 1]]; }
     else if (pl.doors && outside) {
       const door = near.find((k) => g.space[k] === Space.Inside && g.blocksMove[k] === 0);
-      if (door !== undefined) looks = [dir(door)];
+      // Out of the door, then both ways along the platform or ledge (Devlin, PR #90).
+      if (door !== undefined) { const [ox, oy] = dir(door); looks = [[ox, oy], [-oy, ox], [oy, -ox]]; }
     } else if (pl.cover && sp === Space.Inside) {
-      const low = near.find((k) => g.space[k] === Space.Inside && g.blocksMove[k] === 1 && g.blocksSight[k] === 0 && g.cover[k]! >= ai.sight.crouchCoverMin);
-      if (low !== undefined) { const [ax, ay] = dir(low); looks = [[-ax, -ay]]; }
+      // Beside low cover: look past it at the cells on both sides of it, where a crouched player hides (Devlin, PR #90).
+      for (const k of near) {
+        if (g.space[k] !== Space.Inside || g.blocksMove[k] !== 1 || g.blocksSight[k] !== 0 || g.cover[k]! < ai.sight.crouchCoverMin) continue;
+        const kc = k % g.cols, across = Math.abs(k - i) === 1;
+        const sides = across ? [k - g.cols, k + g.cols] : [kc > 0 ? k - 1 : -1, kc < g.cols - 1 ? k + 1 : -1];
+        const past = sides.filter((t) => t >= 0 && t < n && g.blocksMove[t] === 0)
+          .map((t): [number, number] => [colMidX(g, t % g.cols) - colMidX(g, c), cellMidY(g, t) - cellMidY(g, i)]);
+        if (past.length > 0) { looks = past; break; }
+      }
     }
     if (looks) found.push({ i, d: di, looks });
   }

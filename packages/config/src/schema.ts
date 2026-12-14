@@ -900,11 +900,11 @@ export const GameSchema = z.object({
       speedTilesPerSec: positive,
       /** Which hiding places it checks. */
       places: z.object({
-        /** Doorways: it steps out of a door (end or side) and looks out. */
+        /** Doorways: it steps out of a door (end or side), looks out, then both ways along the platform or ledge. */
         doors: z.boolean(),
         /** The gap between cars: it steps onto the coupling and looks both ways along the sides. */
         gaps: z.boolean(),
-        /** Low cover inside (crates, barrels, benches): it walks up beside it and looks behind. */
+        /** Low cover inside (crates, barrels, benches): it stands beside it and looks past it at both sides, where you would crouch. */
         cover: z.boolean(),
       }).strict(),
     }).strict(),

@@ -15,6 +15,12 @@ const CAR = asciiCar('guarded', ['#######DD#######', '#..............#', 'D.....
   guardSpawns: [{ cell: [12, 2], facing: 'left' }],
 });
 
+/** A car with one crate in the middle of row 2. */
+const CRATE_CAR = asciiCar('guarded', ['################', '#..............#', 'D.......C......D', 'D..............D', '#..............#', '################'], {
+  entryPoints: [{ id: 'front', side: 'front', cell: [0, 2] }, { id: 'rear', side: 'rear', cell: [15, 2] }],
+  guardSpawns: [{ cell: [12, 2], facing: 'left' }],
+});
+
 const SEARCH: Values['ai']['search'] = {
   enabled: true, whenSuspicious: true, lookAroundTicks: 300, reachTimeoutTicks: 600, radiusTiles: 8, maxSpots: 3, peekTicks: 45, afterSearch: 'stand', sweepTurnRateCosPerTick: Math.cos(Math.PI / 360), sweepTurnRateSinPerTick: Math.sin(Math.PI / 360), sweepTicks: 150, speedTilesPerTick: 2.5 / 60,
   places: { doors: true, gaps: true, cover: false },
@@ -24,7 +30,7 @@ function searchConfig(search: Partial<Values['ai']['search']> = {}, ai: Partial<
   const base = testConfig();
   return testConfig({}, 'srch0001', {
     outside: OUTSIDE,
-    carTemplates: { ...TEST_CARS, 'search-car': CAR },
+    carTemplates: { ...TEST_CARS, 'search-car': CAR, 'crate-car': CRATE_CAR },
     trains: { ...base.values.trains, mail: { ...TEST_MAIL_TRAIN, carType: 'guarded', layouts: ['search-car'], carCount: 2, caboose: undefined, loot: undefined, guards: { base: 1 } } },
     trainMix: { ...base.values.trainMix, mailTrain: 'mail' },
     // Short sight, so the hidden player stays hidden however the guard turns.
@@ -86,14 +92,36 @@ describe('search spots', () => {
     for (const sp of sides) expect(Math.sign(sp.looks[0]![1])).toBe(sp.y < 0 ? -1 : 1);
   });
 
+  it('beside low cover it looks past the crate at both sides of it', () => {
+    const cfg = searchConfig({ places: { doors: false, gaps: false, cover: true } });
+    const cg = trainGrid(cfg, ['engine', 'crate-car']);
+    // Coming from the front of the car along row 2: the first spot is beside the crate.
+    const spots = searchSpots(cg, cfg, toTrain(cg, 1, 5.5), 2.5);
+    expect(spots.length).toBeGreaterThan(0);
+    const sp = spots[0]!;
+    const crate = { x: 8.5, y: 2.5 };
+    // Each look points at a cell next to the crate (the one in front of it and the one behind it, or above and below).
+    expect(sp.looks.length).toBe(2);
+    for (const [lx, ly] of sp.looks) {
+      const tx = sp.x + lx, ty = sp.y + ly;
+      expect(Math.abs(tx - crate.x) + Math.abs(ty - crate.y)).toBeCloseTo(1);
+    }
+    expect(sp.looks[0]).not.toEqual(sp.looks[1]);
+  });
+
   it('follows ai.search.places and maxSpots', () => {
     const at = [toTrain(grid, 1, 14.5), 2.5] as const;
     expect(searchSpots(grid, searchConfig({ places: { doors: false, gaps: false, cover: false } }), ...at)).toEqual([]);
     expect(searchSpots(grid, searchConfig({ maxSpots: 1 }), ...at)).toHaveLength(1);
-    // Doors only: every spot is a doorway step looking out of the car.
+    // Doors only: every spot is a doorway step looking out of the car, then both ways along the platform or ledge.
     const doors = searchSpots(grid, searchConfig({ places: { doors: true, gaps: false, cover: false } }), ...at);
     expect(doors.length).toBeGreaterThan(0);
-    expect(doors.every((sp) => sp.looks.length === 1)).toBe(true);
+    for (const sp of doors) {
+      expect(sp.looks).toHaveLength(3);
+      const [[ox, oy], a, b] = sp.looks as [[number, number], [number, number], [number, number]];
+      expect(a[0] * ox + a[1] * oy).toBeCloseTo(0);
+      expect(b).toEqual([-a[0], -a[1]]);
+    }
     // Out of reach: nothing within 0 steps but its own cell, which is inside.
     expect(searchSpots(grid, searchConfig({ radiusTiles: 0 }), ...at)).toEqual([]);
   });
