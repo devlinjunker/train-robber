@@ -2,6 +2,7 @@
 // and speed readout above the horse, and edge arrows with distances to trains and the next town.
 import { Container, Graphics, Text } from 'pixi.js';
 import type { BoardingCheck } from '@train-robber/sim';
+import { drawCamp } from './camp';
 import type { ApproachCue } from './approach';
 import { COMMITTED_COLOUR, GOOD_COLOUR, landingCue, LANDING_CUE_SEC, speedLabel, SWITCH_CANDIDATE_COLOUR } from './cues';
 
@@ -73,7 +74,7 @@ export interface ScreenOverlayInput {
   /** Edge arrows for at most this many trains besides the committed one and the switch candidate (default MAX_ARROWS). */
   maxTrainArrows?: number;
   /** Stretch signs near the rider (G10a): the name over each sign on screen. */
-  signs?: readonly { text: string; sx: number; sy: number }[];
+  signs?: readonly { text: string; sx: number; sy: number; colour?: number }[];
   /** The next town, pointed at off screen and labelled on screen, or null. */
   town?: TownPointer | null;
   /** The player's screen position aboard (their head), or null while mounted. */
@@ -87,8 +88,15 @@ export interface ScreenOverlayInput {
   search: number | null;
   /** "LOST LOOT" rising over the rider after a good mount spilled loot: screen position, what was lost, age and lifetime. */
   lostLoot?: { x: number; y: number; detail: string; ageSec: number; sec: number; title?: string } | null;
+  /**
+   * Town law (Devlin, PR #92 round 2): out on the train in town with the law aboard, a warning over
+   * the player and a bar draining to when the lawmen see you (`left` 1 to 0); `seen` once they have.
+   */
+  townSeen?: { left: number; seen: boolean } | null;
   /** The grace text ("OUT OF TIME: jump now! 2.1 s") over the mount meter while grace holds expiry, or null. */
   overtime?: string | null;
+  /** The camp building up while C is held (progress below 1) or made (1): its screen spot on the ground, pixels per tile, and seconds for the fire's flicker. */
+  camp?: { x: number; y: number; progress: number; scale: number; t: number } | null;
   /** Glows on the screen edge where a train is about to come into view (approach.ts). */
   approach?: readonly ApproachCue[];
   /** A clock in seconds, for the glow's pulse. */
@@ -103,6 +111,7 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   const root = new Container();
   root.label = 'screen-overlay';
   const meter = new Graphics();
+  const camp = new Graphics();
   const speed = new Text({ text: '', style: style(18) });
   speed.anchor.set(0.5, 0);
   const arrows = new Graphics();
@@ -124,11 +133,16 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   lostDetail.anchor.set(0.5, 0);
   const overtime = new Text({ text: '', style: style(22, 0xff3b30) });
   overtime.anchor.set(0.5, 1);
-  root.addChild(approachGlow, cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail);
+  const townSeen = new Text({ text: '', style: style(17, 0xffa040) });
+  townSeen.anchor.set(0.5, 1);
+  const townSeenBar = new Graphics();
+  root.addChild(camp, approachGlow, cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail, townSeenBar, townSeen);
 
   return {
     root,
     update(input) {
+      camp.clear();
+      if (input.camp) drawCamp(camp, input.camp.x, input.camp.y, input.camp.progress, input.camp.scale, input.camp.t);
       drawDistanceCue(cueLine, cueLabel, input.distanceCue ?? null);
       drawApproachGlow(approachGlow, input.approach ?? [], input.width, input.height, input.timeSec ?? 0, input.approachStyle);
       meter.clear();
@@ -179,8 +193,23 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
       }
       stumbleBar.clear();
       searchBar.clear();
+      townSeenBar.clear();
+      townSeen.visible = false;
       if (input.player) {
         const { x, y } = input.player;
+        const ts = input.townSeen;
+        if (ts) {
+          // Above the search bar's place: the warning, and under it the time left before the law sees you.
+          townSeen.text = ts.seen ? 'THE LAW SEES YOU' : 'OUT IN TOWN: GET INSIDE';
+          townSeen.style.fill = ts.seen ? 0xff3b30 : 0xffa040;
+          townSeen.position.set(x, y - 58);
+          townSeen.visible = true;
+          if (!ts.seen) {
+            const w = 90, bx = x - w / 2, by = y - 54;
+            townSeenBar.roundRect(bx - 3, by - 3, w + 6, 12, 4).fill({ color: 0x000000, alpha: 0.65 });
+            townSeenBar.rect(bx, by, w * Math.max(0, Math.min(1, ts.left)), 6).fill(0xffa040);
+          }
+        }
         const l = input.landing;
         if (l && l.ageSec < LANDING_CUE_SEC) {
           const cue = landingCue(l.result);
@@ -248,12 +277,12 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
         const colour = t.committed ? COMMITTED_COLOUR : t.candidate ? SWITCH_CANDIDATE_COLOUR : 0xffffff;
         edgeArrow(t.sx, t.sy, colour, `${t.name ? `${t.name} ` : ''}${t.service ? `(${t.service}) ` : ''}${t.distanceTiles.toFixed(0)}t${t.shut ? `\n${t.shut.text}` : ''}`, t.shut ? SHUT_COLOUR : colour);
       }
-      // Stretch signs on screen: the stretch's name painted over the board.
+      // Stretch and town-limits signs on screen: the name painted over the board.
       for (const sg of input.signs ?? []) {
         if (sg.sx < 0 || sg.sx > input.width || sg.sy < 0 || sg.sy > input.height) continue;
         const l = label();
         l.text = sg.text;
-        l.style.fill = SIGN_COLOUR;
+        l.style.fill = sg.colour ?? SIGN_COLOUR;
         l.style.fontSize = 14;
         l.position.set(sg.sx, sg.sy);
       }

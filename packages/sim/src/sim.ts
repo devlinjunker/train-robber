@@ -1,17 +1,21 @@
 import { seedRng } from './rng';
 import { hashState } from './hash';
-import type { GameState, InputFrame, PersistentState, PlayerId, SimConfig, SimEvent, TickResult } from './types';
+import type { DayState, GameState, InputFrame, PersistentState, PlayerId, SimConfig, SimEvent, TickResult } from './types';
 import { prepareMap, type SimMap, type WorldMap } from './world/map';
-import { advanceTrains, allCarPoses, trainSpeed, spawnInitialTrains } from './world/trains';
+import { advanceTrains, allCarPoses, trainSpeedNow, spawnInitialTrains } from './world/trains';
 import { ride } from './world/riding';
 import { couplingBoxes, type CarPose } from './world/cars';
 import { createWorldModel, walkAboard, type WorldModel } from './world/separate';
 import { lootSystem } from './world/loot';
-import { autoCommitSystem, autoSwitchSystem, startAboardSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, debugHeat, endDay, quickRetry, reject, runEndSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
+import { autoCommitSystem, autoSwitchSystem, startAboardSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, makeCamp, buyTicket, debugHeat, endDay, endDayAlive, quickRetry, reject, runEndSystem, duskSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
 import { alertGuardsToFall, guardSystem } from './world/guards';
 import { countdownSystem } from './rules/heat';
+import { townLawSystem } from './rules/law';
 import { extractionSystem, horseIntent } from './extraction';
 import { climb, roofJump, roofSystem } from './world/roof';
+import { campCommand, campSystem, emptySaddlebag } from './rules/bank';
+import { dayClockSystem, nightLoss } from './rules/day';
+import { throwRock } from './world/distract';
 
 export interface SimOptions {
   config: SimConfig;
@@ -20,6 +24,8 @@ export interface SimOptions {
   seed: string;
   playerIds: PlayerId[];
   persistent?: PersistentState;
+  /** The day the first player starts in (a resumed life); absent: day 1 at full health. */
+  dayAtStart?: DayState;
 }
 
 export interface Sim {
@@ -57,12 +63,20 @@ export function createSim(opts: SimOptions): Sim {
     world: { trains: [], horses: opts.playerIds.map((_, i) => ({ id: i + 1, x: spawn.x, y: spawn.y, hx: 0, hy: -1, speed: 0, cruiseTarget: 0, stunTicks: 0, boostTicks: 0, boostCooldownTicks: 0, mode: 'physical' })) },
     players: opts.playerIds.map((id, i) => ({
       id, horseId: i + 1, move: { x: 0, y: 0 }, steer: { x: 0, y: 0 }, interactHeld: false, commitTimer: null, commitHold: null, resumeRuns: [],
-      health: opts.config.values.health.max, day: 1, hitCooldownTicks: 0, lastHitDamage: 0,
+      ...startDay(opts.config, i === 0 ? opts.dayAtStart : undefined), hitCooldownTicks: 0, lastHitDamage: 0, saddlebag: emptySaddlebag(), campHeld: false, campHoldTicks: 0, campedAt: null, robbedTrain: null,
       placement: { frame: 'world', x: spawn.x, y: spawn.y, layer: 'ground' },
     })),
   };
   spawnInitialTrains(state, map, opts.config);
   return wrap(state, opts.config, map);
+}
+
+/** A player's starting day: day 1 at full health, or a resumed one with health kept within 1 to max. */
+function startDay(config: SimConfig, d: DayState | undefined): Required<DayState> {
+  const max = config.values.health.max;
+  if (!d) return { day: 1, health: max, trainsToday: 0, dayTicks: 0, stash: emptySaddlebag() };
+  const whole = (v: number | undefined, lo: number) => (v !== undefined && Number.isFinite(v) ? Math.max(lo, Math.floor(v)) : lo);
+  return { day: whole(d.day, 1), health: Math.min(max, Math.max(1, Number.isFinite(d.health) ? d.health : max)), trainsToday: whole(d.trainsToday, 0), dayTicks: whole(d.dayTicks, 0), stash: d.stash ? { value: whole(d.stash.value, 0), items: whole(d.stash.items, 0), runs: whole(d.stash.runs, 0) } : emptySaddlebag() };
 }
 
 export function restoreSim(state: GameState, config: SimConfig, simMap: SimMap): Sim {
@@ -117,6 +131,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
             // On a roof, Space is the gap jump; anywhere else the boarding or mount jump.
             if (state.run && (state.run.phase === 'aboard' || state.run.phase === 'extracting') && p.placement.layer === 'roof') roofJump(ctx, p, (why) => reject(ctx, p.id, 'jump', why));
             else jumps.add(p.id);
+          } else if (c.type === 'throw') {
+            throwRock(ctx, p, (why) => reject(ctx, p.id, 'throw', why), c.x !== undefined && c.y !== undefined ? { x: c.x, y: c.y } : undefined);
           } else if (c.type === 'climb') {
             climb(ctx, p, (why) => reject(ctx, p.id, 'climb', why));
           } else if (c.type === 'endDay') {
@@ -129,6 +145,10 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
             boost(ctx, p);
           } else if (c.type === 'cashOut') {
             cashOut(ctx, p);
+          } else if (c.type === 'camp') {
+            campCommand(ctx, p, c.held);
+          } else if (c.type === 'buyTicket') {
+            buyTicket(ctx, p, String(c.ticket));
           } else if (c.type === 'crouch') {
             crouch(ctx, p, c.on);
           }
@@ -138,7 +158,7 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
       startAboardSystem(ctx);
       // 2. Train scheduler, then 3. riding against the cars where they now are, and what the crashes cost.
       advanceTrains(state, map, config);
-      const speedOf = (id: string) => trainSpeed(config, state.world.trains.find((t) => t.id === id)!.type);
+      const speedOf = (id: string) => trainSpeedNow(map, config, state.world.trains.find((t) => t.id === id)!);
       // A horse whose rider is aboard is riderless, steered by the extraction AI.
       // The horse runs into a car's end platforms as well as its body.
       const platform = config.values.outside.platformDepthTiles;
@@ -151,6 +171,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
       // `commit.autoSwitch`, a run moves to another train the rider is clearly closer to.
       autoCommitSystem(ctx);
       autoSwitchSystem(ctx);
+      // 3c. Town law: lawmen step onto the committed train in towns, and off at the far sign.
+      townLawSystem(ctx);
       // 4. Boarding, 5. movement aboard, 6-7. guards' perception and AI (an alert guard may throw
       // the player off), 8. extraction (whistles, the horse, mounting), 9. searching and drops,
       // 10. heat and countdown, 11. run end.
@@ -171,6 +193,11 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
       lootSystem(ctx, drops);
       countdownSystem(ctx);
       runEndSystem(ctx);
+      // 12. Making camp: a rider who held C long enough where camping is allowed banks the saddlebag and ends the day (stakes PR).
+      for (const p of campSystem(ctx)) makeCamp(ctx, p);
+      // 13. The G8 day clock (dusk, the last train, nightfall), then dusk after the day's trains (`life.trainsPerDay`).
+      for (const p of dayClockSystem(ctx)) { nightLoss(ctx, p); endDayAlive(ctx, p, 'nightfall'); }
+      duskSystem(ctx);
       state.tick += 1;
       return { tick: state.tick, events };
     },

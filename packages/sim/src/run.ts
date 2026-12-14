@@ -1,12 +1,14 @@
 // The run lifecycle (idle, approach, boarding, aboard, extracting, ended) and tick system 4, boarding.
 // Phase 1 has one player per run, so the run's phase is that player's phase.
 import { nextInt, runSeed, seedRng } from './rng';
-import { applyOutcome, decayWanted, isPractice, runWantedLevel } from './rules/outcome';
+import { applyOutcome, decayWanted, isPractice, lootMultiplier, runWantedLevel } from './rules/outcome';
+import { bankSaddlebag, campStashes, emptySaddlebag, loseSaddlebag, riderPos, spillSaddlebag, stageTown, stash, stashSaddlebag } from './rules/bank';
+import { isNight } from './rules/day';
 import { countdownExpired, HEAT_SOURCES, heatRollChance, heatRollValue, lineClock, lineClockSec, raiseHeat, raiseHeatFor, runCountdownSec } from './rules/heat';
-import type { Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
-import { advanceMeter, boardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
+import type { BoardingTargetKind, Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, TicketRejection, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
+import { advanceMeter, boardingCheck, targetZoneWidths, type BoardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
 import { HORSE_RADIUS, type Impact } from './world/riding';
-import { Space, toTrain, trainGrid } from './world/guards';
+import { Space, toTrain, trainGrid, trainSideLadders } from './world/guards';
 import { isSolid, Terrain, terrainAt } from './world/map';
 import { carCatalog, carEntryPoints, carTemplate, type Side } from './world/cars';
 import { generateLoot, repickFreeTrains } from './world/generate';
@@ -14,10 +16,11 @@ import { generateGuards } from './world/guards';
 import { carriedValue } from './world/loot';
 import type { WorldMap } from './world/map';
 import { WORLD_FRAME, parseCarFrame, playerSpace, trainCars, walkerFits, type WorldModel } from './world/separate';
-import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, trainLengthOf, trainSpeed, unpinTrain } from './world/trains';
+import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, skipTrainTime, trainLengthOf, trainSpeedNow, unpinTrain } from './world/trains';
 import { carToWorld } from './world/separate';
 import { trackAt } from './world/track';
-import { freshRoofState } from './world/roof';
+import { freshRoofState, hatchCars } from './world/roof';
+import { lawAtCommit, lawmanCatchEndsRun, trainInTownLimits } from './rules/law';
 
 export interface RunCtx {
   state: GameState;
@@ -62,9 +65,12 @@ export function autoCommitSystem(ctx: RunCtx): void {
   const { state, map, config } = ctx;
   const { timerSec, switchTimerSec, closeRangeTiles, rangeTiles, promptSwitch } = config.values.commit;
   for (const p of state.players) {
+    // G8: after nightfall the prompt offers nothing to commit to (a run on can still switch).
+    if (!state.run && isNight(config, p)) { p.commitTimer = null; continue; }
     // The train left by an in-place cancel only commits again on E until the rider leaves its range.
     if (p.commitHold && (state.run || !state.world.trains.some((t) => t.id === p.commitHold)
       || distanceToTrain(state, map, config, p.commitHold, horseOf(state, p).x, horseOf(state, p).y) > rangeTiles)) p.commitHold = null;
+    if (p.commitDeclined && p.commitHold !== p.commitDeclined) delete p.commitDeclined;
     const run = state.run;
     const canSwitch = !!run && !!promptSwitch && !!run.players[p.id] && (run.phase === 'approach' || run.phase === 'boarding');
     if (run && !canSwitch) { p.commitTimer = null; continue; }
@@ -77,6 +83,8 @@ export function autoCommitSystem(ctx: RunCtx): void {
     if (!target || d > rangeTiles || !closer) { p.commitTimer = null; continue; }
     p.commitTimer = p.commitTimer?.trainId === target ? { trainId: target, ticks: p.commitTimer.ticks + 1 } : { trainId: target, ticks: 1 };
     if (!run && p.commitHold === target) continue;
+    // Town law: inside a town's limits the prompt waits for E (`townLaw.promptOnlyInLimits`).
+    if (!run && config.values.townLaw?.promptOnlyInLimits && trainInTownLimits(map, config, state.world.trains.find((t) => t.id === target)!)) continue;
     const sec = run ? switchTimerSec : timerSec;
     const timerUp = sec != null && p.commitTimer.ticks >= Math.max(1, Math.round(sec * config.values.sim.tickRateHz));
     const close = closeRangeTiles != null && d <= closeRangeTiles;
@@ -97,6 +105,8 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   const { state, map, config } = ctx;
   const h = horseOf(state, p);
   if (state.run) return reject(ctx, p.id, command, 'run active');
+  // G8: after nightfall the day's trains are done; make camp.
+  if (isNight(config, p)) return reject(ctx, p.id, command, 'nightfall');
   const id = trainId ?? commitTarget(state, map, config, h);
   if (!id) return reject(ctx, p.id, command, 'no train in range');
   const why = commitCheck(state, map, config, h, id);
@@ -106,7 +116,7 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   state.rng = seedRng(runSeed(state.seed, state.runCount));
   const rp = {
     meter: { phase: 0, zoneCentre: 0 }, boardingAttempts: 0, stumbleTicks: 0,
-    carried: [], search: null, searchLatched: false, crouched: false, ...freshRoofState(),
+    carried: [], search: null, searchLatched: false, crouched: false, throwsUsed: 0, whistleTicks: 0, ...freshRoofState(),
   };
   // A health bar per run refills at every commit; a day's bar carries on (Devlin, 2026-10-28).
   if (config.values.health.scope === 'run') p.health = config.values.health.max;
@@ -119,12 +129,13 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   const countdownSec = towards ? towards.sec : runCountdownSec(config, train.type);
   // Run generation: the train's layouts were picked for this run number; fill its loot slots,
   // then place its guards on the layouts' guard spawns.
-  const loot = generateLoot(state, config, train);
-  const guards = generateGuards(state, config, train);
+  const { loot, guards } = generateRunContents(state, config, train);
+  // G8: the day's last train starts its run hotter.
+  const last = !!train.lastTrain;
   state.run = {
     runNumber: state.runCount, startedTick: state.tick, trainId: id, phase: 'approach',
     countdownSec, countdownTotalSec: countdownSec, clockRunning: cd.enabled && cd.startsAt === 'commit', ...(towards ? { clockTo: towards.to } : {}), graceTicks: 0, thrownOffs: 0,
-    heat: 0, players: { [p.id]: rp }, loot, nextLootId: loot.length, guards, horse: freshHorseCall(),
+    heat: last ? Math.min(config.values.heat.maxHeat, config.values.day.lastTrain.startHeat) : 0, players: { [p.id]: rp }, loot, nextLootId: loot.length, guards, horse: freshHorseCall(), hatchCars: hatchCars(config, train, loot, runSeed(state.seed, state.runCount)),
   };
   // Back on a train left by an in-place cancel: the clock, heat, health and meter carry on.
   const resume = p.resumeRuns.find((r) => r.trainId === id);
@@ -137,12 +148,27 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
     Object.assign(rp, { meter: { ...resume.meter }, boardingAttempts: resume.boardingAttempts });
     if (config.values.health.scope === 'run') p.health = resume.health;
   }
+  // Town law: a train in town may have lawmen boarding or aboard, and boarding in a town is witnessed.
+  lawAtCommit(ctx, state.run, train);
   ctx.emit({
     type: 'RunStarted', tick: state.tick, player: p.id, runNumber: state.runCount, trainId: id,
     countdownSec: cd.enabled ? state.run.countdownSec : null, wantedLevel: runWantedLevel(state, config), day: p.day, ...(resume ? { resumed: true as const } : {}),
-    ...(isPractice(config) ? { practice: true as const } : {}),
+    ...(isPractice(config) ? { practice: true as const } : {}), ...(last ? { lastTrain: true as const } : {}),
   });
   ctx.emit({ type: 'RunPhaseChanged', tick: state.tick, player: p.id, from: 'idle', to: 'approach' });
+}
+
+/**
+ * A train's loot and guards for a run. Normally loot first, then guards (so old seeds keep their
+ * loot); with `loot.prizePlacement: guarded` the guards come first so prizes can go where they are.
+ */
+function generateRunContents(state: GameState, config: SimConfig, train: TrainState): { loot: RunState['loot']; guards: RunState['guards'] } {
+  if (config.values.loot.prizePlacement === 'guarded') {
+    const guards = generateGuards(state, config, train);
+    return { loot: generateLoot(state, config, train, guards), guards };
+  }
+  const loot = generateLoot(state, config, train);
+  return { loot, guards: generateGuards(state, config, train) };
 }
 
 /**
@@ -166,9 +192,13 @@ export function switchTrain(ctx: RunCtx, p: PlayerState, trainId: string | undef
   // Loot and guards come from the train's own layouts, so the new train gets its own; what the
   // player already carries (after being thrown off another train) stays with them.
   const train = state.world.trains.find((t) => t.id === id)!;
-  run.loot = generateLoot(state, config, train);
+  const made = generateRunContents(state, config, train);
+  run.loot = made.loot;
   run.nextLootId = run.loot.length;
-  run.guards = generateGuards(state, config, train);
+  run.guards = made.guards;
+  run.hatchCars = hatchCars(config, train, made.loot, runSeed(state.seed, run.runNumber));
+  delete run.law;
+  lawAtCommit(ctx, run, train);
   ctx.emit({ type: 'TrainSwitched', tick: state.tick, player: p.id, from, to: id });
 }
 
@@ -208,16 +238,23 @@ export function remount(state: GameState, p: PlayerState, x: number, y: number, 
  * refill it anyway; the day still counts. Saved runs from in-place cancels belong to the day that
  * ended. Then the `wanted.decay` rule runs for the new day (phase 2 M6b).
  */
-function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'endDay' = 'died'): void {
+function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean): void {
+  // Whatever was riding in the saddlebag, and the stash, is lost with you (stakes PR).
+  loseSaddlebag(ctx, p);
+  ctx.emit({ type: 'DayEnded', tick: ctx.state.tick, player: p.id, day: p.day, cause: 'died', onRun });
+  nextDay(ctx, p, true);
+}
+
+/**
+ * The next day starts (after a death or a day lived through): `DayStarted`, then the
+ * `wanted.decay` rule for the new day (phase 2 M6b). `heal` refills health.
+ */
+function nextDay(ctx: RunCtx, p: PlayerState, heal: boolean): void {
   const { state, config } = ctx;
   const tick = state.tick;
-  ctx.emit({ type: 'DayEnded', tick, player: p.id, day: p.day, cause, onRun });
   const quiet = !p.wantedGainedToday;
   delete p.wantedGainedToday;
-  p.day += 1;
-  p.health = ctx.config.values.health.max;
-  p.hitCooldownTicks = 0;
-  p.lastHitDamage = 0;
+  startDay(ctx, p, p.day + 1, heal);
   p.resumeRuns = [];
   p.commitHold = null;
   p.commitTimer = null;
@@ -241,7 +278,7 @@ function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'en
 export function endDay(ctx: RunCtx, p: PlayerState): void {
   if (!ctx.config.values.playtest.endDayKey) return reject(ctx, p.id, 'endDay', 'disabled');
   if (ctx.state.run) return reject(ctx, p.id, 'endDay', 'run active');
-  newDay(ctx, p, false, 'endDay');
+  endDayAlive(ctx, p, 'endDay');
 }
 
 /**
@@ -255,6 +292,123 @@ export function rollHeat(state: GameState, config: SimConfig, outcome: RunOutcom
   // With heatRollStacks off, wanted the run already gains (the outcome's own, throw-offs) is all it gains.
   if (otherWanted > 0 && !config.values.wanted.heatRollStacks) return { chance, roll, hit: false, skipped: true };
   return { chance, roll, hit: roll < chance };
+}
+
+/**
+ * Making camp where you are (Devlin, 2026-11-12, stakes PR; `campSystem` says when), then ending
+ * the day there. With `bank.campStash` (camping doc, 2026-12-13) the saddlebag goes into the stash
+ * and the night's supplies are paid from it, and health only refills with `bank.campHeals`; else the
+ * saddlebag banks. At a town (`bank.stageHome`) the rider takes the stage home instead: the
+ * saddlebag and stash bank and health refills. The rider stays at camp (`campedAt`) until they ride
+ * off or commit.
+ */
+export function makeCamp(ctx: RunCtx, p: PlayerState): void {
+  if (ctx.state.run) return;
+  // At a town, C takes the stage home: everything banks, health refills, the day ends there.
+  const town = stageTown(ctx.state, ctx.map, ctx.config, p);
+  if (town) {
+    bankSaddlebag(ctx, p, town);
+    if (endDayAlive(ctx, p, 'home')) return;
+    // Stopped here until the rider moves on, so one ride into town is one stage home.
+    p.campedAt = riderPos(ctx.state, p);
+    return;
+  }
+  if (campStashes(ctx.map, ctx.config)) stashSaddlebag(ctx, p);
+  else bankSaddlebag(ctx, p);
+  // The camp's last day can end the life (`life.days`): the next outlaw starts at the spawn, not here.
+  if (endDayAlive(ctx, p, 'camp')) return;
+  p.campedAt = riderPos(ctx.state, p);
+}
+
+/** Day `day` begins: full health (unless `heal` is off: a camp without `bank.campHeals`), no hit cooldown, no trains yet. */
+function startDay(ctx: RunCtx, p: PlayerState, day: number, heal = true): void {
+  p.day = day;
+  if (heal) p.health = ctx.config.values.health.max;
+  p.hitCooldownTicks = 0;
+  p.lastHitDamage = 0;
+  p.trainsToday = 0;
+  p.dayTicks = 0;
+}
+
+/** Dying ends the life rather than the day: `life.mode: permadeath`, outside practice. */
+const permadeath = (ctx: RunCtx): boolean => ctx.config.values.life.mode === 'permadeath' && !isPractice(ctx.config);
+
+/**
+ * The outlaw's life is over (dead, or rode off after the last day): `LifeEnded` with the save as it
+ * stood, then a new outlaw at the spawn on day 1 with bank 0 and wanted 0. Lifetime earned is the
+ * player's total over every life, so it carries on (the host scores a life by how much it rose).
+ */
+function endLife(ctx: RunCtx, p: PlayerState, cause: 'died' | 'rodeOff', ticket?: string): void {
+  const { state } = ctx;
+  ctx.emit({ type: 'LifeEnded', tick: state.tick, player: p.id, cause, days: p.day, persistent: { ...state.persistent }, ...(ticket ? { ticket } : {}) });
+  // The next life's earnings count from here (`cabooseEarly`, Devlin 2026-12-16).
+  state.persistent = { ...state.persistent, wantedLevel: 0, bank: 0, lifeEarnedAtStart: state.persistent.lifetimeEarned };
+  p.saddlebag = emptySaddlebag();
+  p.stash = emptySaddlebag();
+  p.campedAt = null;
+  p.campHoldTicks = 0;
+  resetToSpawn(ctx, p);
+  startDay(ctx, p, 1);
+  p.resumeRuns = [];
+  p.commitHold = null;
+  p.commitTimer = null;
+  ctx.emit({ type: 'DayStarted', tick: state.tick, player: p.id, day: p.day, health: p.health });
+}
+
+/**
+ * T at a town (camp on a map with no towns; Devlin, 2026-11-12): buy a ticket out of the territory. Each `life.tickets` tier is an
+ * ending of its own at a rising price; the price comes off the bank (lifetime earned, the life's
+ * score, does not drop) and the outlaw rides off alive. Practice never buys one.
+ */
+export function buyTicket(ctx: RunCtx, p: PlayerState, id: string): void {
+  const { state, config } = ctx;
+  const no = (why: TicketRejection) => reject(ctx, p.id, 'buyTicket', why);
+  if (isPractice(config)) return no('practice');
+  const ticket = config.values.life.tickets.find((t) => t.id === id);
+  if (!ticket) return no('no such ticket');
+  if (state.run) return no('run active');
+  // At a town's station (Devlin, 2026-11-12, camp shop thread); on a map with no towns, at camp.
+  if (ctx.map.towns.length ? !stageTown(state, ctx.map, config, p) : !p.campedAt) return no(ctx.map.towns.length ? 'not at a town' : 'not at camp');
+  if (state.persistent.bank < ticket.price) return no('cannot afford');
+  const before = state.persistent;
+  const after = { ...before, bank: before.bank - ticket.price };
+  state.persistent = after;
+  ctx.emit({ type: 'PersistentChanged', tick: state.tick, outcome: 'ticket', before, after: { ...after } });
+  endLife(ctx, p, 'rodeOff', ticket.id);
+}
+
+/**
+ * Tick system 12, dusk (`life.trainsPerDay` above 0): with no run on, a player whose day has held
+ * its trains sees the day end. The next day starts at full health where the rider is, or, after the
+ * last day of a `life.days` life, the outlaw rides off alive and a new one starts.
+ */
+export function duskSystem(ctx: RunCtx): void {
+  const life = ctx.config.values.life;
+  if (!(life.trainsPerDay > 0) || ctx.state.run) return;
+  for (const p of ctx.state.players) {
+    if (p.trainsToday < life.trainsPerDay) continue;
+    endDayAlive(ctx, p, 'dusk');
+    return;
+  }
+}
+
+/**
+ * A day the outlaw lived through ends (`camp`: making camp; `home`: the stage home from a town;
+ * `dusk` after the day's trains; `endDay`: the debug K key; `nightfall`: the G8 day clock's grace ran out):
+ * `DayEnded`, then either the next day where the rider is, or, after the last day of a `life.days`
+ * life, the outlaw rides off alive. Health refills, except at nightfall and at a camp without `bank.campHeals`.
+ * Returns whether the life ended.
+ */
+export function endDayAlive(ctx: RunCtx, p: PlayerState, cause: 'camp' | 'home' | 'dusk' | 'endDay' | 'nightfall'): boolean {
+  ctx.emit({ type: 'DayEnded', tick: ctx.state.tick, player: p.id, day: p.day, cause, onRun: !!ctx.state.run?.players[p.id] });
+  const life = ctx.config.values.life;
+  if (life.days > 0 && p.day >= life.days && !isPractice(ctx.config)) { endLife(ctx, p, 'rodeOff'); return true; }
+  // A night passed (camp, the stage home, nightfall): the trains of the day are long gone.
+  if (cause === 'camp' || cause === 'home' || cause === 'nightfall') {
+    skipTrainTime(ctx.state, ctx.map, ctx.config, Math.round(ctx.config.values.day.nightSkipSec * ctx.config.values.sim.tickRateHz));
+  }
+  nextDay(ctx, p, cause === 'camp' ? ctx.config.values.bank.campHeals : cause !== 'nightfall');
+  return false;
 }
 
 /** Cancel's reset: mounted and stopped at playerSpawn, facing up the screen toward the track. */
@@ -282,7 +436,18 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
   const wantedBonus = thrown + (heatRoll?.hit ? w.perHeatRoll : 0);
   // In practice the outcome works on the level the run used, so a `practiceMoves` session can carry it on.
   const base = practice ? { ...before, wantedLevel: runWantedLevel(state, ctx.config) } : before;
-  const result = applyOutcome(base, outcome, { cashOut, wantedBonus }, ctx.config.values.outcomePolicy, w.maxLevel);
+  // Loot robbed at a higher wanted level is worth more (stakes PR); with `bank.atCamp` it goes in
+  // the saddlebag to bank later instead of banking here.
+  // G8: the day's last train pays `day.lastTrain.lootMult` on top; a robbery that played out uses it up.
+  const lastTrainOf = state.world.trains.find((t) => t.id === run.trainId);
+  const last = !!lastTrainOf?.lastTrain;
+  const multiplier = lootMultiplier(ctx.config, runWantedLevel(state, ctx.config)) * (last ? ctx.config.values.day.lastTrain.lootMult : 1);
+  if (last && outcome !== 'cancelled') delete lastTrainOf!.lastTrain;
+  const atPlace = ctx.config.values.bank.atCamp;
+  const result = applyOutcome(base, outcome, { cashOut, wantedBonus, lootMultiplier: multiplier, atPlace }, ctx.config.values.outcomePolicy, w.maxLevel);
+  if (result.stashed > 0) stash(p, result.stashed, run.players[p.id]?.carried.length ?? 0);
+  // The train you robbed must not see you make camp.
+  if (result.stashed > 0 || result.banked > 0) p.robbedTrain = run.trainId;
   const after = practice ? before : result.persistent;
   if (practice && w.practiceMoves) state.practiceWanted = result.persistent.wantedLevel;
   // A day where a run added wanted is not quiet (`wanted.decay: per-quiet-day`).
@@ -294,13 +459,15 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
     type: 'RunEnded', tick: state.tick, player: p.id, outcome, durationTicks: state.tick - run.startedTick,
     boardingAttempts: run.players[p.id]?.boardingAttempts ?? 0, retry,
     countdownLeftSec: ctx.config.values.countdown.enabled ? Math.round(run.countdownSec * 1000) / 1000 : null, heat: run.heat, cashOut: result.banked, heatRoll,
-    lootLeftValue, lootLeftItems: left.length,
-    ...(endOfLine ? { endOfLine: true as const } : {}), ...(practice ? { practice: true as const } : {}),
+    stashed: result.stashed, lootMultiplier: multiplier, lootLeftValue, lootLeftItems: left.length,
+    ...(endOfLine ? { endOfLine: true as const } : {}), ...(practice ? { practice: true as const } : {}), ...(last ? { lastTrain: true as const } : {}),
     ...(town !== undefined ? { town } : {}),
   });
   // Every outcome reports the persistent state, changed or not, so the host saves at each run end.
   state.persistent = after;
   ctx.emit({ type: 'PersistentChanged', tick: state.tick, outcome, before, after: { ...after }, ...(practice ? { practice: true as const } : {}) });
+  // A run that played out counts toward the day's trains (dusk); cancels, retries, deaths and practice don't.
+  if (!practice && outcome !== 'cancelled' && outcome !== 'died') p.trainsToday += 1;
   unpinTrain(state, run.trainId);
   // Saved runs only survive an in-place cancel, which puts them back after this.
   for (const q of state.players) q.resumeRuns = [];
@@ -318,7 +485,18 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
  */
 export function cancelRun(ctx: RunCtx, p: PlayerState): void {
   const phase = runPhase(ctx.state);
-  if (phase === 'idle' || phase === 'ended') return reject(ctx, p.id, 'cancelRun', 'no run');
+  // Esc on the commit prompt declines it (Devlin, 2026-12-11): that train only commits on E until you ride out of its range.
+  if (phase === 'idle') {
+    const h = horseOf(ctx.state, p);
+    const target = h.mode === 'physical' ? p.commitTimer?.trainId ?? commitTarget(ctx.state, ctx.map, ctx.config, h) : null;
+    if (!target) return reject(ctx, p.id, 'cancelRun', 'no run');
+    p.commitHold = target;
+    p.commitDeclined = target;
+    p.commitTimer = null;
+    ctx.emit({ type: 'CommitDeclined', tick: ctx.state.tick, player: p.id, trainId: target });
+    return;
+  }
+  if (phase === 'ended') return reject(ctx, p.id, 'cancelRun', 'no run');
   const run = ctx.state.run!;
   const left = run.trainId;
   const inPlace = phase !== 'aboard' && phase !== 'extracting' && ctx.config.values.commit.cancelInPlace;
@@ -440,19 +618,16 @@ export function boardingSystem(ctx: RunCtx, jumps: ReadonlySet<PlayerId>): void 
     if (run.phase === 'aboard' || run.phase === 'extracting') continue;
     if (run.phase !== 'approach') { if (jumped) reject(ctx, p.id, 'jump', 'aboard'); continue; }
 
-    // A shut train (thrown off with `cashOut.closeDoorsOnThrownOff`) cannot be boarded: the meter parks.
-    if (doorsClosed(state, state.world.trains.find((t) => t.id === run.trainId)!)) {
-      if (jumped) reject(ctx, p.id, 'jump', 'doors closed');
-      advanceMeter(rp.meter, 'too far', b.meter);
-      continue;
-    }
+    // A shut train (thrown off with `cashOut.closeDoorsOnThrownOff`) cannot be boarded at its doors;
+    // its platforms and side ladders still can (issue #60), so with none of those in range the meter parks.
+    const shut = doorsClosed(state, state.world.trains.find((t) => t.id === run.trainId)!);
     const check = boardingCheck(state, map, config, run.trainId, h);
     if (jumped) {
       // In range is enough to try; a speed mismatch only means the faster meter.
       if (check.state === 'too far') {
-        reject(ctx, p.id, 'jump', 'too far');
+        reject(ctx, p.id, 'jump', shut ? 'doors closed' : 'too far');
       } else {
-        resolveJump(ctx, p, h, check.car!, check.entry!);
+        resolveJump(ctx, p, h, check);
         continue;
       }
     }
@@ -461,19 +636,20 @@ export function boardingSystem(ctx: RunCtx, jumps: ReadonlySet<PlayerId>): void 
   }
 }
 
-function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, car: number, entry: string): void {
+function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, check: BoardingCheck): void {
+  const car = check.car!, entry = check.entry!, target = check.target!;
   const { state, config } = ctx;
   const run = state.run!;
   const rp = run.players[p.id]!;
   const b = config.values.boarding;
   rp.boardingAttempts += 1;
-  const { result, position } = meterResult(rp.meter, b.meter.zoneWidths);
+  const { result, position } = meterResult(rp.meter, targetZoneWidths(config, target));
   setPhase(ctx, p.id, 'boarding');
-  ctx.emit({ type: 'BoardingAttempt', tick: state.tick, player: p.id, result, attempt: rp.boardingAttempts, meter: position });
+  ctx.emit({ type: 'BoardingAttempt', tick: state.tick, player: p.id, result, attempt: rp.boardingAttempts, meter: position, target });
   // The jump has resolved, so the next attempt gets new zones.
   rollMeterZones(state, rp.meter, b.meter.zoneWidths);
   rp.meter.phase = 0;
-  if (result !== 'fail') { landAboard(ctx, p, car, entry, result); return; }
+  if (result !== 'fail') { landAboard(ctx, p, car, entry, result, target, check.land ?? undefined); return; }
   // Thrown clear: the horse is stunned at reduced speed while the train pulls ahead.
   h.stunTicks = b.failure.stunTicks;
   h.speed *= b.failure.horseSpeedScale;
@@ -486,17 +662,27 @@ function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, car: number, en
 }
 
 /** A landed jump: into the car at `entry`, staggering in after a good landing, and the run goes `aboard`. */
-function landAboard(ctx: RunCtx, p: PlayerState, car: number, entry: string, result: 'perfect' | 'good'): void {
+function landAboard(ctx: RunCtx, p: PlayerState, car: number, entry: string, result: 'perfect' | 'good', target: BoardingTargetKind = 'door', land?: { x: number; y: number }): void {
   const { state, config } = ctx;
   const run = state.run!;
   const rp = run.players[p.id]!;
   const b = config.values.boarding;
-  ctx.world.enterTrain(state, p.id, { trainId: run.trainId, car, entry });
+  // A door lands in its doorway; a platform or a side ladder where the target says (issue #60).
+  ctx.world.enterTrain(state, p.id, { trainId: run.trainId, car, entry, at: target === 'door' ? undefined : land });
   rp.stumbleTicks = result === 'good' ? b.landing.stumbleTicks : 0;
-  // A perfect landing stays in the doorway; a good one staggers in, into the open.
-  if (result === 'good') stumbleIn(state, config, p, b.landing.goodStumbleInTiles);
+  // A perfect landing stays in the doorway; a good one staggers in, into the open. On a ladder
+  // there is nowhere to stagger: a good grab only makes the stumble's noise.
+  if (result === 'good' && target !== 'ladder') stumbleIn(state, config, p, b.landing.goodStumbleInTiles);
   rp.crouched = false;
   Object.assign(rp, freshRoofState());
+  // On a side ladder you climb straight up to the roof.
+  if (target === 'ladder') {
+    const rc = config.values.outside.roof;
+    const train = state.world.trains.find((t) => t.id === run.trainId);
+    const ladder = train && trainSideLadders(config, train.cars, train.id).find((l) => l.car === car && l.side === (entry === 'ladder-left' ? 'left' : 'right'));
+    if (!ladder) throw new Error(`side ladder target not found for car ${car}: ${entry}`);
+    rp.climb = { ticks: Math.max(1, rc.climbTicks), car, end: ladder.end, to: 'roof', side: ladder.side };
+  }
   // The riderless horse runs off for `horse.runOffSec`, then leaves the world (U4).
   run.horse = { ...freshHorseCall(), state: 'leaving', ticks: config.values.horse.runOffTicks };
   // The mount meter starts parked with fresh zones at its own widths.
@@ -524,7 +710,7 @@ export function startAboardSystem(ctx: RunCtx): void {
       // The horse alongside that door, matching the train's pace.
       const h = horseOf(state, p);
       const ox = ep.x - car.x, oy = ep.y - car.y, n = Math.sqrt(ox * ox + oy * oy) || 1;
-      const speed = trainSpeed(config, train.type);
+      const speed = trainSpeedNow(map, config, train);
       Object.assign(h, { x: ep.x + (ox / n) * 1.5, y: ep.y + (oy / n) * 1.5, hx: car.ux, hy: car.uy, speed, cruiseTarget: speed });
       startRun(ctx, p, train.id, 'startRun');
       if (state.run) landAboard(ctx, p, car.index, ep.id, 'perfect');
@@ -597,7 +783,7 @@ export function throwOff(ctx: RunCtx, p: PlayerState, guard: number | null, fall
   run.horse = freshHorseCall();
   remount(state, p, at.x, at.y, car.ux, car.uy);
   const h = horseOf(state, p);
-  h.speed = trainSpeed(config, train.type) * b.failure.horseSpeedScale;
+  h.speed = trainSpeedNow(map, config, train) * b.failure.horseSpeedScale;
   h.cruiseTarget = h.speed;
   h.stunTicks = b.failure.stunTicks;
   rp.search = null;
@@ -623,7 +809,9 @@ export function throwOff(ctx: RunCtx, p: PlayerState, guard: number | null, fall
   // The train shuts its doors behind you: cash out (F) or switch to another train.
   // A fall off a ledge leaves them open unless `outside.scrape.closeDoors` (Devlin, 2026-10-21).
   if (guard === null ? config.values.outside.scrape.closeDoors : config.values.cashOut.closeDoorsOnThrownOff) shutDoors(ctx, train);
-  const amount = config.values.health.max * b.failure.damageFraction;
+  // A guard's throw hurts more than a fall (stakes PR): `ai.thrownOffDamageFraction`, so a few of
+  // them can end the day.
+  const amount = config.values.health.max * (guard === null ? b.failure.damageFraction : config.values.ai.thrownOffDamageFraction);
   if (amount > 0) {
     p.health = Math.max(0, p.health - amount);
     ctx.emit({ type: 'DamageDealt', tick: state.tick, target: p.id, amount, health: p.health, cause });
@@ -632,6 +820,8 @@ export function throwOff(ctx: RunCtx, p: PlayerState, guard: number | null, fall
   // ends here with `cashOut.shutDoorsEndRun`, banking what the guard left (`outcomePolicy.caught`; the throw itself adds
   // `wanted.perThrowOff`, at any run end). Otherwise the run goes on. A throw that kills is a death.
   if (guard !== null && p.health > 0 && train.doorsClosed && config.values.cashOut.shutDoorsEndRun) endRun(ctx, p, 'caught', false, carriedValue(config, rp.carried));
+  // Town law: caught by a lawman, the run ends `caught` (`townLaw.catchEndsRun`), keeping what he left you.
+  else if (guard !== null && state.run && state.run.phase !== 'ended' && lawmanCatchEndsRun(config, run.guards.find((g) => g.id === guard) ?? {}, p)) endRun(ctx, p, 'caught', false, carriedValue(config, rp.carried));
 }
 
 /**
@@ -731,13 +921,18 @@ export function collisionSystem(ctx: RunCtx, impacts: readonly Impact[]): void {
     const full = collisionDamage(c, config.values.health.max, i.target, i.impact);
     const amount = p.hitCooldownTicks > 0 ? full - p.lastHitDamage : full;
     if (amount <= 0) continue;
-    p.health = Math.max(0, p.health - amount);
+    // Rocks, trees and mesas can't finish you off unless `obstacleCanKill` (PR #73 playtest).
+    const floor = i.target === 'obstacle' && !c.obstacleCanKill ? Math.min(1, p.health) : 0;
+    const before = p.health;
+    p.health = Math.max(floor, p.health - amount);
     p.hitCooldownTicks = c.cooldownTicks;
     p.lastHitDamage = full;
     ctx.emit({
-      type: 'DamageDealt', tick: state.tick, target: i.player, amount, health: p.health, cause: 'collision', against: i.target,
+      type: 'DamageDealt', tick: state.tick, target: i.player, amount: before - p.health, health: p.health, cause: 'collision', against: i.target,
       kind: i.impact < c.minImpactTilesPerSec ? 'scrape' : 'crash', impact: i.impact,
     });
+    // A crash on the getaway spills some of the saddlebag (stakes PR); a scrape does not.
+    if (i.impact >= Math.max(c.minImpactTilesPerSec, config.values.bank.crashSpillMinImpactTilesPerSec)) spillSaddlebag(ctx, p);
   }
 }
 
@@ -768,7 +963,11 @@ export function runEndSystem(ctx: RunCtx): void {
     const onRun = !!run?.players[p.id];
     if (onRun) endRun(ctx, p, 'died', false);
     resetToSpawn(ctx, p);
-    newDay(ctx, p, onRun);
+    if (permadeath(ctx)) {
+      loseSaddlebag(ctx, p);
+      ctx.emit({ type: 'DayEnded', tick: ctx.state.tick, player: p.id, day: p.day, cause: 'died', onRun });
+      endLife(ctx, p, 'died');
+    } else newDay(ctx, p, onRun);
     return;
   }
   if (!run) return;

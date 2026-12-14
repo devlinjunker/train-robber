@@ -1,6 +1,6 @@
 // What the views need from the sim's roof state (sneaking PR 3): where the player is on a ladder,
 // and where a roof jump now would come down.
-import { carriedWeight, carrySpeedScale, gridWalkable, roofCarAt, toTrain, trainGrid, trainLadders, type GameState, type PlayerState, type SimConfig } from '@train-robber/sim';
+import { carriedSpeedScale, gridWalkable, roofCarAt, toTrain, trainGrid, trainLadders, type GameState, type PlayerState, type SimConfig } from '@train-robber/sim';
 
 /** A point in one car's frame of the run's train. */
 export interface CarPoint { car: number; x: number; y: number }
@@ -11,10 +11,12 @@ export function climbPose(state: Readonly<GameState>, config: SimConfig, p: Play
   const train = state.run && state.world.trains.find((t) => t.id === state.run!.trainId);
   if (!rp?.climb || !train) return null;
   const c = rp.climb;
+  const done = 1 - c.ticks / Math.max(1, config.values.outside.roof.climbTicks);
+  // A side ladder (boarded from the horse, issue #60): you hang where you landed, outside the long wall.
+  if (c.side) return { car: c.car, x: p.placement.x, y: p.placement.y, progress: done };
   const l = trainLadders(config, train.cars).find((q) => q.car === c.car && q.end === c.end);
   if (!l) return null;
   const g = trainGrid(config, train.cars);
-  const done = 1 - c.ticks / Math.max(1, config.values.outside.roof.climbTicks);
   return { car: l.car, x: l.deckLx - g.offsets[l.car]!, y: l.y, progress: c.to === 'roof' ? done : 1 - done };
 }
 
@@ -36,7 +38,7 @@ export function jumpLanding(state: Readonly<GameState>, config: SimConfig, p: Pl
     if (n < 0.05) return null;
     if (n > 1) { mx /= n; my /= n; }
     const rc = config.values.outside.roof;
-    const base = rc.speedTilesPerTick * carrySpeedScale(config, carriedWeight(config, rp.carried));
+    const base = rc.speedTilesPerTick * carriedSpeedScale(config, rp.carried);
     const speed = rp.crouched ? base * config.values.player.crouch.speedScale : base * Math.min(1, n);
     const air = Math.max(1, rc.jump.airTicks);
     const step = (speed + rc.jump.pushTiles / air) * air;

@@ -4,15 +4,16 @@
 import type { GameState, Placement, PlayerId, PlayerState, SimConfig } from '../types';
 import { carCatalog, carEntryPoints, carTemplate, type CarPose, type Side } from './cars';
 import { gridCell, gridWalkable, fromTrain, onRoof, Space, toTrain, trainGrid, type TrainGrid } from './guards';
-import { carrySpeedScale, carriedWeight } from './loot';
+import { carriedSpeedScale } from './loot';
 import { WORLD_FRAME, carFrame, parseCarFrame } from './frames';
 import { isSolid, terrainAt, type WorldMap } from './map';
-import { carPosesOf, trainSpeed } from './trains';
+import { carPosesOf, trainSpeedNow } from './trains';
 
 export interface Vec2 { x: number; y: number }
 
 /** An entry point of one car of a train. */
-export interface EntryRef { trainId: string; car: number; entry: string }
+/** Where a boarding jump lands: an entry point of a car, or with `at` that point in the car's frame (a platform or side ladder, issue #60). */
+export interface EntryRef { trainId: string; car: number; entry: string; at?: { x: number; y: number } }
 
 export interface WorldModel {
   readonly horseWhileAboard: 'physical' | 'abstract';
@@ -37,6 +38,15 @@ export function carToWorld(car: CarPose, x: number, y: number, out: Vec2 = { x: 
   const along = car.halfLength - x, left = car.halfWidth - y;
   out.x = car.x + car.ux * along + car.uy * left;
   out.y = car.y + car.uy * along - car.ux * left;
+  return out;
+}
+
+/** A world point in a car's frame: the inverse of `carToWorld`. */
+export function worldToCar(car: CarPose, wx: number, wy: number, out: Vec2 = { x: 0, y: 0 }): Vec2 {
+  const dx = wx - car.x, dy = wy - car.y;
+  const along = dx * car.ux + dy * car.uy, left = dx * car.uy - dy * car.ux;
+  out.x = car.halfLength - along;
+  out.y = car.halfWidth - left;
   return out;
 }
 
@@ -100,7 +110,7 @@ export function createSeparateWorld(map: WorldMap, config: SimConfig): WorldMode
     trainAnchor(state, trainId) {
       const cars = carPosesOf(state, map, config, trainId);
       const train = state.world.trains.find((t) => t.id === trainId)!;
-      const speed = trainSpeed(config, train.type);
+      const speed = trainSpeedNow(map, config, train);
       const engine = cars[0]!;
       return {
         pos: { x: engine.x, y: engine.y },
@@ -123,11 +133,15 @@ export function createSeparateWorld(map: WorldMap, config: SimConfig): WorldMode
       return trainCellWalkable(config, trainCars(state, f.trainId), f.car, p.x, p.y);
     },
     enterTrain(state, player, entry) {
-      const ep = carTemplate(catalog, templateOf(state, entry.trainId, entry.car)).entryPoints.find((e) => e.id === entry.entry);
-      if (!ep) throw new Error(`no entry point ${entry.entry} on car ${entry.car} of ${entry.trainId}`);
       const p = playerOf(state, player);
-      // Land in the middle of the entry cell.
-      p.placement = { frame: carFrame(entry.trainId, entry.car), x: ep.cell[0] + 0.5, y: ep.cell[1] + 0.5, layer: 'interior' };
+      if (entry.at) {
+        p.placement = { frame: carFrame(entry.trainId, entry.car), x: entry.at.x, y: entry.at.y, layer: 'interior' };
+      } else {
+        const ep = carTemplate(catalog, templateOf(state, entry.trainId, entry.car)).entryPoints.find((e) => e.id === entry.entry);
+        if (!ep) throw new Error(`no entry point ${entry.entry} on car ${entry.car} of ${entry.trainId}`);
+        // Land in the middle of the entry cell.
+        p.placement = { frame: carFrame(entry.trainId, entry.car), x: ep.cell[0] + 0.5, y: ep.cell[1] + 0.5, layer: 'interior' };
+      }
       // The horse stays in the world, riderless: it runs off and leaves (U4, see extraction.ts).
       const h = state.world.horses.find((q) => q.id === p.horseId);
       if (h) { h.cruiseTarget = 0; h.stunTicks = 0; h.boostTicks = 0; h.boostCooldownTicks = 0; }
@@ -182,7 +196,7 @@ export function walkAboard(state: GameState, config: SimConfig): void {
       run.stumbleTicks -= 1;
     }
     if (run) {
-      speed *= carrySpeedScale(config, carriedWeight(config, run.carried));
+      speed *= carriedSpeedScale(config, run.carried);
       if (run.search) speed *= config.values.verbs.search.walkSpeedScale;
     }
     let mx = -axis(p.move.x), my = axis(p.move.y);

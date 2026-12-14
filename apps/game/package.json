@@ -1,6 +1,6 @@
 {
   "name": "@train-robber/game",
-  "version": "0.2.5",
+  "version": "0.2.5-day-clock",
   "private": true,
   "type": "module",
   "scripts": {

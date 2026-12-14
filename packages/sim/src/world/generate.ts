@@ -2,7 +2,7 @@
 // Both depend only on the seed and the run number (flag: "Run seeds"), never on how earlier
 // runs went, so the same seed and run number give the same cars and loot on any machine.
 import { nextInt, nextU32, runSeed, seedRng, type RngState, type StreamName } from '../rng';
-import type { GameState, LootState, SimConfig, TrainState } from '../types';
+import type { GameState, GuardState, LootState, PersistentState, SimConfig, TrainState } from '../types';
 import { carCatalog, carTemplate, type CarCatalog, type Side } from './cars';
 
 const next01 = (rng: RngState, s: StreamName) => nextU32(rng, s) / 4294967296;
@@ -30,7 +30,7 @@ export function layoutPool(config: SimConfig, type: string, catalog: CarCatalog 
  * pool allows; the engine and caboose count too. With `maxSideDoorCars`, cars with side doors past
  * that many are then swapped for layouts without, keeping the sides `requireSideDoors` covered.
  */
-export function pickTrainCars(config: SimConfig, type: string, seed: string): string[] {
+export function pickTrainCars(config: SimConfig, type: string, seed: string, earned = 0): string[] {
   const def = config.values.trains[type]!;
   const catalog = carCatalog(config);
   const pool = layoutPool(config, type, catalog);
@@ -73,7 +73,30 @@ export function pickTrainCars(config: SimConfig, type: string, seed: string): st
       picks[free[nextInt(rng, 'gen', free.length)]!] = doorless[nextInt(rng, 'gen', doorless.length)]!;
     }
   }
-  return [def.engine, ...picks, ...(def.caboose ? [def.caboose] : [])];
+  // With `cabooseShare`, only that share of newly spawned trains have a caboose; roll last so layouts stay the same.
+  const share = cabooseShareFor(config, type, earned);
+  const caboose = def.caboose && (share >= 1 || nextInt(rng, 'gen', 1_000_000) < share * 1_000_000);
+  return [def.engine, ...picks, ...(caboose ? [def.caboose!] : [])];
+}
+
+/** Cash earned by the current outlaw's life: lifetime earned since `lifeEarnedAtStart` (the whole save without it). */
+export function earnedThisLife(p: Pick<PersistentState, 'lifetimeEarned' | 'lifeEarnedAtStart'>): number {
+  return Math.max(0, p.lifetimeEarned - (p.lifeEarnedAtStart ?? 0));
+}
+
+/**
+ * The chance a train of `type` has its caboose, for an outlaw who has earned `earned` dollars:
+ * `cabooseShare` (always when absent), or with `cabooseEarly` its `share` at nothing earned falling in
+ * a straight line to `cabooseShare` at `untilEarned` (Devlin, PR #74 playtest).
+ */
+export function cabooseShareFor(config: SimConfig, type: string, earned: number): number {
+  const def = config.values.trains[type];
+  const late = def?.cabooseShare ?? 1;
+  const early = def?.cabooseEarly;
+  if (!early) return late;
+  // Only ever a boost: with `cabooseShare` at or above the early share (1 in a test setup), it is just that.
+  const t = Math.max(0, Math.min(1, earned / early.untilEarned));
+  return late + Math.max(0, early.share - late) * (1 - t);
 }
 
 /** The seed a free train's layouts come from: the next run's seed plus the train's id. */
@@ -81,9 +104,17 @@ export function trainCarsSeed(state: Pick<GameState, 'seed' | 'runCount'>, train
   return `${runSeed(state.seed, state.runCount + 1)}/${trainId}`;
 }
 
-/** Re-pick the layouts of every train no run has committed to, for the next run. */
+/** Re-pick free trains' layouts for the next run, keeping each train's caboose. */
 export function repickFreeTrains(state: GameState, config: SimConfig): void {
-  for (const t of state.world.trains) if (t.pinnedBy === null) t.cars = pickTrainCars(config, t.type, trainCarsSeed(state, t.id));
+  for (const t of state.world.trains) {
+    if (t.pinnedBy !== null) continue;
+    const caboose = config.values.trains[t.type]?.caboose;
+    const hadCaboose = caboose !== undefined && t.cars[t.cars.length - 1] === caboose;
+    const cars = pickTrainCars(config, t.type, trainCarsSeed(state, t.id), earnedThisLife(state.persistent));
+    if (caboose && cars[cars.length - 1] === caboose) cars.pop();
+    if (caboose && hadCaboose) cars.push(caboose);
+    t.cars = cars;
+  }
 }
 
 interface Slot { car: number; x: number; y: number; tags: readonly string[]; hidden: boolean }
@@ -93,9 +124,11 @@ interface Slot { car: number; x: number; y: number; tags: readonly string[]; hid
  * commit). Slots tagged hidden take part only with `verbs.search.hiddenLoot`. First the loot
  * table's prizes (`prizes.count` of them per train) go on slots that fit them, then
  * round(density × loot.densityScale × the remaining fitting slots) small items, capped at all of
- * them. An item fits a slot when one of its `slotTags` is among the slot's tags.
+ * them. An item fits a slot when one of its `slotTags` is among the slot's tags. With
+ * `loot.prizePlacement: guarded` and the run's `guards` given, prizes only go on slots in the cars
+ * with the most guards, else in any car with a guard, else anywhere they fit (core loop PR).
  */
-export function generateLoot(state: GameState, config: SimConfig, train: TrainState): LootState[] {
+export function generateLoot(state: GameState, config: SimConfig, train: TrainState, guards: readonly GuardState[] = []): LootState[] {
   const v = config.values;
   const def = v.trains[train.type]!;
   if (!def.loot) return [];
@@ -116,8 +149,18 @@ export function generateLoot(state: GameState, config: SimConfig, train: TrainSt
   if (table.prizes) {
     const [lo, hi] = table.prizes.count;
     const n = lo + nextInt(rng, 'gen', hi - lo + 1);
+    const perCar = new Map<number, number>();
+    for (const g of guards) perCar.set(g.car, (perCar.get(g.car) ?? 0) + 1);
+    const most = Math.max(0, ...perCar.values());
+    const guarded = v.loot.prizePlacement === 'guarded' && most > 0;
     for (let k = 0; k < n; k++) {
-      const cands = slots.filter((s) => !placed.has(s) && table.prizes!.items.some((e) => fits(e.item, s)));
+      const all = slots.filter((s) => !placed.has(s) && table.prizes!.items.some((e) => fits(e.item, s)));
+      let cands = all;
+      if (guarded) {
+        const best = all.filter((s) => perCar.get(s.car) === most);
+        const any = all.filter((s) => perCar.has(s.car));
+        cands = best.length ? best : any.length ? any : all;
+      }
       if (!cands.length) break;
       const s = cands[nextInt(rng, 'gen', cands.length)]!;
       placed.set(s, pickWeighted(rng, 'gen', table.prizes.items.filter((e) => fits(e.item, s))).item);

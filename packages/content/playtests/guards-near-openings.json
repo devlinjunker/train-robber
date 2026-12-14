@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "guards-near-openings",
+  "title": "Seeing guards by side doors",
+  "question": "Riding within 6 tiles of a side door, guards in the door cone and guards within 2.5 tiles of that door show. Does that help pick a safe moment to jump on?",
+  "pr": 65,
+  "base": {
+    "set": {
+      "wanted.forceLevel": 3
+    }
+  },
+  "setups": [
+    {
+      "id": "off",
+      "name": "Door cone only",
+      "set": {
+        "boarding.doorPeek.nearOpeningTiles": 0
+      }
+    },
+    {
+      "id": "near",
+      "name": "Near openings, 2.5 tiles (default)"
+    },
+    {
+      "id": "wide",
+      "name": "Near openings, 4 tiles",
+      "set": {
+        "boarding.doorPeek.nearOpeningTiles": 4
+      }
+    }
+  ],
+  "numbers": [
+    "aboard",
+    "toBoard",
+    "heat",
+    "outcomes",
+    "lootCarried"
+  ],
+  "status": "open"
+}

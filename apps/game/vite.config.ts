@@ -9,5 +9,6 @@ if (!process.env.VITE_BUILD_SHA) {
 
 // Two pages: the game, and the Playtests history that reads the same IndexedDB.
 export default defineConfig({
+  // dev-only: remove the playtests.html page from the release build.
   build: { rollupOptions: { input: { main: 'index.html', playtests: 'playtests.html' } } },
 });
