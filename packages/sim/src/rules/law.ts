@@ -8,7 +8,7 @@
 // Committing while any car is inside a town's limits is witnessed: the run's heat starts at
 // `townLaw.witness.heatShare` of maxHeat. A train with lawmen aboard can still be committed to.
 import type { GameState, PlayerState, RunState, SimConfig, SimEvent, TrainState } from '../types';
-import { Space, lawmanCar, lawmenSeeOutside, makeLawman, toTrain, trainGrid } from '../world/guards';
+import { LAW_FROM_BACK, Space, lawmanBackCar, lawmanCar, lawmenSeeOutside, makeLawman, toTrain, trainGrid } from '../world/guards';
 import { parseCarFrame, playerSpace } from '../world/separate';
 import type { MapTown, WorldMap } from '../world/map';
 import { routeOf, trainLengthOf } from '../world/trains';
@@ -34,10 +34,12 @@ function routeTowns(map: WorldMap, config: SimConfig, train: TrainState): MapTow
   return map.towns.filter((t) => t.route === route.id && !t.end);
 }
 
-/** Where each lawman steps on for a sweep that starts at this heat: `boardAt`, then the heat band's extras. */
+/** Where each lawman steps on for a sweep that starts at this heat: `boardAt`, then the heat band's extras, then any from the back (`LAW_FROM_BACK`). */
 function lawShares(config: SimConfig, heat: number): number[] {
   const law = config.values.townLaw!;
-  return [...law.boardAt, ...(law.boardAtByHeatBand[heatBandIndex(heat, config.values.heat)] ?? [])];
+  const band = heatBandIndex(heat, config.values.heat);
+  const back = law.fromBackByHeatBand?.[band] ?? 0;
+  return [...law.boardAt, ...(law.boardAtByHeatBand[band] ?? []), ...Array.from({ length: back }, () => LAW_FROM_BACK)];
 }
 
 /**
@@ -117,7 +119,8 @@ export function townLawSystem(ctx: LawCtx): void {
   const onCar = new Map<number, number>();
   sweep.boardAt.forEach((share, i) => {
     if (sweep.boarded[i]) return;
-    const car = lawmanCar(config, train.cars, share);
+    const back = share === LAW_FROM_BACK;
+    const car = back ? lawmanBackCar(config, train) : lawmanCar(config, train.cars, share);
     if (car === null) { sweep.boarded[i] = true; return; }
     const d = carMiddleD(config, train, car);
     if (d < town.d) return;
@@ -127,7 +130,7 @@ export function townLawSystem(ctx: LawCtx): void {
     const walked = yard > 0 ? (d - town.d) / yard : 0;
     const nth = onCar.get(car) ?? 0;
     onCar.set(car, nth + 1);
-    const g = makeLawman(config, train, car, nextId, town.id, walked, nth);
+    const g = makeLawman(config, train, car, nextId, town.id, walked, nth, back);
     if (!g) return;
     // Already past the far sign: he has stepped off again.
     if (train.d - toTrain(grid, g.car, g.x) >= farSign) return;

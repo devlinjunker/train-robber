@@ -426,7 +426,7 @@ export interface RunState {
   clockTo?: string;
   /**
    * Town law: the town whose lawmen are boarding or aboard this train. `boardAt`: where each steps on, as
-   * a share along the guarded cars (`townLaw.boardAt` plus the heat band's extra, fixed when the law
+   * a share along the guarded cars, or `LAW_FROM_BACK` (-1) for one who steps on at the back and walks forward (`townLaw.boardAt` plus the heat band's extras, fixed when the law
    * arrived); `boarded`: which of them have stepped on (or were already off when the run began).
    */
   law?: { town: string; boardAt: number[]; boarded: boolean[]; outsideTicks?: number };
@@ -670,7 +670,7 @@ export interface SimConfig {
     townLaw?: {
       enabled: boolean; limitsBeforeTiles: number; limitsAfterTiles: number; yardTailTiles: number; yardSpeedTilesPerTick: number;
       easeTiles?: number; walkTilesPerTick?: number; outsideSeenTicks?: number; quietAfterTicks?: number;
-      boardAt: readonly number[]; boardAtByHeatBand: readonly (readonly number[])[]; pauseTicks: number; catchEndsRun: boolean;
+      boardAt: readonly number[]; boardAtByHeatBand: readonly (readonly number[])[]; fromBackByHeatBand?: readonly number[]; pauseTicks: number; catchEndsRun: boolean;
       witness: { heatShare: number }; promptOnlyInLimits: boolean;
     };
     heat: {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { resolveMapGen, type MapDef } from '@train-robber/config';
 import { generateLine } from '@train-robber/mapgen';
 import {
-  carFrame, createSim, heatBandIndex, lineTicksTo, lineDistanceAfter, routeOf, townYards, trackAt, trainLengthOf, trainSpeedNow,
+  carFrame, createSim, heatBandIndex, lawmanBackCar, lineTicksTo, makeLawman, lineDistanceAfter, routeOf, townYards, trackAt, trainLengthOf, trainSpeedNow,
   type GameState, type SimEvent,
 } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -37,7 +37,7 @@ function ride(m: MapDef, pick: (s: GameState) => string, ticks: number, until?: 
 const towns = map.towns!.filter((t) => !t.end);
 
 describe('town law', () => {
-  it('is on in alpha-default with Devlin\'s numbers: 3.5 tiles/s through town, lawmen at 1.75 tiles/s, two at the front and one at the middle, a fourth at high heat', () => {
+  it('is on in alpha-default with Devlin\'s numbers: 3.5 tiles/s through town, lawmen at 1.75 tiles/s, two at the front and one at the middle, a fourth from the back at high heat', () => {
     expect(law.enabled).toBe(true);
     expect(law.yardSpeedTilesPerTick * config.values.sim.tickRateHz).toBeCloseTo(3.5, 9);
     expect(law.walkTilesPerSec).toBe(1.75);
@@ -45,7 +45,9 @@ describe('town law', () => {
     expect(law.easeTiles).toBe(60);
     expect(config.values.trains['mail-express']!.carCount).toBe(5);
     expect(law.boardAt).toEqual([0, 0, 0.5]);
-    expect(law.boardAtByHeatBand[2]).toEqual([0.67]);
+    expect(law.boardAtByHeatBand).toEqual([[], [], []]);
+    expect(law.fromBackByHeatBand).toEqual([0, 0, 1]);
+    expect(law.quietAfterSec).toBe(60);
     // The PR #69 stopgap is off by default.
     expect(config.values.countdown.townClock?.enabled).toBe(false);
   });
@@ -152,7 +154,7 @@ describe('town law', () => {
     expect(train.d - trainLengthOf(config, train)).toBeLessThan(town.d + law.limitsAfterTiles);
   });
 
-  it('at high heat a fourth lawman steps on, at the fifth guarded car', () => {
+  it('at high heat a fourth lawman steps on at the back (the caboose) and walks forward (PR #92 round 4)', () => {
     const town = towns[0]!;
     const hot = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'all-mail' }, overrides: { townLaw: { witness: { heatShare: 0.9 } } } });
     const { events } = ride(map, (st) => {
@@ -166,7 +168,17 @@ describe('town law', () => {
     expect(events.find((e) => e.type === 'LawArrived')).toMatchObject({ lawmen: 4 });
     const cars = events.filter((e): e is Extract<SimEvent, { type: 'LawmanBoarded' }> => e.type === 'LawmanBoarded').map((e) => e.car);
     expect(cars.length).toBe(4);
-    expect(Math.max(...cars)).toBeGreaterThan(cars[2]!);
+    const train = (consist: readonly string[]) => ({ cars: [...consist] });
+    // The last of them is at the back, behind every other lawman.
+    expect(cars[3]).toBeGreaterThan(Math.max(...cars.slice(0, 3)));
+    // He walks toward the engine: his stops run from the front to his car, and he starts heading forward.
+    const someTrain = ride(map, (st) => st.world.trains[0]!.id, 1, undefined, hot).train;
+    const back = lawmanBackCar(hot, train(someTrain.cars))!;
+    expect(back).toBe(someTrain.cars.length - 1);
+    const g = makeLawman(hot, train(someTrain.cars), back, 99, town.id, 0, 0, true)!;
+    expect(g.dir).toBe(-1);
+    expect(g.rounds!.at(-1)!.car).toBe(back);
+    expect(g.rounds!.map((q) => q.car)).toEqual([...g.rounds!.map((q) => q.car)].sort((a, b) => a - b));
   }, 60_000);
 
   it('out on the train inside a town\'s limits, the lawmen aboard see you after outsideSeenSec and come after you; inside the car they do not', () => {

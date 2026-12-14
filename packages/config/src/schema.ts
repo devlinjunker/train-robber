@@ -275,6 +275,13 @@ export const GameSchema = z.object({
     boardAt: z.array(fraction),
     /** More lawmen per heat band (low / mid / high), the same way: Devlin's extra lawman at car 5 when heat is high. */
     boardAtByHeatBand: z.tuple([z.array(fraction), z.array(fraction), z.array(fraction)]),
+    /**
+     * Lawmen per heat band (low / mid / high) who step onto the last car with an inside (the
+     * caboose) as it passes the platform and walk FORWARD toward the engine, so the sweep closes from
+     * both ends (Devlin, PR #92 round 4: an extra lawman walking back from the middle added little).
+     * Absent: none.
+     */
+    fromBackByHeatBand: z.tuple([z.number().int().min(0), z.number().int().min(0), z.number().int().min(0)]).optional(),
     /** A lawman's pause at each car's stop as it walks back, seconds. */
     pauseSec: z.number().min(0),
     /** A lawman who catches you ends the run as `caught`; false: thrown off like a guard's catch. */

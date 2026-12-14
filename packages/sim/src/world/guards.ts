@@ -1433,6 +1433,16 @@ export function lawmanCar(config: SimConfig, cars: readonly string[], share: num
   return guarded[Math.max(0, Math.min(guarded.length - 1, Math.floor(share * guarded.length)))]!;
 }
 
+/** A `run.law.boardAt` entry for a lawman who steps on at the back and walks forward (`townLaw.fromBackByHeatBand`). */
+export const LAW_FROM_BACK = -1;
+
+/** The last car with an inside to walk through (the caboose): where a lawman from the back steps on, or null. */
+export function lawmanBackCar(config: SimConfig, train: Pick<TrainState, 'cars'>): number | null {
+  const grid = trainGrid(config, train.cars);
+  for (let car = train.cars.length - 1; car >= 0; car--) if (carStopCell(config, grid, train, car, true)) return car;
+  return null;
+}
+
 /** How fast lawmen walk back through the train, tiles per tick: `townLaw.walkTilesPerSec`, else the patrol pace. */
 export function lawWalkSpeed(config: SimConfig): number {
   return config.values.townLaw?.walkTilesPerTick ?? config.values.ai.patrolSpeedTilesPerTick;
@@ -1445,28 +1455,32 @@ export function lawWalkSpeed(config: SimConfig): number {
  * which puts him that many stops further back. `nth`: a second lawman on the same car starts two
  * tiles behind the first.
  */
-export function makeLawman(config: SimConfig, train: Pick<TrainState, 'cars'>, car: number, id: number, town: string, walkedTicks = 0, nth = 0): GuardState | null {
+export function makeLawman(config: SimConfig, train: Pick<TrainState, 'cars'>, car: number, id: number, town: string, walkedTicks = 0, nth = 0, forward = false): GuardState | null {
   const grid = trainGrid(config, train.cars);
-  const cell = carStopCell(config, grid, train, car);
+  const cell = carStopCell(config, grid, train, car, true);
   if (!cell) return null;
   const post = { car, x: cell[0] + 0.5, y: cell[1] + 0.5, fx: 1, fy: 0 };
   // Every car from here to the back that has an inside to walk through, caboose included (Devlin, PR #92).
   const all = roundsStops(config, grid, train as TrainState, post, train.cars.length, true);
-  const stops = all ? all.filter((q) => q.car >= car) : null;
-  let at = 0;
+  // From the back (`forward`): the cars from the engine to here, walked from the back toward the front.
+  const stops = all ? all.filter((q) => (forward ? q.car <= car : q.car >= car)) : null;
+  const last = stops ? stops.length - 1 : 0;
+  let walked = 0;
   const pace = lawWalkSpeed(config);
   if (stops && stops.length > 1 && walkedTicks > 0 && pace > 0) {
     const perStop = grid.carCols[car]! / pace + (config.values.townLaw?.pauseTicks ?? 0);
-    at = Math.min(stops.length - 1, Math.floor(walkedTicks / perStop));
+    walked = Math.min(last, Math.floor(walkedTicks / perStop));
   }
+  const at = forward ? last - walked : walked;
   const start = stops && stops.length > 0 ? stops[at]! : post;
+  const step: 1 | -1 = forward ? -1 : 1;
   let x = start.x;
-  if (nth > 0 && gridWalkable(grid, toTrain(grid, start.car, x + 2 * nth), start.y)) x += 2 * nth;
+  if (nth > 0 && gridWalkable(grid, toTrain(grid, start.car, x + 2 * nth * step), start.y)) x += 2 * nth * step;
   const rounds = stops && stops.length > 1 ? stops : null;
   return {
-    id, car: start.car, x, y: start.y, fx: 1, fy: 0, state: 'unaware', post: { ...post, car: start.car, x, y: start.y }, patrol: null,
+    id, car: start.car, x, y: start.y, fx: step, fy: 0, state: 'unaware', post: { ...post, car: start.car, x, y: start.y }, patrol: null,
     rounds, walker: false, talk: null, talkCooldownTicks: 0,
-    waypoint: rounds ? Math.min(at + 1, rounds.length - 1) : 0, dir: 1, waitTicks: 0, sightTicks: 0, calmTicks: 0, lostTicks: 0, lastKnown: null,
+    waypoint: rounds ? Math.max(0, Math.min(at + step, rounds.length - 1)) : 0, dir: step, waitTicks: 0, sightTicks: 0, calmTicks: 0, lostTicks: 0, lastKnown: null,
     spotted: false, roof: false, climb: null, slip: null, slipCooldownTicks: 0, jump: null, law: town,
   };
 }
