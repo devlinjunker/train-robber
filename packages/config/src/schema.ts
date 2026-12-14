@@ -890,6 +890,12 @@ export const GameSchema = z.object({
       maxSpots: z.number().int().min(0),
       /** How long it stands looking at each hiding place. */
       peekSec: z.number().min(0),
+      /** After the look-around, until it calms down: `stand` still where it is, facing the way it last looked, or keep turning to `sweep` back and forth. */
+      afterSearch: z.enum(['stand', 'sweep']),
+      /** How fast it turns while sweeping back and forth, in degrees per second (its full turn rate is `ai.turnRateDegPerSec`). */
+      sweepTurnRateDegPerSec: z.number().min(0),
+      /** How long it turns one way before turning back while sweeping. */
+      sweepSec: z.number().min(0),
       /** Its pace while searching (patrol 1.5, chase 4). */
       speedTilesPerSec: positive,
       /** Which hiding places it checks. */

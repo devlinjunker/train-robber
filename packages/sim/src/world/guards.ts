@@ -913,7 +913,7 @@ function searchHolds(ctx: GuardCtx, g: GuardState): boolean {
 /**
  * Whether guard `g` searches this tick (`ai.search`): an alert guard that has given up the chase
  * (`searching`), or with `whenSuspicious` a suspicious guard that remembers you. Once the
- * look-around is over it sweeps where it stands until it calms down.
+ * look-around is over it stays where it is until it calms down.
  */
 function searchesNow(ctx: GuardCtx, g: GuardState, searching: boolean): boolean {
   const ai = ctx.config.values.ai, s = ai.search;
@@ -966,18 +966,24 @@ export function searchSpots(g: TrainGrid, config: SimConfig, lx: number, y: numb
   return out;
 }
 
-/** Sweep the facing one way and the other, as a guard looking round where it stands. */
+/**
+ * Sweep the facing one way and the other, as a guard looking round where it stands: turning at
+ * `ai.search.sweepTurnRateDegPerSec`, changing direction every `sweepSec` (Devlin, PR #90: the
+ * old third-of-turn-rate, once-a-second sweep looked frantic).
+ */
 function sweep(m: MoveCtx, w: Walker): void {
-  const t = m.ctx.state.tick;
-  if (t % SEARCH_TURN_EVERY !== 0) return;
-  const left = Math.floor(t / SEARCH_SWEEP_TICKS) % 2 === 0;
-  m.turn(w, left ? w.fy : -w.fy, left ? -w.fx : w.fx);
+  const s = m.ctx.config.values.ai.search;
+  const left = Math.floor(m.ctx.state.tick / Math.max(1, s.sweepTicks)) % 2 === 0;
+  const c = s.sweepTurnRateCosPerTick, sn = left ? s.sweepTurnRateSinPerTick : -s.sweepTurnRateSinPerTick;
+  const fx = w.fx * c - w.fy * sn, fy = w.fx * sn + w.fy * c, n = Math.sqrt(fx * fx + fy * fy) || 1;
+  w.fx = fx / n; w.fy = fy / n;
 }
 
 /**
  * One tick of searching where it lost you (`ai.search`): walk to the last known spot (giving up
  * after `reachTimeoutTicks`), then for `lookAroundTicks` check the hiding places near it, peeking
- * `peekTicks` at each, then sweep where it stands. Over, it keeps sweeping until it calms down.
+ * `peekTicks` at each, then sweep where it stands. Over, it stands still facing the way it last
+ * looked until it calms down (`afterSearch` `sweep` keeps sweeping instead).
  */
 function searchStep(m: MoveCtx, g: GuardState, w: Walker, known: { lx: number; y: number; roof: boolean }, tune: GuardTuning): void {
   const s = m.ctx.config.values.ai.search;
@@ -991,7 +997,7 @@ function searchStep(m: MoveCtx, g: GuardState, w: Walker, known: { lx: number; y
     }
     return;
   }
-  if (sr.done) { sweep(m, w); return; }
+  if (sr.done) { if (s.afterSearch === 'sweep') sweep(m, w); return; }
   if (--sr.ticks <= 0) sr.done = true;
   const spot = sr.spots[sr.spot];
   if (!spot) { sweep(m, w); return; }

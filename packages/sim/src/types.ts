@@ -713,7 +713,7 @@ export interface SimConfig {
       /** Searching where a guard lost you: see `searchStep`. */
       search: {
         enabled: boolean; whenSuspicious: boolean; lookAroundTicks: number; reachTimeoutTicks: number; radiusTiles: number; maxSpots: number;
-        peekTicks: number; speedTilesPerTick: number; places: { doors: boolean; gaps: boolean; cover: boolean };
+        peekTicks: number; afterSearch: 'stand' | 'sweep'; sweepTurnRateCosPerTick: number; sweepTurnRateSinPerTick: number; sweepTicks: number; speedTilesPerTick: number; places: { doors: boolean; gaps: boolean; cover: boolean };
       };
       /** Rounds between cars, the defaults a train type's `guards.rounds` can override; see `RoundsConfig`. */
       rounds: RoundsConfig & { pauseTicks: number; walkerSpeedTilesPerTick: number };

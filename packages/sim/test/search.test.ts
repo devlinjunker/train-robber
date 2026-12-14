@@ -16,7 +16,7 @@ const CAR = asciiCar('guarded', ['#######DD#######', '#..............#', 'D.....
 });
 
 const SEARCH: Values['ai']['search'] = {
-  enabled: true, whenSuspicious: true, lookAroundTicks: 300, reachTimeoutTicks: 600, radiusTiles: 8, maxSpots: 3, peekTicks: 60, speedTilesPerTick: 2.5 / 60,
+  enabled: true, whenSuspicious: true, lookAroundTicks: 300, reachTimeoutTicks: 600, radiusTiles: 8, maxSpots: 3, peekTicks: 60, afterSearch: 'stand', sweepTurnRateCosPerTick: Math.cos(Math.PI / 360), sweepTurnRateSinPerTick: Math.sin(Math.PI / 360), sweepTicks: 150, speedTilesPerTick: 2.5 / 60,
   places: { doors: true, gaps: true, cover: false },
 };
 
@@ -139,6 +139,20 @@ describe('a guard that lost you', () => {
     expect(isSearching(guard(sim), cfg)).toBe(true);
     steps(sim, 200);
     expect(guard(sim).state).toBe('suspicious');
+  });
+
+  it('once the look-around is over it stands still facing one way while it calms down (afterSearch stand), or keeps sweeping', () => {
+    const facings = (afterSearch: 'stand' | 'sweep') => {
+      const cfg = searchConfig({ lookAroundTicks: 60, afterSearch });
+      const sim = lostYou(cfg, { x: 12.5, y: 2.5 });
+      steps(sim, cfg.values.ai.loseSightTicks + 300);
+      expect(guard(sim).state).toBe('suspicious');
+      const seen = new Set<string>();
+      for (let i = 0; i < 120; i++) { step(sim); seen.add(`${guard(sim).fx.toFixed(3)},${guard(sim).fy.toFixed(3)}`); }
+      return seen.size;
+    };
+    expect(facings('stand')).toBe(1);
+    expect(facings('sweep')).toBeGreaterThan(1);
   });
 
   it('gives up reaching an unreachable spot after reachTimeoutTicks and looks round where it is', () => {
