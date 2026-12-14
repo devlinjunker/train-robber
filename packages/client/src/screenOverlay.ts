@@ -87,6 +87,11 @@ export interface ScreenOverlayInput {
   search: number | null;
   /** "LOST LOOT" rising over the rider after a good mount spilled loot: screen position, what was lost, age and lifetime. */
   lostLoot?: { x: number; y: number; detail: string; ageSec: number; sec: number; title?: string } | null;
+  /**
+   * Town law (Devlin, PR #92 round 2): out on the train in town with the law aboard, a warning over
+   * the player and a bar draining to when the lawmen see you (`left` 1 to 0); `seen` once they have.
+   */
+  townSeen?: { left: number; seen: boolean } | null;
   /** The grace text ("OUT OF TIME: jump now! 2.1 s") over the mount meter while grace holds expiry, or null. */
   overtime?: string | null;
   /** Glows on the screen edge where a train is about to come into view (approach.ts). */
@@ -124,7 +129,10 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   lostDetail.anchor.set(0.5, 0);
   const overtime = new Text({ text: '', style: style(22, 0xff3b30) });
   overtime.anchor.set(0.5, 1);
-  root.addChild(approachGlow, cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail);
+  const townSeen = new Text({ text: '', style: style(17, 0xffa040) });
+  townSeen.anchor.set(0.5, 1);
+  const townSeenBar = new Graphics();
+  root.addChild(approachGlow, cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail, townSeenBar, townSeen);
 
   return {
     root,
@@ -179,8 +187,23 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
       }
       stumbleBar.clear();
       searchBar.clear();
+      townSeenBar.clear();
+      townSeen.visible = false;
       if (input.player) {
         const { x, y } = input.player;
+        const ts = input.townSeen;
+        if (ts) {
+          // Above the search bar's place: the warning, and under it the time left before the law sees you.
+          townSeen.text = ts.seen ? 'THE LAW SEES YOU' : 'OUT IN TOWN: GET INSIDE';
+          townSeen.style.fill = ts.seen ? 0xff3b30 : 0xffa040;
+          townSeen.position.set(x, y - 58);
+          townSeen.visible = true;
+          if (!ts.seen) {
+            const w = 90, bx = x - w / 2, by = y - 54;
+            townSeenBar.roundRect(bx - 3, by - 3, w + 6, 12, 4).fill({ color: 0x000000, alpha: 0.65 });
+            townSeenBar.rect(bx, by, w * Math.max(0, Math.min(1, ts.left)), 6).fill(0xffa040);
+          }
+        }
         const l = input.landing;
         if (l && l.ageSec < LANDING_CUE_SEC) {
           const cue = landingCue(l.result);

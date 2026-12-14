@@ -41,7 +41,7 @@ describe('town law', () => {
     expect(law.enabled).toBe(true);
     expect(law.yardSpeedTilesPerTick * config.values.sim.tickRateHz).toBeCloseTo(3.5, 9);
     expect(law.walkTilesPerSec).toBe(1.75);
-    expect(law.outsideSeenSec).toBe(1.5);
+    expect(law.outsideSeenSec).toBe(2.5);
     expect(law.easeTiles).toBe(60);
     expect(config.values.trains['mail-express']!.carCount).toBe(5);
     expect(law.boardAt).toEqual([0, 0, 0.5]);
@@ -186,7 +186,7 @@ describe('town law', () => {
       r.s.players[0]!.placement = { frame: carFrame(r.train.id, last), x: 10.5, y, layer: 'interior' };
       const ev: SimEvent[] = [];
       const from = r.s.tick;
-      for (let i = 0; i < 60 * 2.5; i++) ev.push(...r.sim.step([]).events);
+      for (let i = 0; i < 60 * 3.5; i++) ev.push(...r.sim.step([]).events);
       return { ...r, ev, from };
     };
     const out = aboard(-0.05);

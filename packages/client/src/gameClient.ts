@@ -70,6 +70,15 @@ const HOOF_RHYTHM = [0.09, 0.09, 0.27];
 export const RIDE_HOOF_VOLUME = 0.3;
 /** Stretch sign names show while the rider is within this many tiles of the sign. */
 const SIGN_LABEL_TILES = 40;
+/** Town law's "out in town" warning: from the run's count of ticks out on the train in town, null when not out there. */
+function townSeenFor(config: { values: { townLaw?: { outsideSeenSec?: number }; sim: { tickRateHz: number } } }, run: { law?: { outsideTicks?: number } } | null): { left: number; seen: boolean } | null {
+  const sec = config.values.townLaw?.outsideSeenSec;
+  const n = run?.law?.outsideTicks ?? 0;
+  if (sec === undefined || n <= 0) return null;
+  const total = Math.max(1, sec * config.values.sim.tickRateHz);
+  return { left: 1 - n / total, seen: n >= total };
+}
+
 /** The town-limits signs' label colour: the red of their band, lightened to read on sand. */
 const TOWN_LIMITS_LABEL = 0xffa08a;
 
@@ -1023,6 +1032,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         stumble: stumbling && run ? run.stumbleTicks / Math.max(1, b.landing.stumbleTicks) : null,
         search: searching ? Math.min(1, searching.ticks / searchTicks) : null,
         overtime: meter ? overtimeText : null,
+        // Out on the train in town with the law aboard (town law): how long before they see you.
+        townSeen: townSeenFor(config, s.run),
         lostLoot: lostLootTextOn && spilled && ridden && (now - spilled.at) / 1000 < lostLootSec
           ? { ...project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0), detail: spilled.detail, ageSec: (now - spilled.at) / 1000, sec: lostLootSec, ...(spilled.title ? { title: spilled.title } : {}) }
           : null,

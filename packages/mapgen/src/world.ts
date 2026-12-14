@@ -33,7 +33,11 @@ export interface WorldOpts {
 }
 
 /** A town's place: a flat clearing beside the track (towns.ts makes it a town). */
-export interface TownSpot { id: string; route: string; d: number; x: number; y: number; side: 1 | -1; radiusTiles: number }
+export interface TownSpot {
+  id: string; route: string; d: number; x: number; y: number; side: 1 | -1; radiusTiles: number;
+  /** Outskirts (`towns.outskirts`): small flat lots beside the track near the town, each a disc of `radius` round (x, y); `along` from the town's middle, `side` of the track. */
+  lots?: { x: number; y: number; radius: number; along: number; side: 1 | -1 }[];
+}
 
 interface Stretch { side: number; strip: number | null; inner: number; outer: number }
 
@@ -94,6 +98,8 @@ export interface WorldPlan {
   playerSpawn: Vec;
   /** The line's stretches (G10a), or null on a loop or with stretches off. */
   stretchPlan: StretchPlan | null;
+  /** Tiles under town buildings (y * cols + x), blocked ground: set once the towns are laid out (generate.ts). */
+  townTiles?: ReadonlySet<number>;
   salts: { mud: number; rocks: number; forest: number; lakes: number; hills: number; strips: number; mesas: number; mesaTops: number; scenery: number; ground: number };
 }
 
@@ -172,7 +178,10 @@ const onDeck = (p: WorldPlan, tx: number, ty: number) => p.bridges.some((b) => t
 /** Tiles from the edge of the nearest town clearing (negative inside), or Infinity with none. */
 function townGap(towns: readonly TownSpot[], cx: number, cy: number): number {
   let best = Infinity;
-  for (const t of towns) best = Math.min(best, Math.sqrt((cx - t.x) * (cx - t.x) + (cy - t.y) * (cy - t.y)) - t.radiusTiles);
+  for (const t of towns) {
+    best = Math.min(best, Math.sqrt((cx - t.x) * (cx - t.x) + (cy - t.y) * (cy - t.y)) - t.radiusTiles);
+    for (const l of t.lots ?? []) best = Math.min(best, Math.sqrt((cx - l.x) * (cx - l.x) + (cy - l.y) * (cy - l.y)) - l.radius);
+  }
   return best;
 }
 
@@ -443,6 +452,22 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
   if (o.towns) {
     const c = o.towns, r = rng(`${seed}/towns`);
     const reach = c.gapTiles + c.clearingRadiusTiles;
+    /** Whether any river or bridge deck is within `span` tiles (a square) of (x, y). */
+    const wetNear = (x: number, y: number, span: number): boolean => {
+      const wx0 = Math.max(0, Math.floor(x - span)), wy0 = Math.max(0, Math.floor(y - span));
+      const wx1 = Math.min(cols - 1, Math.floor(x + span)), wy1 = Math.min(rows - 1, Math.floor(y + span));
+      if (wx0 > wx1 || wy0 > wy1) return false;
+      const w = wx1 - wx0 + 1;
+      const { river } = riversIn(p, wx0, wy0, w, wy1 - wy0 + 1);
+      for (let dy = -span; dy <= span; dy++) {
+        for (let dx = -span; dx <= span; dx++) {
+          const tx = Math.floor(x + dx), ty = Math.floor(y + dy);
+          if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) continue;
+          if (river[(ty - wy0) * w + (tx - wx0)] || onDeck(p, tx, ty)) return true;
+        }
+      }
+      return false;
+    };
     /** Put a town at sample i if one side is clear of rivers and on the map; false when neither is. */
     const trySpot = (i: number): boolean => {
       const first: 1 | -1 = r.next() < 0.5 ? -1 : 1;
@@ -451,22 +476,7 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
         const x = xs[i]! - tg.y * reach * side, y = ys[i]! + tg.x * reach * side;
         if (y < c.clearingRadiusTiles + s.edgeTiles + 2 || y > rows - c.clearingRadiusTiles - s.edgeTiles - 2) continue;
         // Clear of every river and bridge, with room to spare.
-        const span = c.clearingRadiusTiles + 4;
-        const wx0 = Math.max(0, Math.floor(x - span)), wy0 = Math.max(0, Math.floor(y - span));
-        const wx1 = Math.min(cols - 1, Math.floor(x + span)), wy1 = Math.min(rows - 1, Math.floor(y + span));
-        let wet = false;
-        if (wx0 <= wx1 && wy0 <= wy1) {
-          const w = wx1 - wx0 + 1;
-          const { river } = riversIn(p, wx0, wy0, w, wy1 - wy0 + 1);
-          for (let dy = -span; dy <= span && !wet; dy++) {
-            for (let dx = -span; dx <= span && !wet; dx++) {
-              const tx = Math.floor(x + dx), ty = Math.floor(y + dy);
-              if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) continue;
-              if (river[(ty - wy0) * w + (tx - wx0)] || onDeck(p, tx, ty)) wet = true;
-            }
-          }
-        }
-        if (wet) continue;
+        if (wetNear(x, y, c.clearingRadiusTiles + 4)) continue;
         towns.push({ id: `town${towns.length + 1}`, route: route.id, d: r4(i * spacing), x: r4(x), y: r4(y), side, radiusTiles: c.clearingRadiusTiles });
         // Both lanes open along the station.
         for (let j = 0; j < n; j++) if (Math.abs(j - i) * spacing < reach + 30) stretchOf[j] = -1;
@@ -495,6 +505,39 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
     }
     towns.sort((a, b) => a.d - b.d);
     towns.forEach((t, k) => { t.id = `town${k + 1}`; });
+    // Outskirts (Devlin, PR #92): flat lots for a shack or a corral along the track near each town,
+    // from each town's own stream so they never move anything else's.
+    const os = c.outskirts;
+    if (os) {
+      for (const t of towns) {
+        const ro = rng(`${seed}/outskirts/${t.d}`);
+        const want = ro.int(os.lots[0], os.lots[1]), R = os.lotRadiusTiles;
+        const lots: NonNullable<TownSpot['lots']> = [];
+        for (let attempt = 0; attempt < want * 8 && lots.length < want; attempt++) {
+          const along = ro.range(os.alongTiles[0], os.alongTiles[1]);
+          const side: 1 | -1 = ro.next() < os.farSideShare ? (t.side === 1 ? -1 : 1) : t.side;
+          const out = ro.range(os.outTiles[0], os.outTiles[1]);
+          // Clear of the town's own clearing on its side of the track.
+          if (side === t.side && Math.abs(along) < t.radiusTiles + R + 3) continue;
+          const i = Math.round((t.d + along) / spacing);
+          if (i < 0 || i >= n || !inMap(i)) continue;
+          const tg = tangents[i]!, at = c.gapTiles + R + out;
+          const x = xs[i]! - tg.y * at * side, y = ys[i]! + tg.x * at * side;
+          if (y < R + s.edgeTiles + 2 || y > rows - R - s.edgeTiles - 2) continue;
+          // Clear of the other lots, other towns, and every river and bridge.
+          if (lots.some((l) => (l.x - x) * (l.x - x) + (l.y - y) * (l.y - y) < (2 * R + 3) * (2 * R + 3))) continue;
+          if (towns.some((o) => o !== t && (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) < (o.radiusTiles + R + 20) * (o.radiusTiles + R + 20))) continue;
+          // Not over the track anywhere near it (a bend could bring it back).
+          let onTrack = false;
+          for (let j = Math.max(0, i - Math.ceil(60 / spacing)); j < Math.min(n, i + Math.ceil(60 / spacing)) && !onTrack; j++) {
+            if ((xs[j]! - x) * (xs[j]! - x) + (ys[j]! - y) * (ys[j]! - y) < (R + c.gapTiles - 1) * (R + c.gapTiles - 1)) onTrack = true;
+          }
+          if (onTrack || wetNear(x, y, R + 3)) continue;
+          lots.push({ x: r4(x), y: r4(y), radius: R, along: r4(along), side });
+        }
+        if (lots.length) t.lots = lots.sort((a, b) => a.along - b.along);
+      }
+    }
   }
 
   // Long mesas, stamped as shapes on top of the noise clumps: free-standing ridges, ridges that run
@@ -722,6 +765,8 @@ export function buildWindow(p: WorldPlan, x0: number, y0: number, w: number, h: 
       if (hgt >= CLIFF_LEVELS && ((x > 0 && hgt - heights[t - 1]! >= CLIFF_LEVELS) || (x < cols - 1 && hgt - heights[t + 1]! >= CLIFF_LEVELS)
         || (y > 0 && hgt - heights[t - W]! >= CLIFF_LEVELS) || (y < rows - 1 && hgt - heights[t + W]! >= CLIFF_LEVELS))) zone = Z.blocked;
       const g = y * cols + x;
+      // Town buildings are solid (Devlin, PR #92): blocked ground, with nothing growing there.
+      if (p.townTiles?.has(g)) { zone = Z.blocked; wood = 0; }
       if (opts.spawnClear && p.spawnClear.has(g)) { zone = Z.open; wood = 0; }
       const o = (y - y0) * w + (x - x0);
       out.zones[o] = zone; out.heights[o] = hgt;

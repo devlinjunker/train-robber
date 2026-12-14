@@ -3,7 +3,7 @@
 // the debug overlays.
 import { Container, Graphics, GraphicsContext } from 'pixi.js';
 import { carEntryPoints, carTemplate, HORSE_RADIUS, WALKER_RADIUS, type BoardingCheck, type BoardingState, type CarCatalog, type CarPose, type CellTypeDef, type SimConfig } from '@train-robber/sim';
-import type { MapDef, SceneryDef } from '@train-robber/config';
+import { townBuildingTiles, type MapDef, type SceneryDef } from '@train-robber/config';
 import { boxCorners, drawBox, groundEllipse, isoPoly, mix, shade, sidePanel, type Box } from './draw';
 import { drawIsoMapOverlay, drawTerrain } from './terrain';
 import { carHides, sliceSpans } from './occlusion';
@@ -432,7 +432,10 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   if (cover) ground.addChild(cover.layer, cover.simpleLayer);
   if (sceneryLayers) ground.addChild(sceneryLayers.ground);
   // Raised tiles get their spots and puddles from the height layer, on the slope.
-  const { layer: terrain, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles);
+  // Town buildings stand on blocked ground too (PR #92); the building is drawn there, on sand, not a boulder.
+  const townTiles = townBuildingTiles(map.towns ?? [], map.size.cols, map.size.rows);
+  const underBuilding = (x: number, y: number) => townTiles.has(y * map.size.cols + x);
+  const { layer: terrain, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles, townTiles.size ? underBuilding : undefined);
   const shadows = new Graphics();
   const floors = new Graphics();
   const markers = new Graphics();
@@ -443,8 +446,9 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   mapOverlay.visible = false;
   // Forest tiles are blocked too, but draw as trees on forest floor, not boulders.
   const forest = scenery ? (x: number, y: number) => tiles.forest(x, y) : undefined;
+  const noBoulder = townTiles.size ? (x: number, y: number) => underBuilding(x, y) || (forest?.(x, y) ?? false) : forest;
   const heights = createHeightLayer(map, field, land, forest, region, groundHooks, tiles);
-  const rocks = createRocks(map, land, field, forest, region, sortedHooks, tiles);
+  const rocks = createRocks(map, land, field, noBoulder, region, sortedHooks, tiles);
   const mesas = createMesas(map, field, land, () => rocks.chunks, objects, lazyDraw, sortedHooks);
   const mud = createMud();
   // Towns (G6): the street and platforms flat under everything, the buildings sorted in `land`.
@@ -557,6 +561,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
     blocked: (x, y) => x >= 0 && y >= 0 && x < tiles.cols && y < tiles.rows && tiles.zone(x, y) === blockedZone,
     forest: (x, y) => tiles.forest(x, y),
     mesa: (x, y) => field.plateauOf(x, y) >= 0,
+    building: underBuilding,
   };
   const scene: WorldScene = {
     farDetailZoom: 0,

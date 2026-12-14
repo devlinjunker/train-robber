@@ -1,7 +1,7 @@
 // G6: towns along the open line, their seeded timetables, and the next-town train clock.
 import { describe, it, expect } from 'vitest';
 import { join } from 'node:path';
-import { resolveMapGen, type MapDef } from '@train-robber/config';
+import { decodeZones, resolveMapGen, townBuildingTiles, type MapDef } from '@train-robber/config';
 import { generateLine, townLayout } from '@train-robber/mapgen';
 import {
   createSim, lineClock, lineDepartTick, lineGapBehind, lineStartOffset, lineTrainNumber, lineTrainType, routeOf, townTimetable, trackAt, trainClockOf, trainLengthOf,
@@ -30,9 +30,9 @@ describe('towns', () => {
         const kinds = t.layout.map((b) => b.kind);
         expect(kinds).toContain('station');
         expect(kinds).toContain('platform');
-        // Every building but the platform stands inside the clearing.
+        // Every building but the platform and the outskirts (PR #92) stands inside the clearing.
         for (const b of t.layout) {
-          if (b.kind === 'platform') continue;
+          if (b.kind === 'platform' || b.kind === 'shack' || b.kind === 'corral') continue;
           const lx = -b.uy, ly = b.ux;
           for (const [a, c] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
             const x = b.x + b.ux * b.halfLength * a + lx * b.halfWidth * c, y = b.y + b.uy * b.halfLength * a + ly * b.halfWidth * c;
@@ -41,6 +41,27 @@ describe('towns', () => {
         }
       }
     }
+  });
+
+  it('towns get outskirts (shacks and corrals along the track), and every building but the platform is blocked ground (PR #92)', () => {
+    let outskirts = 0;
+    for (const seed of ['towns-1', 'towns-2']) {
+      const { map } = generateLine(seed, settings);
+      const zones = decodeZones(map), blocked = map.zoneLegend.indexOf('blocked'), cols = map.size.cols;
+      for (const t of map.towns!.filter((q) => !q.end)) {
+        const out = t.layout.filter((b) => b.kind === 'shack' || b.kind === 'corral');
+        outskirts += out.length;
+        // Within reach of the town along the line (the limits run 60 before to 120 after).
+        for (const b of out) expect(Math.sqrt((b.x - t.x) ** 2 + (b.y - t.y) ** 2)).toBeLessThan(200);
+        const tiles = townBuildingTiles([t], cols, map.size.rows);
+        expect(tiles.size).toBeGreaterThan(0);
+        for (const g of tiles) expect(zones[g]).toBe(blocked);
+        // The platform stays open: you ride up to the train there.
+        const pf = t.layout.find((b) => b.kind === 'platform')!;
+        expect(zones[Math.floor(pf.y) * cols + Math.floor(pf.x)]).not.toBe(blocked);
+      }
+    }
+    expect(outskirts).toBeGreaterThan(0);
   });
 
   it('town sizes give more buildings to bigger towns', () => {

@@ -15,14 +15,39 @@ const nums = z.array(z.number());
 export const TOWN_SIZES = ['halt', 'village', 'town'] as const;
 export type TownSize = (typeof TOWN_SIZES)[number];
 /** What a town building is; the view draws each its own way. */
-export const TOWN_BUILDINGS = ['station', 'platform', 'water-tower', 'house', 'store', 'saloon', 'church', 'stable'] as const;
+export const TOWN_BUILDINGS = ['station', 'platform', 'water-tower', 'house', 'store', 'saloon', 'church', 'stable', 'shack', 'corral'] as const;
 export type TownBuildingKind = (typeof TOWN_BUILDINGS)[number];
-/** One building of a town's layout: a box centred on (x, y), its length along (ux, uy), for the view only. */
+/** One building of a town's layout: a box centred on (x, y), its length along (ux, uy). Every kind but the platform is solid ground (`townBuildingTiles`). */
 const townBuilding = z.object({
   kind: z.enum(TOWN_BUILDINGS), x: z.number(), y: z.number(), ux: z.number(), uy: z.number(),
   halfLength: z.number().positive(), halfWidth: z.number().positive(), heightTiles: z.number().positive(),
 }).strict();
 export type TownBuilding = z.infer<typeof townBuilding>;
+
+/**
+ * The tiles a town's buildings stand on, as y * cols + x (Devlin, PR #92: you should run into
+ * buildings): every tile whose centre is inside a building's box. The platform stays open (it is
+ * where you ride up to the train). The generator makes these tiles blocked ground; the view draws no
+ * boulders there and names a crash into one "a building".
+ */
+export function townBuildingTiles(towns: readonly { layout: readonly TownBuilding[] }[], cols: number, rows: number): Set<number> {
+  const out = new Set<number>();
+  for (const t of towns) {
+    for (const b of t.layout) {
+      if (b.kind === 'platform') continue;
+      const ex = Math.abs(b.ux) * b.halfLength + Math.abs(b.uy) * b.halfWidth;
+      const ey = Math.abs(b.uy) * b.halfLength + Math.abs(b.ux) * b.halfWidth;
+      for (let y = Math.max(0, Math.floor(b.y - ey)); y <= Math.min(rows - 1, Math.floor(b.y + ey)); y++) {
+        for (let x = Math.max(0, Math.floor(b.x - ex)); x <= Math.min(cols - 1, Math.floor(b.x + ex)); x++) {
+          const dx = x + 0.5 - b.x, dy = y + 0.5 - b.y;
+          const along = dx * b.ux + dy * b.uy, across = -dx * b.uy + dy * b.ux;
+          if (Math.abs(along) <= b.halfLength && Math.abs(across) <= b.halfWidth) out.add(y * cols + x);
+        }
+      }
+    }
+  }
+  return out;
+}
 
 /** A route baked into samples about half a tile apart, so the sim does no spline math. */
 export const RouteSchema = z.object({

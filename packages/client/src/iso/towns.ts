@@ -11,12 +11,14 @@ import { drawBox, isoPoly, shade, type Box } from './draw';
 type Town = NonNullable<MapDef['towns']>[number];
 
 const DIRT = 0xb89a68, PLATFORM = 0x8a6a48, ROOF = 0x5d4636, SIGN = 0xe8d9a8;
+/** The corral fence's two rails, bottom and top heights in tiles. */
+const RAILS: readonly (readonly [number, number])[] = [[0.45, 0.6], [0.9, 1.05]];
 const POST = 0x5a4026, BOARD = 0xc9a46a, LIMITS_BOARD = 0xf0ecd8, LIMITS_BAND = 0xa33a2a;
 /** Height of a stretch sign's post, in tiles; the name label sits just above it. */
 export const SIGN_TOP_Z = 2;
 const WALLS: Record<TownBuilding['kind'], number> = {
   station: 0xa4572f, platform: PLATFORM, 'water-tower': 0x7a5a3a, house: 0xc9a46a, store: 0xb08850,
-  saloon: 0x9c6b3e, church: 0xe6e0d0, stable: 0x8c5a32,
+  saloon: 0x9c6b3e, church: 0xe6e0d0, stable: 0x8c5a32, shack: 0x8f7a5e, corral: 0x7a5a38,
 };
 
 /** A box for one building at ground height z, `inset` tiles smaller each side and between z0 and z1 above it. */
@@ -48,6 +50,17 @@ export function drawBuilding(g: Graphics, b: TownBuilding, town: Town, z: number
   }
   if (b.kind === 'platform') {
     drawBox(g, boxOf(b, z, 0, h), wall);
+    return;
+  }
+  if (b.kind === 'corral') {
+    // A rail fence round the lot (Devlin, PR #92 outskirts): a post at each corner and midway, two rails between.
+    const parts: [Box, number][] = [];
+    const L = b.halfLength, W = b.halfWidth;
+    const pt = (a: number, o: number) => ({ x: b.x + b.ux * a + nx * o, y: b.y + b.uy * a + ny * o });
+    for (const a of [-L, 0, L]) for (const o of [-W, W]) parts.push([{ ...pt(a, o), ux: b.ux, uy: b.uy, halfLength: 0.1, halfWidth: 0.1, z0: z, z1: z + h }, shade(wall, 0.85)]);
+    for (const o of [-W, W]) for (const [z0, z1] of RAILS) parts.push([{ ...pt(0, o), ux: b.ux, uy: b.uy, halfLength: L, halfWidth: 0.05, z0: z + z0, z1: z + z1 }, wall]);
+    for (const a of [-L, L]) for (const [z0, z1] of RAILS) parts.push([{ ...pt(a, 0), ux: b.ux, uy: b.uy, halfLength: 0.05, halfWidth: W, z0: z + z0, z1: z + z1 }, wall]);
+    drawSorted(g, parts);
     return;
   }
   const parts: [Box, number][] = [[boxOf(b, z, 0, h), wall]];

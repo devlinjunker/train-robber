@@ -52,6 +52,7 @@ const STREET: Record<TownSize, { lots: [number, number]; kinds: readonly TownBui
 const BUILDING_SIZE: Record<TownBuildingKind, [number, number, number]> = {
   station: [8, 4.5, 3], platform: [0, 2, 0.35], 'water-tower': [2.2, 2.2, 5.5],
   house: [4, 4, 2.4], store: [6, 5, 3], saloon: [7, 6, 3.6], church: [5, 8, 4.2], stable: [6, 5, 2.6],
+  shack: [3, 3, 2.1], corral: [7, 5, 1.2],
 };
 
 /**
@@ -121,6 +122,27 @@ export function townLayout(r: Rng, size: TownSize, spot: TownSpot, ux: number, u
 }
 
 /**
+ * One outskirts lot (Devlin, PR #92): a shack, a corral, or a corral with a shack beside it, lined
+ * up with the track, inside the lot's flat disc.
+ */
+function outskirtLot(r: Rng, lot: { x: number; y: number }, ux: number, uy: number): TownBuilding[] {
+  const out: TownBuilding[] = [];
+  const at = (kind: TownBuildingKind, along: number) => {
+    const [l, w, h] = BUILDING_SIZE[kind];
+    out.push({ kind, x: r4(lot.x + ux * along), y: r4(lot.y + uy * along), ux: r4(ux), uy: r4(uy), halfLength: r4(l / 2), halfWidth: r4(w / 2), heightTiles: h });
+  };
+  const u = r.next();
+  if (u < 0.4) at('shack', 0);
+  else if (u < 0.7) at('corral', 0);
+  else {
+    const flip = r.next() < 0.5 ? 1 : -1;
+    at('corral', -2.3 * flip);
+    at('shack', 3.6 * flip);
+  }
+  return out;
+}
+
+/**
  * The towns of an open line, east-facing (generate.ts mirrors them for `direction: west`): each spot
  * becomes a town in place, and with `endTowns` a town is added off each end of the line, at its
  * first and last sample, with no clearing. Sorted by distance along the line; spot ids stay.
@@ -135,11 +157,16 @@ export function lineTowns(seed: string, spots: readonly TownSpot[], track: Track
     towns.push({ id: 'line-start', name: named(0), size: 'town', route: route.id, d: 0, x: route.samples.x[0]!, y: route.samples.y[0]!, side: 1, radiusTiles: 0, end: 'start', layout: [] });
   }
   for (const spot of spots) {
+    const { lots, ...place } = spot;
     const r = rng(`${seed}/town/${spot.d}`);
     const size = townSize(r, s.sizeWeights);
     const i = Math.round(spot.d / route.spacing);
     const tg = tangents[i]!;
-    towns.push({ ...spot, name: named(spot.d), size, layout: townLayout(r, size, spot, tg.x, tg.y, s.gapTiles) });
+    const outskirts = (lots ?? []).flatMap((lot, k) => {
+      const j = Math.max(0, Math.min(tangents.length - 1, Math.round((spot.d + lot.along) / route.spacing)));
+      return outskirtLot(rng(`${seed}/outskirt-lot/${spot.d}/${k}`), lot, tangents[j]!.x, tangents[j]!.y);
+    });
+    towns.push({ ...place, name: named(spot.d), size, layout: [...townLayout(r, size, spot, tg.x, tg.y, s.gapTiles), ...outskirts] });
   }
   if (s.endTowns) {
     towns.push({ id: 'line-end', name: named(route.length), size: 'town', route: route.id, d: route.length, x: route.samples.x[last]!, y: route.samples.y[last]!, side: 1, radiusTiles: 0, end: 'end', layout: [] });
