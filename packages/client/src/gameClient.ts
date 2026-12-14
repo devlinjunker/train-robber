@@ -1,5 +1,6 @@
 // The game client: draws the sim (isometric by default, top-down with V), maps the keyboard into
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
+import { platformLawmen } from './platformLaw';
 import { Application, Container, Text } from 'pixi.js';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
@@ -906,6 +907,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           guards: guardViews.filter((v) => inOpenCar(v.car) || outsideIds.has(v.id)),
           cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => inOpenCar(g.car) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise, hatches, rock, aim,
           throughGuards: guardViews.filter((v) => seenIds.has(v.id)),
+          platformLawmen: platformLawmen(map, config, s.run?.heat ?? 0, s.run?.law ?? null),
           peeks,
           throughCones: showCones && seenIds.size + coneOnlyIds.size > 0 ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => seenIds.has(g.id) || coneOnlyIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null,
           boosting: horseState.boostTicks > 0,

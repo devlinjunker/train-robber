@@ -45,23 +45,25 @@ function lawShares(config: SimConfig, heat: number): number[] {
 /**
  * At commit (startRun), with town law on: a train already through a town's platform with some car
  * not yet past its far sign has that town's lawmen boarding or aboard, so the run takes them on;
- * those already past the far sign are off again. Then, if any car is inside a town's limits, the
- * town sees you board: heat starts at `witness.heatShare` of maxHeat.
+ * those already past the far sign are off again. If any car is inside a town's limits, the town
+ * sees you board first: heat starts at `witness.heatShare` of maxHeat, and the lawmen count it.
  */
 export function lawAtCommit(ctx: LawCtx, run: RunState, train: TrainState): void {
   const { map, config } = ctx;
   if (!townLawOn(map, config)) return;
   const law = config.values.townLaw!;
   const tail = train.d - trainLengthOf(config, train);
-  const town = lawTownOf(map, config, train);
-  if (town) {
-    const boardAt = lawShares(config, run.heat);
-    run.law = { town: town.id, boardAt, boarded: boardAt.map(() => false) };
-  }
+  // Witnessed first, so lawmen already waiting count the heat you board with (Devlin, PR #92: a
+  // high-heat commit after the engine reached the platform got no lawman from the back).
   const seen = townInLimits(map, config, train.d, tail);
   if (seen && law.witness.heatShare > 0) {
     const want = law.witness.heatShare * config.values.heat.maxHeat;
     if (want > run.heat) raiseHeat(ctx, want - run.heat, 'witnessed');
+  }
+  const town = lawTownOf(map, config, train);
+  if (town) {
+    const boardAt = lawShares(config, run.heat);
+    run.law = { town: town.id, boardAt, boarded: boardAt.map(() => false) };
   }
 }
 

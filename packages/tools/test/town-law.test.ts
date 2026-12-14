@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { resolveMapGen, type MapDef } from '@train-robber/config';
 import { generateLine } from '@train-robber/mapgen';
 import {
-  carFrame, createSim, heatBandIndex, lawmanBackCar, lineTicksTo, makeLawman, lineDistanceAfter, routeOf, townYards, trackAt, trainLengthOf, trainSpeedNow,
+  carFrame, createSim, heatBandIndex, LAW_FROM_BACK, lawmanBackCar, lineTicksTo, makeLawman, lineDistanceAfter, routeOf, townYards, trackAt, trainLengthOf, trainSpeedNow,
   type GameState, type SimEvent,
 } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -152,6 +152,20 @@ describe('town law', () => {
     expect(s.run!.clockTo).not.toBe(town.id);
     const train = s.world.trains.find((t) => t.id === s.run!.trainId)!;
     expect(train.d - trainLengthOf(config, train)).toBeLessThan(town.d + law.limitsAfterTiles);
+  });
+
+  it('boarding a train whose engine is already past the platform counts the witnessed heat: at high heat the lawman from the back waits too (PR #92 round 4)', () => {
+    const town = towns[0]!;
+    const hot = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'all-mail' }, overrides: { townLaw: { witness: { heatShare: 0.9 } } } });
+    const { s } = ride(map, (st) => {
+      const t = st.world.trains[0]!;
+      st.world.trains.splice(1);
+      t.d = town.d + 60;
+      return t.id;
+    }, 1, undefined, hot);
+    expect(heatBandIndex(s.run!.heat, hot.values.heat)).toBe(2);
+    expect(s.run!.law?.boardAt).toHaveLength(4);
+    expect(s.run!.law?.boardAt.at(-1)).toBe(LAW_FROM_BACK);
   });
 
   it('at high heat a fourth lawman steps on at the back (the caboose) and walks forward (PR #92 round 4)', () => {

@@ -65,6 +65,8 @@ const DOOR_TOP = Math.min(CAR_HEIGHT - 0.4, 2.6);
 const PLAYER_COLOUR = 0x6bd3ff;
 const GUARD_COLOUR = 0x2c3e66, GUARD_HAT_COLOUR = 0x1a1a22;
 /** Lawmen (town law): a long tan coat, a pale wide hat and a gold star, so they read apart from the train's guards. */
+/** A town platform's top, tiles (its building height in the town layout): where waiting lawmen stand. */
+const PLATFORM_TOP = 0.35;
 const LAWMAN_COLOUR = 0x8a6a3e, LAWMAN_HAT_COLOUR = 0xe2d6b4, STAR_COLOUR = 0xf2c230;
 const HORSE_COLOUR = 0x8a5a32, RIDER_COLOUR = 0x6bd3ff, MUDDY_LEGS = 0x3d2a18;
 /**
@@ -174,6 +176,8 @@ export interface WorldSceneInput {
   /** Guards in a closed car you can see through its doorways, and their cones: drawn over the roof. */
   throughGuards?: readonly GuardView[];
   throughCones?: readonly ConeView[] | null;
+  /** Lawmen waiting on town platforms (town law, PR #92): where they stand and the way they face. */
+  platformLawmen?: readonly { x: number; y: number; fx: number; fy: number }[];
   /**
    * Cars you peek into through the end doors (`hud.peekNextCar`, Devlin's PR #68 playtest): the
    * part from `along0` to `along1` (along the car from its centre toward the front) is drawn open,
@@ -373,7 +377,7 @@ export function drawEye(g: Graphics, x: number, y: number, s = 1): void {
 
 /** A guard: a dark uniform turned the way it faces, a hat with a brim toward its face, and its shadow. */
 function drawGuard(g: Graphics, v: GuardView): void {
-  const z = figureZ(v.roof, v.climb);
+  const z = v.standZ ?? figureZ(v.roof, v.climb);
   if (v.climb == null) groundEllipse(g, v.x, v.y, WALKER_RADIUS, z).fill({ color: 0x000000, alpha: 0.3 });
   drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, v.law ? LAWMAN_COLOUR : GUARD_COLOUR);
   if (v.law) {
@@ -827,6 +831,11 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         const g = piece();
         drawGuard(g, v);
         g.zIndex = depthOf(v.x, v.y) + (figureZ(v.roof, v.climb) > CAR_HEIGHT / 2 ? ROOF_DEPTH_BIAS : 0);
+      }
+      for (const l of input.platformLawmen ?? []) {
+        const g = piece();
+        drawGuard(g, { id: -1, car: -1, x: l.x, y: l.y, fx: l.fx, fy: l.fy, state: 'unaware', heard: false, searching: false, roof: false, climb: null, remembers: false, law: true, standZ: PLATFORM_TOP });
+        g.zIndex = depthOf(l.x, l.y);
       }
 
       // The horse: a body box along its heading, a head, and the rider on top.
