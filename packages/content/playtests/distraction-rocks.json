@@ -39,5 +39,6 @@
     "lootLeft",
     "heat"
   ],
-  "status": "open"
+  "status": "done",
+  "conclusion": "Round 1: half the car (14 tiles) is too far now they fly over furniture; 9 tiles and 2 rocks again. Throwing should work while the horse is coming (fixed, confirmed working). More rocks (4+) could be a temporary or permanent character boost later."
 }

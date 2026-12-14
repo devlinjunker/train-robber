@@ -39,5 +39,6 @@
     "lootLeft",
     "heat"
   ],
-  "status": "open"
+  "status": "done",
+  "conclusion": "Keep the car opening, gradual not all at once; the Pixi look (slices, closed part hiding the open part on north/south track) is accepted until the new renderer. Being surprised by guards that outrange the peek isn't fun, so their cones show before they can reach you."
 }
