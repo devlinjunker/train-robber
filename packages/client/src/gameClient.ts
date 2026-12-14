@@ -822,7 +822,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       let aim: { x: number; y: number; atMouse: boolean } | null = null;
       const throwCfg = config.values.verbs.throw;
       const myCar = frame && runTrain && frame.trainId === runTrain.id ? cars.find((c) => c.trainId === runTrain.id && c.index === frame.car) : undefined;
-      if (mouse && myCar && run && phase === 'aboard' && !onRoofNow && !climbing && !run.air && throwCfg.perRun > 0 && rocksLeft(config, run.throwsUsed ?? 0) > 0) {
+      if (mouse && myCar && run && (phase === 'aboard' || phase === 'extracting') && !onRoofNow && !climbing && !run.air && throwCfg.perRun > 0 && rocksLeft(config, run.throwsUsed ?? 0) > 0) {
         const m = mouse as { x: number; y: number };
         const ground = iso ? screenToWorld(m.x, m.y, camera) : { x: (m.x - W / 2) / (TOPDOWN_PX * shownZoom) + cam.x, y: (m.y - H / 2) / (TOPDOWN_PX * shownZoom) + cam.y };
         const target = worldToCar(myCar, ground.x, ground.y);

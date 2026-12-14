@@ -37,5 +37,6 @@
     "lootLeft",
     "heat"
   ],
-  "status": "open"
+  "status": "done",
+  "conclusion": "Part of the problem is getting the direction of movement correct for optimum speed when the train is turning (this is a controls issue)... I'm not sure exactly how to fix this. I don't want to make it too easy to get away on the outside of the car, maybe the 0.9x is a character boost that you can get later though."
 }

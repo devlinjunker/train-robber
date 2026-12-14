@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "distraction-rocks",
   "title": "Distraction rocks",
-  "question": "Core loop PR: click to throw a rock where you point; it flies over crates and barrels, and guards near where it lands go to look. Does it pull a guard off the prize? How many rocks per run feel right?",
+  "question": "Core loop PR: click to throw a rock where you point (also while your horse is coming); it flies over crates and barrels, and guards near where it lands go to look. Do 2 rocks at 9 tiles pull a guard off the prize without being too strong?",
   "pr": 68,
   "setups": [
     {
@@ -13,8 +13,8 @@
       }
     },
     {
-      "id": "three",
-      "name": "3 rocks, 14 tiles (default)"
+      "id": "two",
+      "name": "2 rocks, 9 tiles (default)"
     },
     {
       "id": "short",
@@ -25,10 +25,11 @@
       }
     },
     {
-      "id": "five",
-      "name": "5 rocks",
+      "id": "three-far",
+      "name": "Round 1: 3 rocks, 14 tiles",
       "set": {
-        "verbs.throw.perRun": 5
+        "verbs.throw.perRun": 3,
+        "verbs.throw.rangeTiles": 14
       }
     }
   ],
