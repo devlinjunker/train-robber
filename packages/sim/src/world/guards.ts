@@ -942,7 +942,10 @@ export function searchSpots(g: TrainGrid, config: SimConfig, lx: number, y: numb
     const dir = (k: number): [number, number] => [colMidX(g, c) - colMidX(g, k % g.cols), cellMidY(g, i) - cellMidY(g, k)];
     let looks: [number, number][] | null = null;
     const outside = sp === Space.Platform || sp === Space.Ledge || sp === Space.Coupling;
-    if (pl.gaps && (sp === Space.Coupling || (sp === Space.Platform && near.some((k) => g.space[k] === Space.Coupling)))) looks = [[0, -1], [0, 1]];
+    const gap = sp === Space.Platform ? near.find((k) => g.space[k] === Space.Coupling) : undefined;
+    // On the coupling, both ways along the sides; on a platform, across the gap to the next car's platform first (Devlin, PR #90).
+    if (pl.gaps && sp === Space.Coupling) looks = [[0, -1], [0, 1]];
+    else if (pl.gaps && gap !== undefined) { const [ax, ay] = dir(gap); looks = [[-ax, -ay], [0, -1], [0, 1]]; }
     else if (pl.doors && outside) {
       const door = near.find((k) => g.space[k] === Space.Inside && g.blocksMove[k] === 0);
       if (door !== undefined) looks = [dir(door)];
@@ -952,7 +955,9 @@ export function searchSpots(g: TrainGrid, config: SimConfig, lx: number, y: numb
     }
     if (looks) found.push({ i, d: di, looks });
   }
-  found.sort((a, b) => a.d - b.d || a.i - b.i);
+  // Nearest first; at the same distance, the cell level with where it starts (the doorway's rows), then grid order.
+  const r0 = Math.floor(from / g.cols), rowOff = (i: number) => Math.abs(Math.floor(i / g.cols) - r0);
+  found.sort((a, b) => a.d - b.d || rowOff(a.i) - rowOff(b.i) || a.i - b.i);
   const out: SearchSpot[] = [];
   const picked: number[] = [];
   for (const f of found) {
@@ -992,7 +997,7 @@ function searchStep(m: MoveCtx, g: GuardState, w: Walker, known: { lx: number; y
   if (sr.phase === 'reach') {
     const arrived = moveGuard(m, g, w, known.lx, known.y, known.roof, s.speedTilesPerTick);
     if (arrived || ++sr.ticks >= s.reachTimeoutTicks) {
-      Object.assign(sr, { phase: 'look', ticks: tune.lookAroundTicks, spots: g.roof || g.climb || g.jump ? [] : searchSpots(m.grid, m.ctx.config, w.lx, w.y), spot: 0, peek: s.peekTicks });
+      Object.assign(sr, { phase: 'look', ticks: tune.lookAroundTicks, spots: g.roof || g.climb || g.jump ? [] : searchSpots(m.grid, m.ctx.config, w.lx, w.y), spot: 0, peek: -1 });
       if (sr.ticks <= 0) sr.done = true;
     }
     return;
@@ -1002,10 +1007,12 @@ function searchStep(m: MoveCtx, g: GuardState, w: Walker, known: { lx: number; y
   const spot = sr.spots[sr.spot];
   if (!spot) { sweep(m, w); return; }
   if (!moveGuard(m, g, w, toTrain(m.grid, spot.car, spot.x), spot.y, false, s.speedTilesPerTick)) return;
-  const per = Math.max(1, Math.ceil(s.peekTicks / spot.looks.length));
-  const look = spot.looks[Math.min(spot.looks.length - 1, Math.floor((s.peekTicks - sr.peek) / per))]!;
+  // `peekTicks` looking each way the spot has (a gap three, a door one).
+  const total = Math.max(1, s.peekTicks) * spot.looks.length;
+  if (sr.peek < 0) sr.peek = total;
+  const look = spot.looks[Math.min(spot.looks.length - 1, Math.floor((total - sr.peek) / Math.max(1, s.peekTicks)))]!;
   m.turn(w, look[0], look[1]);
-  if (--sr.peek <= 0) { sr.spot += 1; sr.peek = s.peekTicks; }
+  if (--sr.peek <= 0) { sr.spot += 1; sr.peek = -1; }
 }
 
 export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerState } | null {

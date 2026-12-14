@@ -304,7 +304,7 @@ export interface GuardState {
   /**
    * Searching where it lost you (`ai.search`), for the `lastKnown` it was started from (`from`):
    * `reach` walking to that spot (`ticks` spent so far), then `look` checking `spots` in order
-   * (`spot` is the next; `peek` ticks left looking at it) with `ticks` left of the look-around.
+   * (`spot` is the next; `peek` ticks left looking at it, -1 until it gets there) with `ticks` left of the look-around.
    * `done` once the look-around is over; a new sight or sound of the player clears it.
    */
   search?: GuardSearch | null;

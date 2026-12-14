@@ -888,7 +888,7 @@ export const GameSchema = z.object({
       radiusTiles: z.number().min(0),
       /** How many hiding places it checks at most. */
       maxSpots: z.number().int().min(0),
-      /** How long it stands looking at each hiding place. */
+      /** How long it looks each way at a hiding place: a doorway has one way (out), a platform by the gap three (across to the next car, then along each side). */
       peekSec: z.number().min(0),
       /** After the look-around, until it calms down: `stand` still where it is, facing the way it last looked, or keep turning to `sweep` back and forth. */
       afterSearch: z.enum(['stand', 'sweep']),

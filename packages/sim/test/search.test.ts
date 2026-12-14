@@ -16,7 +16,7 @@ const CAR = asciiCar('guarded', ['#######DD#######', '#..............#', 'D.....
 });
 
 const SEARCH: Values['ai']['search'] = {
-  enabled: true, whenSuspicious: true, lookAroundTicks: 300, reachTimeoutTicks: 600, radiusTiles: 8, maxSpots: 3, peekTicks: 60, afterSearch: 'stand', sweepTurnRateCosPerTick: Math.cos(Math.PI / 360), sweepTurnRateSinPerTick: Math.sin(Math.PI / 360), sweepTicks: 150, speedTilesPerTick: 2.5 / 60,
+  enabled: true, whenSuspicious: true, lookAroundTicks: 300, reachTimeoutTicks: 600, radiusTiles: 8, maxSpots: 3, peekTicks: 45, afterSearch: 'stand', sweepTurnRateCosPerTick: Math.cos(Math.PI / 360), sweepTurnRateSinPerTick: Math.sin(Math.PI / 360), sweepTicks: 150, speedTilesPerTick: 2.5 / 60,
   places: { doors: true, gaps: true, cover: false },
 };
 
@@ -75,8 +75,8 @@ describe('search spots', () => {
     const near = searchSpots(grid, cfg, toTrain(grid, 1, 14.5), 2.5);
     expect(near).toHaveLength(1);
     expect(spaceAt(grid, toTrain(grid, near[0]!.car, near[0]!.x), near[0]!.y)).toBe(Space.Platform);
-    // The gap spot looks both ways along the sides.
-    expect(near[0]!.looks).toEqual([[0, -1], [0, 1]]);
+    // The platform by the gap looks across it to the next car (+x, toward the rear), then both ways along the sides.
+    expect(near[0]!.looks.map(([x, y]) => [Math.sign(x) + 0, Math.sign(y) + 0])).toEqual([[1, 0], [0, -1], [0, 1]]);
     const wide = searchSpots(grid, searchConfig({ radiusTiles: 12 }), toTrain(grid, 1, 14.5), 2.5);
     expect(wide).toHaveLength(3);
     expect(wide[0]).toEqual(near[0]);
