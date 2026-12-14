@@ -15,7 +15,8 @@
     "guardCatch": "heat-only",
     "patrolSpeedTilesPerSec": 1.5, "patrolPauseSec": 1.5, "chaseSpeedTilesPerSec": 4, "turnRateDegPerSec": 240,
     "sight": { "rangeTiles": 10, "ledgeRangeTiles": 30, "coneHalfAngleDeg": 55, "crouchCoverMin": 0.25 },
-    "noise": { "walkRadiusTiles": 1.5, "runRadiusTiles": 5, "crouchRadiusTiles": 1, "searchRadiusTiles": 3, "stumbleRadiusTiles": 5 },
+    "noise": { "walkRadiusTiles": 1.5, "runRadiusTiles": 5, "crouchRadiusTiles": 1, "searchRadiusTiles": 3, "stumbleRadiusTiles": 5, "whistleRadiusTiles": 3.75, "whistleSec": 1.5 },
+    "matchPlayerSpeed": { "outside": true, "inside": false, "scale": 1 },
     "alertAfterSec": 1, "calmSec": 4, "alertCalmSec": 6, "loseSightSec": 3, "catchRangeTiles": 0.8,
     "thrownOffLootShare": 1, "fellLootShare": 0.5, "roofFallLootShare": 1, "suspiciousStepOutside": true, "suspiciousApproach": true,
     "heatGuards": {
@@ -48,7 +49,8 @@
       "dropStumbleSec": 0.6,
       "jump": { "airSec": 0.5, "pushTiles": 0.75, "liftTiles": 0.6 },
       "fallAlert": { "enabled": true, "cars": 1, "checkSec": 8, "landedCar": true },
-      "slip": { "enabled": true, "thresholdTilesPerSec2": 0.9, "slideTilesPerSec": 3, "leanSec": 0.3, "cooldownSec": 1, "guards": true, "guardCatchSec": 0.8 }
+      "slip": { "enabled": true, "thresholdTilesPerSec2": 0.9, "slideTilesPerSec": 3, "leanSec": 0.3, "cooldownSec": 1, "guards": true, "guardCatchSec": 0.8 },
+      "hatch": { "cars": "prize", "share": 0.5, "climbSec": 1.5, "reachTiles": 1 }
     }
   },
   "commit": { "rangeTiles": 12, "timerSec": 2, "closeRangeTiles": 4, "promptSwitch": true, "switchTimerSec": 3, "cancelInPlace": true, "switchRangeTiles": 30, "autoSwitch": false, "autoSwitchMarginTiles": 4 },
@@ -78,7 +80,7 @@
     "lootHeatScale": 1,
     "boardingResistanceAt": null
   },
-  "loot": { "densityScale": 1 },
+  "loot": { "densityScale": 1, "prizePlacement": "guarded", "prize": { "searchTimeScale": 2.7, "searchNoiseTiles": 6 } },
   "trains": {
     "mail-express": {
       "name": "Mail Express",
@@ -108,9 +110,9 @@
     }
   },
   "trainMix": { "mode": "map", "mailTrain": "mail-express", "blankTrain": "blank", "trainCount": 3, "blankShare": 0 },
-  "carry": { "limitEnabled": true, "slowdownEnabled": true, "maxWeight": 10, "maxItems": 20, "slowdownFromWeight": 6, "minSpeedScale": 0.5 },
-  "verbs": { "search": { "searchTimeSec": 1.2, "hiddenSearchTimeSec": 1.8, "timeScale": 1, "walkSpeedScale": 0.3, "cancelRangeTiles": 1.5, "reachTiles": 1.2, "hiddenLoot": true } },
-  "hud": { "showTrainNames": false, "showTownEta": false, "lootTotalSec": 4, "stretchBannerSec": 4, "stretchSigns": true, "stretchZoom": "auto", "stretchZoomOut": { "flats": 0.35, "broken": 0.6, "river": 0.6, "mesa": 0.7, "timber": 0.8 }, "stretchZoomEaseSec": 4, "summaryDelaySec": 3.5, "lostLootSec": 3.5 },
+  "carry": { "limitEnabled": true, "slowdownEnabled": true, "maxWeight": 10, "maxItems": 20, "slowdownFromWeight": 6, "minSpeedScale": 0.5, "prizeSpeedScale": 0.7 },
+  "verbs": { "search": { "searchTimeSec": 1.2, "hiddenSearchTimeSec": 1.8, "timeScale": 1, "walkSpeedScale": 0.3, "cancelRangeTiles": 1.5, "reachTiles": 1.2, "hiddenLoot": true }, "throw": { "perRun": 2, "rangeTiles": 9, "noiseRadiusTiles": 6, "checkSec": 6, "overFurniture": true } },
+  "hud": { "showTrainNames": false, "showTownEta": false, "lootTotalSec": 4, "stretchBannerSec": 4, "stretchSigns": true, "stretchZoom": "auto", "stretchZoomOut": { "flats": 0.35, "broken": 0.6, "river": 0.6, "mesa": 0.7, "timber": 0.8 }, "stretchZoomEaseSec": 4, "summaryDelaySec": 3.5, "lostLootSec": 3.5, "peekNextCar": { "enabled": true, "rangeTiles": 9, "coneMarginTiles": 4, "matchGuardSight": true } },
   "camera": { "scoutZoomOnlyStill": true, "ridingMinZoom": 0.45, "stillTilesPerSec": 0.5 },
   "audio": { "volume": 1, "tickVolume": 0.6, "tickEverySec": 30, "finalCountdownSec": 30, "finalTickEverySec": 1 },
   "trainApproach": { "sound": true, "volume": 0.9, "rumbleVolume": 1, "whistleVolume": 1, "triggerTiles": 60, "whistle": true, "whistleTiles": [60, 15], "edgeGlow": { "enabled": false, "startTiles": 40, "far": { "scale": 0.6, "opacity": 0.45, "pulseHz": 1.6 }, "near": { "scale": 1, "opacity": 1, "pulseHz": 1.6 } }, "holdSec": 1.5, "onScreenVolume": 0.15 },

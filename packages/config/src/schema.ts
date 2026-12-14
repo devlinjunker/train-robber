@@ -260,6 +260,19 @@ export const GameSchema = z.object({
   loot: z.object({
     /** Loot density is each train's loot.density x densityScale (U7): 2 fills twice as many slots. */
     densityScale: positive,
+    /**
+     * Where a train's prizes (strongbox, mail sack) go (core loop PR, Devlin 2026-11-10: good loot is
+     * too easy): `any` slot that fits, or `guarded`, a fitting slot in the car with the most guards
+     * (then any car with a guard, then anywhere). `guarded` places the guards before the loot.
+     */
+    prizePlacement: z.enum(['any', 'guarded']),
+    /** Searching a prize (an item of category `prize`) is slower and louder than other loot. */
+    prize: z.object({
+      /** A prize's search time is its own time times this (1 = as before; 2.7 makes the strongbox about 6 s). */
+      searchTimeScale: positive,
+      /** How far searching a prize carries, crouched or not (ai.noise.searchRadiusTiles when that is further). */
+      searchNoiseTiles: z.number().min(0),
+    }).strict(),
   }).strict(),
   trains: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'lowercase id with dashes'), z.object({
     /** Shown on the HUD and the off-screen arrows. */
@@ -348,6 +361,8 @@ export const GameSchema = z.object({
     slowdownFromWeight: z.number().min(0),
     /** Walk speed at maxWeight, as a share of normal. */
     minSpeedScale: z.number().gt(0).max(1),
+    /** Carrying any prize (category `prize`) also scales walking by this, on top of the weight slowdown (1 = off). */
+    prizeSpeedScale: z.number().gt(0).max(1),
   }).strict().refine((c) => c.slowdownFromWeight <= c.maxWeight, { message: 'slowdown must start at or below the max', path: ['slowdownFromWeight'] }),
   verbs: z.object({
     /** Hold E on a loot slot for searchTimeSec (or the item's own searchTimeSec) x timeScale to take what is there. */
@@ -367,6 +382,23 @@ export const GameSchema = z.object({
       /** Fill loot slots tagged hidden (on by default since the M2 playtest, so a stash can be missed). */
       hiddenLoot: z.boolean(),
     }).strict(),
+    /**
+     * Click aboard: throw a rock at the mouse (core loop PR). It lands up to rangeTiles away,
+     * stopped by walls (and furniture unless overFurniture), and every guard not already alert within noiseRadiusTiles of where it lands
+     * turns suspicious and goes to look there for at least checkSec.
+     */
+    throw: z.object({
+      /** Rocks per run (0 turns throwing off). */
+      perRun: z.number().int().min(0),
+      /** How far a rock flies before it drops. */
+      rangeTiles: positive,
+      /** Guards this close to where it lands hear it. */
+      noiseRadiusTiles: z.number().min(0),
+      /** A guard that heard it searches there at least this long before it can calm down. */
+      checkSec: z.number().min(0),
+      /** The rock flies over crates and barrels (Devlin, PR #68 playtest); only walls, windows and shut doors stop it. Off, anything you can't walk through stops it. */
+      overFurniture: z.boolean(),
+    }).strict(),
   }).strict(),
   /** HUD options that presets may set. */
   hud: z.object({
@@ -380,6 +412,24 @@ export const GameSchema = z.object({
     summaryDelaySec: z.number().min(0),
     /** How long the LOST LOOT text stays over the rider after a good mount spill or a throw off (issue #79; was 2 s). */
     lostLootSec: z.number().min(0),
+    /**
+     * Seeing past your car (Devlin, PR #68 playtest: guards in the next car saw you before you could
+     * see them). Inside a car (or on an end platform or the coupling) within rangeTiles of an end with a clear line through the end doors,
+     * the near part of the next car is drawn open (no loot) out to rangeTiles from you, with the guards
+     * in it and their cones; guards' cones alone show from coneMarginTiles past their reach. With matchGuardSight, a guard in another car shows (through the
+     * doorways, nothing in between) as far away as it could see you: its sight range with the heat
+     * band and memory bonuses, never less than ai.sight.rangeTiles.
+     */
+    peekNextCar: z.object({
+      /** Near an end door, the near part of the next car opens up and its guards show. */
+      enabled: z.boolean(),
+      /** How far from you the peek reaches into the next car (about a rock throw). */
+      rangeTiles: z.number().min(0),
+      /** A guard's cone shows through walls and roof while it is within its sight range plus this many tiles of you, so you see it coming (0 never). */
+      coneMarginTiles: z.number().min(0),
+      /** A guard in another car shows as far away as it could see you (its heat and memory sight bonuses included). */
+      matchGuardSight: z.boolean(),
+    }).strict(),
     /**
      * Stretches of an open line (G10a): entering one shows its name as a banner for
      * `stretchBannerSec` (0 never). `stretchZoom` sets how the camera reads the land's sightlines:
@@ -769,6 +819,20 @@ export const GameSchema = z.object({
         /** How long a slipping guard slides before catching themselves. */
         guardCatchSec: z.number().min(0),
       }).strict(),
+      /**
+       * A roof hatch in the middle of a car (core loop PR): E on the roof over it drops you in,
+       * staggering for dropStumbleSec like any drop, and E under it inside climbs out. Guards use ladders only.
+       */
+      hatch: z.object({
+        /** Which cars have one: `prize`, the cars a prize was placed in at commit; `all`; or `none`. */
+        cars: z.enum(['prize', 'all', 'none']),
+        /** The chance each of those cars really gets one, rolled per run (Devlin, PR #68: half the prize cars). */
+        share: z.number().min(0).max(1),
+        /** How long going through a hatch takes, either way. */
+        climbSec: z.number().min(0),
+        /** E works within this distance of the hatch. */
+        reachTiles: positive,
+      }).strict(),
     }).strict(),
   }).strict(),
   /** Light guards (phase 2 M3): patrol, sight cone and noise, unaware to suspicious to alert; no combat yet. */
@@ -808,6 +872,10 @@ export const GameSchema = z.object({
       searchRadiusTiles: z.number().min(0),
       /** How far the stumble after a good landing carries, moving or not (Devlin, 2026-10-20: loud, like running). */
       stumbleRadiusTiles: z.number().min(0),
+      /** How far whistling for your horse (F aboard) carries, for whistleSec (Devlin, PR #68 playtest: about a loot search; 0 is silent). */
+      whistleRadiusTiles: z.number().min(0),
+      /** How long the whistle's noise lasts. */
+      whistleSec: z.number().min(0),
     }).strict(),
     /** A suspicious guard that keeps seeing the player this long goes alert and raises the alarm. */
     alertAfterSec: z.number().min(0),
@@ -837,6 +905,18 @@ export const GameSchema = z.object({
      * that lost you searches this much longer before it gives up, 3 / 4 / 5 s with the defaults);
      * hearing (how far your noise reaches it) x hearingScale; chase speed + chaseBonusTilesPerSec. roundsBonusShare is added to the share of patrolling guards on rounds (`ai.rounds.share`).
      */
+    /**
+     * Guards chasing you no faster than you can go (Devlin, PR #68 playtest: guards outside the car
+     * outran a player carrying loot, worse at high heat). With several players, the fastest counts.
+     */
+    matchPlayerSpeed: z.object({
+      /** Out on a platform, ledge, coupling or roof, a guard goes no faster than scale x the speed the player could go there now, slowed by what they carry (not by crouching or searching). */
+      outside: z.boolean(),
+      /** The same cap inside the cars. */
+      inside: z.boolean(),
+      /** The guard's cap as a share of the player's speed. */
+      scale: positive,
+    }).strict(),
     heatGuards: z.object({
       /** Heat bands change the guards. Off, every guard plays at the low band at any heat. */
       enabled: z.boolean(),
