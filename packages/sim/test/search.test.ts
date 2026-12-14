@@ -22,7 +22,7 @@ const CRATE_CAR = asciiCar('guarded', ['################', '#..............#', '
 });
 
 const SEARCH: Values['ai']['search'] = {
-  enabled: true, whenSuspicious: true, lookAroundTicks: 300, reachTimeoutTicks: 600, radiusTiles: 8, maxSpots: 3, peekTicks: 45, afterSearch: 'stand', sweepTurnRateCosPerTick: Math.cos(Math.PI / 360), sweepTurnRateSinPerTick: Math.sin(Math.PI / 360), sweepTicks: 150, speedTilesPerTick: 2.5 / 60,
+  enabled: true, whenSuspicious: true, distractions: true, lookAroundTicks: 300, reachTimeoutTicks: 600, radiusTiles: 8, maxSpots: 3, peekTicks: 45, afterSearch: 'stand', sweepTurnRateCosPerTick: Math.cos(Math.PI / 360), sweepTurnRateSinPerTick: Math.sin(Math.PI / 360), sweepTicks: 150, speedTilesPerTick: 2.5 / 60,
   places: { doors: true, gaps: true, cover: false },
 };
 
@@ -202,6 +202,28 @@ describe('a guard that lost you', () => {
     delete guard(forgets).remembers;
     steps(forgets, 120);
     expect(guard(forgets).search ?? null).toBeNull();
+  });
+
+  it('a guard that hears a distraction rock searches round where it landed (distractions), or only walks over to look', () => {
+    const thrown = (distractions: boolean) => {
+      const cfg = searchConfig({ distractions });
+      const sim = lostYou(cfg, { x: 14.5, y: 2.5 }, { x: 12.5, y: 2.5 }, 'unaware');
+      delete guard(sim).remembers;
+      Object.assign(guard(sim), { spotted: false, lastKnown: null });
+      // Stand in car 1's front, far from the guard, and throw toward the rear door.
+      S(sim).players[0]!.placement = { ...S(sim).players[0]!.placement, frame: carFrame(S(sim).world.trains[0]!.id, 1), x: 2.5, y: 2.5 };
+      const ev = step(sim, { type: 'throw', x: 9.5, y: 3.5 });
+      expect(ofType(ev, 'DistractionThrown')[0]?.heard).toBe(1);
+      return { sim, cfg };
+    };
+    const on = thrown(true);
+    expect(guard(on.sim).state).toBe('suspicious');
+    expect(guard(on.sim).search?.phase).toBe('reach');
+    steps(on.sim, 60);
+    expect(guard(on.sim).search?.done).toBe(false);
+    const off = thrown(false);
+    steps(off.sim, 60);
+    expect(guard(off.sim).search ?? null).toBeNull();
   });
 
   it('seeing you again ends the search and resumes the chase', () => {
