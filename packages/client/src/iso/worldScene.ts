@@ -172,6 +172,12 @@ export interface WorldSceneInput {
   /** Guards in a closed car you can see through its doorways, and their cones: drawn over the roof. */
   throughGuards?: readonly GuardView[];
   throughCones?: readonly ConeView[] | null;
+  /**
+   * Cars you peek into through the end doors (`hud.peekNextCar`, Devlin's PR #68 playtest): the
+   * part from `along0` to `along1` (along the car from its centre toward the front) is drawn open,
+   * without its loot; the rest keeps its roof.
+   */
+  peeks?: readonly { trainId: string; index: number; along0: number; along1: number }[];
 }
 
 /** What the scene needs from the config once: car layouts, the cell catalog and items. */
@@ -678,6 +684,31 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
             return g;
           });
           return;
+        }
+        const pk = input.peeks?.find((p) => p.trainId === car.trainId && p.index === car.index);
+        if (pk) {
+          // The slices the peek reaches are open; the open span is rounded out to them so no floor is left bare.
+          const slices = carSlices(car), open = slices.filter((s) => s.along1 > pk.along0 + 1e-6 && s.along0 < pk.along1 - 1e-6);
+          if (open.length > 0) {
+            const a0 = Math.min(...open.map((s) => s.along0)), a1 = Math.max(...open.map((s) => s.along1));
+            drawInterior(floors, () => piece(), {
+              car, template: carTemplate(content.catalog, car.template), cellTypes: content.cellTypes, items: content.items,
+              loot: [], searching: null, inReach: null, timeSec: input.timeSec, openAlong: [a0, a1],
+            }, (b, boxColour) => {
+              const g = piece(false, false);
+              g.context = cached(`box|${b.halfLength}|${b.halfWidth}|${b.z1}|${boxColour}|${turn}`, (ctx) => drawBox(ctx as unknown as Graphics, { ...b, x: 0, y: 0, ux: Math.cos(turn * SLICE_ANGLE_STEP), uy: Math.sin(turn * SLICE_ANGLE_STEP) }, boxColour));
+              g.position.set(isoX(b.x, b.y), isoY(b.x, b.y));
+              return g;
+            });
+            for (const s of slices) {
+              if (open.includes(s)) continue;
+              const g = piece(hole !== null && sliceNearHole(s.box, hole), false);
+              g.context = sliceContext(car.template, s, colour, doors, shut);
+              g.position.set(isoX(s.box.x, s.box.y), isoY(s.box.x, s.box.y));
+              g.zIndex = depthOf(s.box.x, s.box.y);
+            }
+            return;
+          }
         }
         for (const s of carSlices(car)) {
           // Only slices that reach the hole get it: each masked slice is an extra stencil pass.

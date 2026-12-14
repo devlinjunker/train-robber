@@ -2,7 +2,7 @@
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
 import { Application, Container, Text } from 'pixi.js';
 import {
-  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, burstNoiseTiles, searchTicksForLoot,
+  boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, burstNoiseTiles, searchTicksForLoot,
   HORSE_RADIUS, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeed, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
   isPractice, runWantedLevel,
   type Command, type Sim, type SimEvent, type TrainState,
@@ -795,16 +795,43 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       // Guards in another car you can see through the open doorways (within sight range, nothing in
       // between): drawn through its roof, with their cones, so you see them coming (Devlin, 2026-10-21).
       const seenIds = new Set<number>();
+      const peekCfg = config.values.hud.peekNextCar;
+      const peeks: { trainId: string; index: number; along0: number; along1: number }[] = [];
       if (runGrid && frame && runTrain && frame.trainId === runTrain.id && (onRoofNow || climbing)) {
         // Up on a roof (or a ladder) you peek at the guards in the car under you: drawn through its
         // roof, so you can tell who might hear you (shown with ?roofPeek=on).
         if (roofPeekOn) for (const g of guardPoses) if (!outsideIds.has(g.id) && g.car === (climbing?.car ?? frame.car)) seenIds.add(g.id);
       } else if (runGrid && frame && runTrain && frame.trainId === runTrain.id) {
         const plx = toTrain(runGrid, frame.car, placement.x), ply = placement.y;
+        // Peeking into the next car through the end doors (Devlin, PR #68): its near part, out to
+        // hud.peekNextCar.rangeTiles from you, is drawn open and the guards in it show.
+        const peekSpans: { car: number; lx0: number; lx1: number }[] = [];
+        const mySpace = spaceAt(runGrid, plx, ply);
+        // Inside a car, or out on an end platform or the coupling, facing the end doors.
+        if (peekCfg.enabled && peekCfg.rangeTiles > 0 && !climbing && (mySpace === Space.Inside || mySpace === Space.Platform || mySpace === Space.Coupling)) {
+          const R = peekCfg.rangeTiles, n = runTrain.cars.length;
+          for (const k of [frame.car - 1, frame.car + 1]) {
+            if (k < 0 || k >= n) continue;
+            const k0 = toTrain(runGrid, k, 0), k1 = toTrain(runGrid, k, runGrid.carCols[k]!);
+            const front = k < frame.car, near = front ? k1 : k0;
+            if (Math.abs(plx - near) >= R) continue;
+            // A clear line from you to the middle of its facing end, through both end doors.
+            const rows = runGrid.carRows[k] ?? 0;
+            if (!lineOfSight(runGrid, plx, ply, front ? near - 0.5 : near + 0.5, rows / 2)) continue;
+            const lx0 = front ? Math.max(k0, plx - R) : k0, lx1 = front ? k1 : Math.min(k1, plx + R);
+            peekSpans.push({ car: k, lx0, lx1 });
+            const half = (k1 - k0) / 2;
+            // Along the car from its centre toward the front (car-frame x 0 is the front end).
+            peeks.push({ trainId: runTrain.id, index: k, along0: half - (lx1 - k0), along1: half - (lx0 - k0) });
+          }
+        }
         for (const g of guardPoses) {
           if (inOpenCar(g.car) || outsideIds.has(g.id)) continue;
           const glx = toTrain(runGrid, g.car, g.x);
-          if (Math.hypot(glx - plx, g.y - ply) <= config.values.ai.sight.rangeTiles && lineOfSight(runGrid, plx, ply, glx, g.y)) seenIds.add(g.id);
+          if (peekSpans.some((p) => p.car === g.car && glx >= p.lx0 && glx <= p.lx1)) { seenIds.add(g.id); continue; }
+          // As far as it could see you (hud.peekNextCar.matchGuardSight), so it can't spot you unseen.
+          const range = config.values.ai.sight.rangeTiles + (peekCfg.matchGuardSight ? guardTuning(config, s.run?.heat ?? 0, g.remembers === true).sightBonusTiles : 0);
+          if (Math.hypot(glx - plx, g.y - ply) <= range && lineOfSight(runGrid, plx, ply, glx, g.y)) seenIds.add(g.id);
         }
       }
       // Roof hatches on the run's train, and where the last rock landed, in world space.
@@ -847,6 +874,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           guards: guardViews.filter((v) => inOpenCar(v.car) || outsideIds.has(v.id)),
           cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => inOpenCar(g.car) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise, hatches, rock, aim,
           throughGuards: guardViews.filter((v) => seenIds.has(v.id)),
+          peeks,
           throughCones: showCones && seenIds.size > 0 ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => seenIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null,
           boosting: horseState.boostTicks > 0,
           gap: gap && distanceCueMode === 'world' ? { trainId: gap.car.trainId, index: gap.car.index, x: gap.x, y: gap.y, distance: gap.distance } : null,
