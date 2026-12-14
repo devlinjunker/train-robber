@@ -160,9 +160,13 @@ export function townLimitSigns(map: MapDef, limits: { before: number; after: num
  * its own Graphics with zIndex at its depth, for the sorted `land` layer. Towns off the ends of the
  * line have no layout and draw nothing.
  */
-export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => number = () => 0, signs = true, limits: { before: number; after: number } | null = null): { flat: Graphics; buildings: Graphics[] } {
+export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => number = () => 0, signs = true, limits: { before: number; after: number } | null = null): { flat: Graphics; roads: Graphics; buildings: Graphics[] } {
   const flat = new Graphics();
   flat.label = 'iso-towns';
+  // Roads lie on the ground under the rails and the trains (Devlin, PR #92: a train crossing a road
+  // was drawn under it), so they get their own layer, which the scene puts under the track.
+  const roadG = new Graphics();
+  roadG.label = 'iso-town-roads';
   const buildings: Graphics[] = [];
   for (const t of map.towns ?? []) {
     if (!t.layout.length) continue;
@@ -175,11 +179,11 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
         const px = (-dy / n) * ROAD_HALF_WIDTH, py = (dx / n) * ROAD_HALF_WIDTH;
         // Each end at its own ground height, so a road over a gentle rise follows it.
         const za = surfaceZ(a.x, a.y), zb = surfaceZ(b.x, b.y);
-        flat.poly([isoX(a.x + px, a.y + py), isoY(a.x + px, a.y + py, za), isoX(b.x + px, b.y + py), isoY(b.x + px, b.y + py, zb),
+        roadG.poly([isoX(a.x + px, a.y + py), isoY(a.x + px, a.y + py, za), isoX(b.x + px, b.y + py), isoY(b.x + px, b.y + py, zb),
           isoX(b.x - px, b.y - py), isoY(b.x - px, b.y - py, zb), isoX(a.x - px, a.y - py), isoY(a.x - px, a.y - py, za)]).fill({ color: ROAD });
       }
       // Round the bends: a small square at each inner point.
-      for (const q of road.slice(1, -1)) flat.poly(isoPoly([[q.x - ROAD_HALF_WIDTH, q.y - ROAD_HALF_WIDTH], [q.x + ROAD_HALF_WIDTH, q.y - ROAD_HALF_WIDTH], [q.x + ROAD_HALF_WIDTH, q.y + ROAD_HALF_WIDTH], [q.x - ROAD_HALF_WIDTH, q.y + ROAD_HALF_WIDTH]], surfaceZ(q.x, q.y))).fill({ color: ROAD });
+      for (const q of road.slice(1, -1)) roadG.poly(isoPoly([[q.x - ROAD_HALF_WIDTH, q.y - ROAD_HALF_WIDTH], [q.x + ROAD_HALF_WIDTH, q.y - ROAD_HALF_WIDTH], [q.x + ROAD_HALF_WIDTH, q.y + ROAD_HALF_WIDTH], [q.x - ROAD_HALF_WIDTH, q.y + ROAD_HALF_WIDTH]], surfaceZ(q.x, q.y))).fill({ color: ROAD });
     }
     // The street: a dirt strip through the clearing, along the line.
     const along = t.layout[0]!;
@@ -212,5 +216,5 @@ export function drawTowns(map: MapDef, surfaceZ: (x: number, y: number) => numbe
     drawBox(flat, { x, y, ux: at.tx, uy: at.ty, halfLength: 0.06, halfWidth: 1.1, z0: z + SIGN_TOP_Z - 0.6, z1: z + SIGN_TOP_Z + 0.4 }, LIMITS_BOARD);
     drawBox(flat, { x, y, ux: at.tx, uy: at.ty, halfLength: 0.07, halfWidth: 1.1, z0: z + SIGN_TOP_Z - 0.25, z1: z + SIGN_TOP_Z - 0.05 }, LIMITS_BAND);
   }
-  return { flat, buildings };
+  return { flat, roads: roadG, buildings };
 }

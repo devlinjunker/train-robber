@@ -435,7 +435,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   // Town buildings stand on blocked ground too (PR #92); the building is drawn there, on sand, not a boulder.
   const townTiles = townBuildingTiles(map.towns ?? [], map.size.cols, map.size.rows);
   const underBuilding = (x: number, y: number) => townTiles.has(y * map.size.cols + x);
-  const { layer: terrain, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles, townTiles.size ? underBuilding : undefined);
+  const { layer: terrain, underTrack, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles, townTiles.size ? underBuilding : undefined);
   const shadows = new Graphics();
   const floors = new Graphics();
   const markers = new Graphics();
@@ -463,6 +463,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';
   groundBack.addChild(terrain, mapOverlay, mud.prints);
   landBack.addChild(towns.flat, land);
+  underTrack.addChild(towns.roads);
   if (towns.buildings.length) land.addChild(...towns.buildings);
   // What moves and the marks over it (cars, horse, figures, overdraw copies, cones, markers) are one
   // container too, with every mask they use, keeping their masks in one place (tried lowering it too; it saved little, Devlin, PR #83).

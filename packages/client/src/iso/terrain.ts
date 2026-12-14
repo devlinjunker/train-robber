@@ -69,7 +69,7 @@ export function mudPuddle(x: number, y: number): { x: number; y: number; s: numb
  * per region of `region` tiles as they come near the view (cells.ts LazyChunks); the cull returns
  * true while some near the view still wait for the frame's budget.
  */
-export function drawTerrain(map: MapDef, scenery: Container | null = null, raised?: (x: number, y: number) => boolean, region = Math.max(map.size.cols, map.size.rows), tiles: MapTiles = mapTiles(map, null), plain?: (x: number, y: number) => boolean): { layer: Container; cull(view: TileBox, budget?: BuildBudget): boolean } {
+export function drawTerrain(map: MapDef, scenery: Container | null = null, raised?: (x: number, y: number) => boolean, region = Math.max(map.size.cols, map.size.rows), tiles: MapTiles = mapTiles(map, null), plain?: (x: number, y: number) => boolean): { layer: Container; underTrack: Container; cull(view: TileBox, budget?: BuildBudget): boolean } {
   const layer = new Container();
   layer.label = 'iso-terrain';
   const { cols, rows } = map.size;
@@ -206,9 +206,14 @@ export function drawTerrain(map: MapDef, scenery: Container | null = null, raise
   layer.enableRenderGroup();
   layer.addChild(ground, zoneLayer, edge, gridLines, spotLayer, puddleLayer);
   if (scenery) layer.addChild(scenery);
+  // Flat marks that lie on the ground but under the rails and every car (town roads, PR #92).
+  const underTrack = new Container();
+  underTrack.label = 'iso-under-track';
+  layer.addChild(underTrack);
   addChunks(layer, track);
   return {
     layer,
+    underTrack,
     cull: (view, budget) => {
       const waiting = regions.update(view, budget);
       cullChunks(regions.chunks, view);
