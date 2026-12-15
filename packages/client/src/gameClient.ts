@@ -5,7 +5,7 @@ import { Application, Container, Text } from 'pixi.js';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
   HORSE_RADIUS, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
-  isPractice, runWantedLevel,
+  isPractice, runWantedLevel, lawmenWaitingFor,
   type Command, type Sim, type SimEvent, type TrainState,
 } from '@train-robber/sim';
 import type { MapDef, ResolvedConfig, SceneryDef } from '@train-robber/config';
@@ -895,6 +895,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         }
       }
       clicked = false;
+      // Lawmen on the platform of each town with a train in it, until each steps on (PR #92).
+      const lawmenWaiting = new Map<string, number>();
+      for (const t of s.world.trains) {
+        const w = lawmenWaitingFor(sim.map, config, t, s.run?.heat ?? 0, t.id === s.run?.trainId ? s.run.law ?? null : null);
+        if (w) lawmenWaiting.set(w.town, Math.max(lawmenWaiting.get(w.town) ?? 0, w.waiting));
+      }
       if (iso) {
         // Aboard, the world view stays: the player's car is drawn open and they walk inside it.
         isoWorld.update({
@@ -907,7 +913,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           guards: guardViews.filter((v) => inOpenCar(v.car) || outsideIds.has(v.id)),
           cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => inOpenCar(g.car) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise, hatches, rock, aim,
           throughGuards: guardViews.filter((v) => seenIds.has(v.id)),
-          platformLawmen: platformLawmen(map, config, s.run?.heat ?? 0, s.run?.law ?? null),
+          platformLawmen: platformLawmen(map, lawmenWaiting),
           peeks,
           throughCones: showCones && seenIds.size + coneOnlyIds.size > 0 ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => seenIds.has(g.id) || coneOnlyIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null,
           boosting: horseState.boostTicks > 0,

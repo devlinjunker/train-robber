@@ -77,6 +77,27 @@ export function lawTownOf(map: WorldMap, config: SimConfig, train: TrainState): 
   return routeTowns(map, config, train).find((t) => t.d <= train.d && tail <= t.d + config.values.townLaw!.limitsAfterTiles) ?? null;
 }
 
+/**
+ * The lawmen still on a town's platform for this train (the view shows them, Devlin PR #92 round 4):
+ * from when its engine passes the near sign, one per lawman who would board at this heat, each
+ * gone once his car's middle has passed the platform (when he steps on). `law`: the run's sweep
+ * on this train, whose own record of who has stepped on wins. Null when no town is waiting for it.
+ */
+export function lawmenWaitingFor(map: WorldMap, config: SimConfig, train: TrainState, heat: number, law: RunState['law'] | null = null): { town: string; waiting: number } | null {
+  if (!townLawOn(map, config)) return null;
+  const tl = config.values.townLaw!;
+  const tail = train.d - trainLengthOf(config, train);
+  const town = routeTowns(map, config, train).find((t) => train.d >= t.d - tl.limitsBeforeTiles && tail <= t.d + tl.limitsAfterTiles);
+  if (!town) return null;
+  if (law && law.town === town.id) return { town: town.id, waiting: law.boarded.filter((b) => !b).length };
+  let waiting = 0;
+  for (const share of lawShares(config, heat)) {
+    const car = share === LAW_FROM_BACK ? lawmanBackCar(config, train) : lawmanCar(config, train.cars, share);
+    if (car !== null && carMiddleD(config, train, car) < town.d) waiting++;
+  }
+  return waiting > 0 ? { town: town.id, waiting } : null;
+}
+
 /** Whether the town is looking: some car of this train is inside a town's limits (the commit prompt warns, and waits for E). */
 export function trainInTownLimits(map: WorldMap, config: SimConfig, train: TrainState): MapTown | null {
   if (!townLawOn(map, config)) return null;

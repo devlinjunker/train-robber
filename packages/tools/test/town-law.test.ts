@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { resolveMapGen, type MapDef } from '@train-robber/config';
 import { generateLine } from '@train-robber/mapgen';
 import {
-  carFrame, createSim, heatBandIndex, LAW_FROM_BACK, lawmanBackCar, lineTicksTo, makeLawman, lineDistanceAfter, routeOf, townYards, trackAt, trainLengthOf, trainSpeedNow,
+  carFrame, createSim, heatBandIndex, LAW_FROM_BACK, lawmanBackCar, lawmenWaitingFor, lineTicksTo, makeLawman, lineDistanceAfter, routeOf, townYards, trackAt, trainLengthOf, trainSpeedNow,
   type GameState, type SimEvent,
 } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -152,6 +152,32 @@ describe('town law', () => {
     expect(s.run!.clockTo).not.toBe(town.id);
     const train = s.world.trains.find((t) => t.id === s.run!.trainId)!;
     expect(train.d - trainLengthOf(config, train)).toBeLessThan(town.d + law.limitsAfterTiles);
+  });
+
+  it('the platform shows each lawman until his car passes it, the same as the sweep steps them on (lawmenWaitingFor, PR #92 round 4)', () => {
+    const town = towns[0]!;
+    const r = ride(map, (st) => {
+      const t = st.world.trains[0]!;
+      st.world.trains.splice(1);
+      // Short of the near sign: no train in town yet, so nobody on the platform.
+      t.d = town.d - law.limitsBeforeTiles - 5;
+      return t.id;
+    }, 0);
+    expect(lawmenWaitingFor(r.sim.map, config, r.train, 0)).toBeNull();
+    let seen = 0, last = Infinity;
+    for (let i = 0; i < 60 * 120 && !r.s.run?.law?.boarded.every(Boolean); i++) {
+      r.sim.step([]);
+      const law = r.s.run?.law;
+      if (!law || law.town !== town.id) continue;
+      const w = lawmenWaitingFor(r.sim.map, config, r.train, r.s.run!.heat);
+      // Worked out from the train alone, it matches who has really stepped on.
+      expect(w?.waiting ?? 0).toBe(law.boarded.filter((b) => !b).length);
+      expect(w?.waiting ?? 0).toBeLessThanOrEqual(last);
+      last = w?.waiting ?? 0;
+      seen = Math.max(seen, last);
+    }
+    expect(seen).toBe(3);
+    expect(lawmenWaitingFor(r.sim.map, config, r.train, r.s.run!.heat)).toBeNull();
   });
 
   it('boarding a train whose engine is already past the platform counts the witnessed heat: at high heat the lawman from the back waits too (PR #92 round 4)', () => {
