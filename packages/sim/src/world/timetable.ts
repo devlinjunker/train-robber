@@ -10,13 +10,15 @@
 // start of the session (the sim's `tick`), where tick n is the state after n train moves.
 //
 // Trains do not stop yet, so a train arrives at and leaves a town on the same tick; a stop at each
-// town would change only `departTick`.
+// town would change only `departTick`. With town law they slow through each town (yard.ts), which
+// every train does alike.
 import { hashState } from '../hash';
 import type { SimConfig } from '../types';
-import type { WorldMap } from './map';
+import type { MapTown, WorldMap } from './map';
+import { lineDistanceAfter, lineTicksTo, townYards } from './yard';
 
 /** What the timetable reads from a map: its open line (a MapDef or a prepared WorldMap). */
-export interface LineMap { readonly openLine?: WorldMap['openLine'] | undefined }
+export interface LineMap { readonly openLine?: WorldMap['openLine'] | undefined; readonly towns?: readonly MapTown[] }
 
 /** One train calling at a town. */
 export interface TimetableEntry {
@@ -29,13 +31,53 @@ export interface TimetableEntry {
   departTick: number;
 }
 
-/** The gap in tiles behind train `k` (to train k - 1): headwayTiles plus or minus up to headwaySpreadTiles, from a hash of the seed and k. */
-export function lineGapBehind(map: LineMap, seed: string, k: number): number {
+/**
+ * The gap in tiles behind train `k` (to train k - 1): headwayTiles plus or minus up to
+ * headwaySpreadTiles, from a hash of the seed and k. With a quiet window (`minGap`) whose gap the
+ * shortest of these would break, the whole range moves up until its shortest keeps it, so the
+ * gaps still vary by as much (Devlin, PR #92).
+ */
+export function lineGapBehind(map: LineMap, seed: string, k: number, minGap = 0): number {
   const line = map.openLine!;
   const spread = line.headwaySpreadTiles ?? 0;
-  if (spread <= 0) return line.headwayTiles;
+  const lift = gapLift(map, minGap);
+  if (spread <= 0) return line.headwayTiles + lift;
   const u = parseInt(hashState(`${seed}/headway/${k}`), 16) / 0x100000000;
-  return line.headwayTiles + spread * (2 * u - 1);
+  return line.headwayTiles + lift + spread * (2 * u - 1);
+}
+
+/** How far the quiet window moves the gap range up: enough that its shortest gap is `minGap`. */
+function gapLift(map: LineMap, minGap: number): number {
+  const line = map.openLine!;
+  return Math.max(0, minGap - (line.headwayTiles - Math.max(0, line.headwaySpreadTiles ?? 0)));
+}
+
+const minGaps = new WeakMap<object, WeakMap<object, number>>();
+
+/**
+ * The quiet window (Devlin, PR #92 round 4: you hopped off, rode through town, and the next train
+ * was already there): the smallest gap, in tiles at the mail train's speed, that keeps every town
+ * empty for `townLaw.quietAfterSec` after a train clears it. A train has cleared a town when its
+ * engine is out of the yard (`yardTailTiles` past the far sign, about a train's length), and the
+ * next engine must not reach the near sign for that long after. Every train slows alike, so the
+ * slowest town sets it for the line. 0 with no towns, town law off or no quiet window. It is part
+ * of the shared timetable, so every player sees the same trains.
+ */
+export function lineMinGap(map: LineMap, config: SimConfig): number {
+  const quiet = config.values.townLaw?.quietAfterTicks ?? 0;
+  if (!(quiet > 0) || !map.openLine) return 0;
+  let byConfig = minGaps.get(map);
+  if (!byConfig) minGaps.set(map, byConfig = new WeakMap());
+  let out = byConfig.get(config);
+  if (out !== undefined) return out;
+  const v = mailSpeed(config);
+  out = 0;
+  for (const y of townYards(map, config)) {
+    const ticks = lineTicksTo(map, config, v, y.b) - lineTicksTo(map, config, v, y.a) + quiet;
+    out = Math.max(out, ticks * v);
+  }
+  byConfig.set(config, out);
+  return out;
 }
 
 /**
@@ -53,26 +95,27 @@ export function lineTrainType(config: SimConfig, seed: string, k: number): strin
 interface Series { up: number[]; down: number[] }
 const cache = new WeakMap<object, Map<string, Series>>();
 
-function series(map: LineMap, seed: string): Series {
+function series(map: LineMap, seed: string, minGap: number): Series {
   let bySeed = cache.get(map);
   if (!bySeed) cache.set(map, bySeed = new Map());
-  let s = bySeed.get(seed);
-  if (!s) bySeed.set(seed, s = { up: [map.openLine!.headwayTiles / 2], down: [] });
+  const key = minGap > 0 ? `${seed}\u0000${minGap}` : seed;
+  let s = bySeed.get(key);
+  if (!s) bySeed.set(key, s = { up: [(map.openLine!.headwayTiles + gapLift(map, minGap)) / 2], down: [] });
   return s;
 }
 
-/** Train k's distance along the line at tick 0 at the mail train's speed (negative: not yet set out). */
-export function lineStartOffset(map: LineMap, seed: string, k: number): number {
-  const s = series(map, seed);
+/** Train k's distance along the line at tick 0 at the mail train's speed (negative: not yet set out). `minGap`: the quiet window's ({@link lineMinGap}). */
+export function lineStartOffset(map: LineMap, seed: string, k: number, minGap = 0): number {
+  const s = series(map, seed, minGap);
   if (k >= 0) {
-    while (s.up.length <= k) { const i = s.up.length; s.up.push(s.up[i - 1]! + lineGapBehind(map, seed, i)); }
+    while (s.up.length <= k) { const i = s.up.length; s.up.push(s.up[i - 1]! + lineGapBehind(map, seed, i, minGap)); }
     return s.up[k]!;
   }
   // down[j] is train -(j + 1).
   while (s.down.length < -k) {
     const j = s.down.length;
     const ahead = j === 0 ? s.up[0]! : s.down[j - 1]!;
-    s.down.push(ahead - lineGapBehind(map, seed, -j));
+    s.down.push(ahead - lineGapBehind(map, seed, -j, minGap));
   }
   return s.down[-k - 1]!;
 }
@@ -82,18 +125,19 @@ const speedOf = (config: SimConfig, type: string) => config.values.trains[type]!
 
 /** The tick train k sets out from the start of the line (distance 0); before 0 for trains already on it. */
 export function lineDepartTick(map: LineMap, config: SimConfig, seed: string, k: number): number {
-  return -lineStartOffset(map, seed, k) / mailSpeed(config);
+  return -lineStartOffset(map, seed, k, lineMinGap(map, config)) / mailSpeed(config);
 }
 
 /** Train k's distance along the line at tick `tick` (negative before it sets out). */
 export function lineTrainAt(map: LineMap, config: SimConfig, seed: string, k: number, tick: number): number {
   const v = speedOf(config, lineTrainType(config, seed, k));
-  return v * (tick - lineDepartTick(map, config, seed, k));
+  // Town law: trains slow through towns (yard.ts), the same for every train.
+  return lineDistanceAfter(map, config, v, tick - lineDepartTick(map, config, seed, k));
 }
 
 /** The highest train number that sets out at or after `tick` (trains set out in falling number order). */
 export function lineTrainDepartingFrom(map: LineMap, config: SimConfig, seed: string, tick: number): number {
-  const h = map.openLine!.headwayTiles;
+  const h = map.openLine!.headwayTiles + gapLift(map, lineMinGap(map, config));
   // Departure ticks fall as k rises: start from a guess on the even spacing and walk.
   let k = Math.floor((-tick * mailSpeed(config) - h / 2) / h);
   while (lineDepartTick(map, config, seed, k) < tick) k--;
@@ -137,11 +181,11 @@ export function townTimetable(map: LineMap & Pick<WorldMap, 'towns'>, config: Si
   const vMin = Math.min(...speeds), vMax = Math.max(...speeds);
   // Trains that set out between these ticks can reach the town in the window.
   // A tick either side, so rounding never drops a train at the window's edge; the filter below is exact.
-  const first = lineTrainDepartingFrom(map, config, seed, from - town.d / vMin - 1);
+  const first = lineTrainDepartingFrom(map, config, seed, from - lineTicksTo(map, config, vMin, town.d) - 1);
   const out: TimetableEntry[] = [];
-  for (let k = first; lineDepartTick(map, config, seed, k) <= to - town.d / vMax + 1; k--) {
+  for (let k = first; lineDepartTick(map, config, seed, k) <= to - lineTicksTo(map, config, vMax, town.d) + 1; k--) {
     const type = lineTrainType(config, seed, k);
-    const arriveTick = lineDepartTick(map, config, seed, k) + town.d / speedOf(config, type);
+    const arriveTick = lineDepartTick(map, config, seed, k) + lineTicksTo(map, config, speedOf(config, type), town.d);
     if (arriveTick >= from && arriveTick <= to) out.push({ k, type, town: town.id, arriveTick, departTick: arriveTick });
   }
   return out.sort((a, b) => a.arriveTick - b.arriveTick || b.k - a.k);
@@ -149,7 +193,7 @@ export function townTimetable(map: LineMap & Pick<WorldMap, 'towns'>, config: Si
 
 /** The number of the line train nearest distance `d` at tick `tick` (its own speed counted), for a train already on the line. */
 export function lineTrainNumber(map: LineMap, config: SimConfig, seed: string, type: string, d: number, tick: number): number {
-  const depart = tick - d / speedOf(config, type);
+  const depart = tick - lineTicksTo(map, config, speedOf(config, type), d);
   let k = lineTrainDepartingFrom(map, config, seed, depart);
   // The nearest departure on either side.
   if (Math.abs(lineDepartTick(map, config, seed, k + 1) - depart) < Math.abs(lineDepartTick(map, config, seed, k) - depart)) k++;

@@ -2,7 +2,7 @@
 // blocked ground; the view draws it as a boulder, a tree (forest, scenery.ts forestTiles) or a mesa
 // (a plateau, iso/height.ts). Devlin, 2026-10-28: crashing into a tree or mesa still said "a rock".
 
-export type ObstacleKind = 'rock' | 'tree' | 'mesa';
+export type ObstacleKind = 'rock' | 'tree' | 'mesa' | 'building';
 
 export interface ObstacleTiles {
   /** Whether tile (x, y) is blocked ground on the map. */
@@ -11,6 +11,8 @@ export interface ObstacleTiles {
   forest(x: number, y: number): boolean;
   /** Whether tile (x, y) is part of a mesa. */
   mesa(x: number, y: number): boolean;
+  /** Whether tile (x, y) is under a town building (PR #92: buildings are solid). */
+  building?(x: number, y: number): boolean;
 }
 
 /**
@@ -26,7 +28,7 @@ export function obstacleNear(t: ObstacleTiles, x: number, y: number, reach: numb
       const d = dx * dx + dy * dy;
       if (d > reach * reach || d >= best) continue;
       best = d;
-      kind = t.mesa(tx, ty) ? 'mesa' : t.forest(tx, ty) ? 'tree' : 'rock';
+      kind = t.building?.(tx, ty) ? 'building' : t.mesa(tx, ty) ? 'mesa' : t.forest(tx, ty) ? 'tree' : 'rock';
     }
   }
   return kind;

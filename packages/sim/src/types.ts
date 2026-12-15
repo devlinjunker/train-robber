@@ -75,6 +75,13 @@ export type Command =
   /** At camp, buy the `life.tickets` entry `ticket` out of the territory: the outlaw rides off alive. */
   | { type: 'buyTicket'; ticket: string }
   /**
+   * A click aboard (core loop PR, Devlin's PR #68 playtest: point and click, ahead of combat): throw
+   * a distraction rock at (x, y) in the frame of the player's car, landing there or
+   * `verbs.throw.rangeTiles` along the way, short of any wall. Without a point it goes the way you
+   * are moving. Guards near where it lands go to look. `verbs.throw.perRun` per run.
+   */
+  | { type: 'throw'; x?: number; y?: number }
+  /**
    * K, off a run, while `playtest.endDayKey` is on (phase 2 M6b, G56): end the day as death does,
    * without the death: full health, day + 1, and the `wanted.decay` rule runs.
    */
@@ -89,9 +96,10 @@ export type RunOutcome = 'died' | 'cancelled' | 'expired' | 'extracted' | 'cashe
 /** What changed the persistent state: a run's outcome, or banking the saddlebag by making camp (stakes PR). */
 export type PersistentCause = RunOutcome | 'banked' | 'ticket';
 /** What raised heat: an event-based source from `heat.sources`, or the playtest debug key. (Time-aboard heat was removed in M6b.) */
-export type HeatCause = 'shotFired' | 'alarmRaised' | 'playerSpotted' | 'actorKilled' | 'lootTaken' | 'debug';
+/** `witnessed`: committed inside a town's limits (town law): heat starts at `townLaw.witness.heatShare`. */
+export type HeatCause = 'shotFired' | 'alarmRaised' | 'playerSpotted' | 'actorKilled' | 'lootTaken' | 'debug' | 'witnessed';
 /** Event-based heat sources in `heat.sources`. */
-export type HeatSource = Exclude<HeatCause, 'debug'>;
+export type HeatSource = Exclude<HeatCause, 'debug' | 'witnessed'>;
 /** The heat band a run is in: 0 low, 1 mid, 2 high (`heat.bandEdgeShares`). */
 export type HeatBandIndex = 0 | 1 | 2;
 /** `wanted.decay`: how wanted comes down at each new day. */
@@ -121,7 +129,7 @@ export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no su
 /** Why a climb was refused. */
 export type ClimbRejection = 'no ladder' | 'busy';
 /** `on the roof`: a drop up on a roof, mid-jump or on a ladder. */
-export type RejectReason = JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection | TicketRejection;
+export type RejectReason = 'no rocks left' | 'busy' | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection | TicketRejection;
 /** Why a rider cannot make camp (stakes PR); `run active` and `not mounted` are shared with other commands. */
 export type CampRejection = 'moving' | 'already camped' | 'bad ground' | 'too close to the line' | 'train sees you';
 /** Why a `buyTicket` was refused. */
@@ -251,7 +259,10 @@ export type SimEvent =
   /** A trackside rock knocked the player off a ledge of car `car`: they land on the horse as if thrown off. */
   | { type: 'FellOff'; tick: number; player: PlayerId; car: number; cause: FallCause }
   /** The player finished climbing a ladder of car `car`'s `end`, onto its roof or down to its platform (sneaking PR 3). */
-  | { type: 'Climbed'; tick: number; player: PlayerId; car: number; end: CarEnd; to: 'roof' | 'deck' }
+  /** Up or down a ladder at a car end, or through a roof hatch (`end: 'hatch'`, core loop PR). */
+  | { type: 'Climbed'; tick: number; player: PlayerId; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck' }
+  /** G: a rock thrown to distract the guards (core loop PR); `heard` guards turned to check where it landed (car frame). */
+  | { type: 'DistractionThrown'; tick: number; player: PlayerId; car: number; x: number; y: number; heard: number; left: number }
   /** Space on a roof: a jump of `distanceTiles` (speed x air time plus the push) from car `car`'s roof. */
   | { type: 'RoofJumped'; tick: number; player: PlayerId; car: number; distanceTiles: number }
   /**
@@ -268,6 +279,18 @@ export type SimEvent =
   /** A guard on a roof slipped on a curve (`outside.roof.slip.guards`); it slides outward and catches itself. */
   | { type: 'GuardSlipped'; tick: number; guard: number; car: number; dir: 1 | -1 }
   | { type: 'GuardsTalking'; tick: number; guards: [number, number]; car: number }
+  /** Town law: the engine reached town `town`'s platform; its lawmen step on as the cars roll past. The clock now runs to `next`. */
+  | { type: 'LawArrived'; tick: number; town: string; lawmen: number; next: string }
+  /** Town law: out on the train inside town `town`'s limits for `townLaw.outsideSeenSec`, the lawmen aboard saw you (`alerted`: how many went alert). */
+  | { type: 'LawSawYou'; tick: number; player: PlayerId; town: string; alerted: number }
+  /** A lawman stepped onto car `car`; `late` when the run began after he did. */
+  | { type: 'LawmanBoarded'; tick: number; guard: number; car: number; town: string; late?: true }
+  /** A lawman stepped off at town `town`'s far sign. */
+  | { type: 'LawmanSteppedOff'; tick: number; guard: number; town: string }
+  /** Every lawman of town `town` is off the train: the run is through it. */
+  | { type: 'LawLeft'; tick: number; town: string }
+  /** Esc on the commit prompt: that train commits only on E until the rider leaves its range. */
+  | { type: 'CommitDeclined'; tick: number; player: PlayerId; trainId: string }
   /** A guard on a roof jumped the gap toward car `toCar` (`outside.roof.guardJump`); `short` lands it on the platform instead. */
   | { type: 'GuardJumped'; tick: number; guard: number; car: number; toCar: number; short: boolean }
   | { type: 'HorseBoosted'; tick: number; player: PlayerId };
@@ -345,6 +368,28 @@ export interface GuardState {
   jump: { ticks: number; total: number; fromLx: number; toLx: number; toRoof: boolean; toCar: number } | null;
   /** Set once it has gone alert this run with `ai.guardMemory` on: it remembers you (more sight and hearing) until the run ends. */
   remembers?: true;
+  /** A lawman from town `law` (town law): he walks back through the train from the car he stepped onto and steps off at the far sign. */
+  law?: string;
+  /**
+   * Searching where it lost you (`ai.search`), for the `lastKnown` it was started from (`from`):
+   * `reach` walking to that spot (`ticks` spent so far), then `look` checking `spots` in order
+   * (`spot` is the next; `peek` ticks left looking at it, -1 until it gets there) with `ticks` left of the look-around.
+   * `done` once the look-around is over; a new sight or sound of the player clears it.
+   */
+  search?: GuardSearch | null;
+}
+
+/** A hiding place a searching guard checks: where it stands (car frame) and the ways it looks from there. */
+export interface SearchSpot { car: number; x: number; y: number; looks: [number, number][] }
+
+export interface GuardSearch {
+  from: { car: number; x: number; y: number; roof: boolean };
+  phase: 'reach' | 'look';
+  ticks: number;
+  spots: SearchSpot[];
+  spot: number;
+  peek: number;
+  done: boolean;
 }
 
 export interface PersistentState { wantedLevel: number; bank: number; lifetimeEarned: number }
@@ -377,8 +422,12 @@ export interface PlayerRunState {
   searchLatched: boolean;
   /** Crouching aboard (C): slower, quieter, hidden behind cover. Cleared on leaving the train. */
   crouched: boolean;
-  /** Climbing a ladder of car `car`'s `end` (sneaking PR 3): ticks left, then on the roof (`to: 'roof'`) or the platform. */
-  climb: { ticks: number; car: number; end: CarEnd; to: 'roof' | 'deck' } | null;
+  /** Climbing a ladder of car `car`'s `end` (sneaking PR 3), or its roof hatch (`end: 'hatch'`): ticks left, then on the roof (`to: 'roof'`) or the deck. */
+  climb: { ticks: number; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck' } | null;
+  /** Distraction rocks thrown this run (G, `verbs.throw.perRun` each run). */
+  throwsUsed: number;
+  /** Ticks left of the noise of a whistle for the horse (`ai.noise.whistleRadiusTiles`). */
+  whistleTicks: number;
   /** In the air after a roof jump: ticks left, and the step per tick in the takeoff car's frame. */
   air: { ticks: number; vx: number; vy: number } | null;
   /** Slipping on a roof on a curve: sliding toward side `dir` (car-frame y) until leaned against for `outside.roof.slip.leanSec`. */
@@ -423,6 +472,12 @@ export interface RunState {
    * where the train is each tick, and heat does not speed it up.
    */
   clockTo?: string;
+  /**
+   * Town law: the town whose lawmen are boarding or aboard this train. `boardAt`: where each steps on, as
+   * a share along the guarded cars, or `LAW_FROM_BACK` (-1) for one who steps on at the back and walks forward (`townLaw.boardAt` plus the heat band's extras, fixed when the law
+   * arrived); `boarded`: which of them have stepped on (or were already off when the run began).
+   */
+  law?: { town: string; boardAt: number[]; boarded: boolean[]; outsideTicks?: number };
   /** Ticks expiry has waited in the grace window so far (U3), up to `countdown.graceTicks`. */
   graceTicks: number;
   /** Times a guard threw the player off this run; each adds `wanted.perThrowOff` at the run's end. */
@@ -438,6 +493,8 @@ export interface RunState {
   guards: GuardState[];
   /** The riderless horse while the player is aboard (U4). */
   horse: HorseCall;
+  /** Cars of the committed train with a roof hatch (`outside.roof.hatch`), fixed at commit. */
+  hatchCars: number[];
 }
 
 /** The extraction horse's state, in the run so a snapshot resumes it mid-extraction. */
@@ -514,6 +571,8 @@ export interface PlayerState {
   commitTimer: { trainId: string; ticks: number } | null;
   /** The train an in-place cancel or an extraction just left: only E commits to it until the rider leaves its commit range. */
   commitHold: string | null;
+  /** The train whose commit prompt Esc declined (Devlin, 2026-12-11): held like `commitHold`, and the prompt hides until you ride out of range. */
+  commitDeclined?: string;
   /**
    * Runs cancelled in place, one per train: committing to that train again picks up where it
    * left off, so Esc cannot reset the clock or reroll the meter. Cleared when a run ends any other way (Esc aboard, quick retry, escape, death, expiry).
@@ -679,6 +738,13 @@ export interface SimConfig {
       unstick: 'reroute' | 'off';
     };
     countdown: { enabled: boolean; startsAt: 'commit' | 'boarding'; scale: number; graceTicks: number; trainClock: 'fixed-countdown' | 'next-town'; lineClock?: 'town' | 'fixed'; townClock?: { enabled: boolean; from: 'engine' | 'last-car'; minTicks: number; near: 'skip' | 'refuse' } };
+    /** Town limits, yard speed and lawmen (see the game.json schema). Absent or off: towns end the run as G6 shipped. */
+    townLaw?: {
+      enabled: boolean; limitsBeforeTiles: number; limitsAfterTiles: number; yardTailTiles: number; yardSpeedTilesPerTick: number;
+      easeTiles?: number; walkTilesPerTick?: number; outsideSeenTicks?: number; quietAfterTicks?: number;
+      boardAt: readonly number[]; boardAtByHeatBand: readonly (readonly number[])[]; fromBackByHeatBand?: readonly number[]; pauseTicks: number; catchEndsRun: boolean;
+      witness: { heatShare: number }; promptOnlyInLimits: boolean;
+    };
     heat: {
       maxHeat: number;
       /** Low / mid / high band edges as shares of maxHeat. */
@@ -746,7 +812,9 @@ export interface SimConfig {
       sight: { rangeTiles: number; ledgeRangeTiles: number; coneCos: number; crouchCoverMin: number };
       /** `searchRadiusTiles`: how far searching loot (holding E on a slot, hidden or not) carries, crouched or not. */
       /** `stumbleRadiusTiles`: how far the stumble after a good landing carries, moving or not (Devlin, 2026-10-20: loud, like running). */
-      noise: { walkRadiusTiles: number; runRadiusTiles: number; crouchRadiusTiles: number; searchRadiusTiles: number; stumbleRadiusTiles: number };
+      noise: { walkRadiusTiles: number; runRadiusTiles: number; crouchRadiusTiles: number; searchRadiusTiles: number; stumbleRadiusTiles: number; whistleRadiusTiles: number; whistleTicks: number };
+      /** Guards no faster than the player could go (`ai.matchPlayerSpeed`). */
+      matchPlayerSpeed: { outside: boolean; inside: boolean; scale: number };
       alertAfterTicks: number;
       calmTicks: number;
       alertCalmTicks: number;
@@ -770,6 +838,11 @@ export interface SimConfig {
       };
       /** A guard that went alert: more in-car sight and hearing for the rest of the run. */
       guardMemory: { enabled: boolean; sightBonusTiles: number; hearingScale: number };
+      /** Searching where a guard lost you: see `searchStep`. */
+      search: {
+        enabled: boolean; whenSuspicious: boolean; distractions: boolean; lookAroundTicks: number; reachTimeoutTicks: number; radiusTiles: number; maxSpots: number;
+        peekTicks: number; afterSearch: 'stand' | 'sweep'; sweepTurnRateCosPerTick: number; sweepTurnRateSinPerTick: number; sweepTicks: number; speedTilesPerTick: number; places: { doors: boolean; gaps: boolean; cover: boolean };
+      };
       /** Rounds between cars, the defaults a train type's `guards.rounds` can override; see `RoundsConfig`. */
       rounds: RoundsConfig & { pauseTicks: number; walkerSpeedTilesPerTick: number };
       /** Guards stop to talk when one on rounds meets another: see `startTalk`. */
@@ -801,10 +874,10 @@ export interface SimConfig {
     };
     trains: Readonly<Record<string, TrainDef>>;
     trainMix: { mode: 'map' | 'all-mail' | 'mixed' | 'mostly-blank'; mailTrain: string; blankTrain: string; trainCount: number; blankShare: number };
-    carry: { limitEnabled: boolean; slowdownEnabled: boolean; maxWeight: number; maxItems: number; slowdownFromWeight: number; minSpeedScale: number };
-    verbs: { search: { searchTimeTicks: number; hiddenSearchTimeTicks: number; timeScale: number; walkSpeedScale: number; cancelRangeTiles: number; reachTiles: number; hiddenLoot: boolean } };
+    carry: { limitEnabled: boolean; slowdownEnabled: boolean; maxWeight: number; maxItems: number; slowdownFromWeight: number; minSpeedScale: number; prizeSpeedScale: number };
+    verbs: { search: { searchTimeTicks: number; hiddenSearchTimeTicks: number; timeScale: number; walkSpeedScale: number; cancelRangeTiles: number; reachTiles: number; hiddenLoot: boolean }; throw: { perRun: number; rangeTiles: number; noiseRadiusTiles: number; checkTicks: number; overFurniture: boolean } };
     /** Scales every train's loot density (a balance knob, like countdown.scale). */
-    loot: { densityScale: number };
+    loot: { densityScale: number; prizePlacement: 'any' | 'guarded'; prize: { searchTimeScale: number; searchNoiseTiles: number } };
     cellTypes: readonly CellTypeDef[];
     items: Readonly<Record<string, ItemDef>>;
     lootTables: Readonly<Record<string, LootTableDef>>;
@@ -843,6 +916,8 @@ export interface RoofConfig {
   jump: { airTicks: number; pushTiles: number; liftTiles: number };
   fallAlert: { enabled: boolean; cars: number; checkTicks: number; landedCar: boolean };
   slip: { enabled: boolean; thresholdTilesPerSec2: number; slideTilesPerTick: number; leanTicks: number; cooldownTicks: number; guards: boolean; guardCatchTicks: number };
+  /** Roof hatches (core loop PR): which cars have one, how long going through takes, and E's reach. */
+  hatch: { cars: 'prize' | 'all' | 'none'; share: number; climbTicks: number; reachTiles: number };
 }
 
 export interface TrainDef {

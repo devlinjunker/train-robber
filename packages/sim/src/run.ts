@@ -15,10 +15,11 @@ import { generateGuards } from './world/guards';
 import { carriedValue } from './world/loot';
 import type { WorldMap } from './world/map';
 import { WORLD_FRAME, parseCarFrame, playerSpace, trainCars, walkerFits, type WorldModel } from './world/separate';
-import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, trainLengthOf, trainSpeed, unpinTrain } from './world/trains';
+import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, trainLengthOf, trainSpeedNow, unpinTrain } from './world/trains';
 import { carToWorld } from './world/separate';
 import { trackAt } from './world/track';
-import { freshRoofState } from './world/roof';
+import { freshRoofState, hatchCars } from './world/roof';
+import { lawAtCommit, lawmanCatchEndsRun, trainInTownLimits } from './rules/law';
 
 export interface RunCtx {
   state: GameState;
@@ -66,6 +67,7 @@ export function autoCommitSystem(ctx: RunCtx): void {
     // The train left by an in-place cancel only commits again on E until the rider leaves its range.
     if (p.commitHold && (state.run || !state.world.trains.some((t) => t.id === p.commitHold)
       || distanceToTrain(state, map, config, p.commitHold, horseOf(state, p).x, horseOf(state, p).y) > rangeTiles)) p.commitHold = null;
+    if (p.commitDeclined && p.commitHold !== p.commitDeclined) delete p.commitDeclined;
     const run = state.run;
     const canSwitch = !!run && !!promptSwitch && !!run.players[p.id] && (run.phase === 'approach' || run.phase === 'boarding');
     if (run && !canSwitch) { p.commitTimer = null; continue; }
@@ -78,6 +80,8 @@ export function autoCommitSystem(ctx: RunCtx): void {
     if (!target || d > rangeTiles || !closer) { p.commitTimer = null; continue; }
     p.commitTimer = p.commitTimer?.trainId === target ? { trainId: target, ticks: p.commitTimer.ticks + 1 } : { trainId: target, ticks: 1 };
     if (!run && p.commitHold === target) continue;
+    // Town law: inside a town's limits the prompt waits for E (`townLaw.promptOnlyInLimits`).
+    if (!run && config.values.townLaw?.promptOnlyInLimits && trainInTownLimits(map, config, state.world.trains.find((t) => t.id === target)!)) continue;
     const sec = run ? switchTimerSec : timerSec;
     const timerUp = sec != null && p.commitTimer.ticks >= Math.max(1, Math.round(sec * config.values.sim.tickRateHz));
     const close = closeRangeTiles != null && d <= closeRangeTiles;
@@ -107,7 +111,7 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   state.rng = seedRng(runSeed(state.seed, state.runCount));
   const rp = {
     meter: { phase: 0, zoneCentre: 0 }, boardingAttempts: 0, stumbleTicks: 0,
-    carried: [], search: null, searchLatched: false, crouched: false, ...freshRoofState(),
+    carried: [], search: null, searchLatched: false, crouched: false, throwsUsed: 0, whistleTicks: 0, ...freshRoofState(),
   };
   // A health bar per run refills at every commit; a day's bar carries on (Devlin, 2026-10-28).
   if (config.values.health.scope === 'run') p.health = config.values.health.max;
@@ -120,12 +124,11 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   const countdownSec = towards ? towards.sec : runCountdownSec(config, train.type);
   // Run generation: the train's layouts were picked for this run number; fill its loot slots,
   // then place its guards on the layouts' guard spawns.
-  const loot = generateLoot(state, config, train);
-  const guards = generateGuards(state, config, train);
+  const { loot, guards } = generateRunContents(state, config, train);
   state.run = {
     runNumber: state.runCount, startedTick: state.tick, trainId: id, phase: 'approach',
     countdownSec, countdownTotalSec: countdownSec, clockRunning: cd.enabled && cd.startsAt === 'commit', ...(towards ? { clockTo: towards.to } : {}), graceTicks: 0, thrownOffs: 0,
-    heat: 0, players: { [p.id]: rp }, loot, nextLootId: loot.length, guards, horse: freshHorseCall(),
+    heat: 0, players: { [p.id]: rp }, loot, nextLootId: loot.length, guards, horse: freshHorseCall(), hatchCars: hatchCars(config, train, loot, runSeed(state.seed, state.runCount)),
   };
   // Back on a train left by an in-place cancel: the clock, heat, health and meter carry on.
   const resume = p.resumeRuns.find((r) => r.trainId === id);
@@ -138,12 +141,27 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
     Object.assign(rp, { meter: { ...resume.meter }, boardingAttempts: resume.boardingAttempts });
     if (config.values.health.scope === 'run') p.health = resume.health;
   }
+  // Town law: a train in town may have lawmen boarding or aboard, and boarding in a town is witnessed.
+  lawAtCommit(ctx, state.run, train);
   ctx.emit({
     type: 'RunStarted', tick: state.tick, player: p.id, runNumber: state.runCount, trainId: id,
     countdownSec: cd.enabled ? state.run.countdownSec : null, wantedLevel: runWantedLevel(state, config), day: p.day, ...(resume ? { resumed: true as const } : {}),
     ...(isPractice(config) ? { practice: true as const } : {}),
   });
   ctx.emit({ type: 'RunPhaseChanged', tick: state.tick, player: p.id, from: 'idle', to: 'approach' });
+}
+
+/**
+ * A train's loot and guards for a run. Normally loot first, then guards (so old seeds keep their
+ * loot); with `loot.prizePlacement: guarded` the guards come first so prizes can go where they are.
+ */
+function generateRunContents(state: GameState, config: SimConfig, train: TrainState): { loot: RunState['loot']; guards: RunState['guards'] } {
+  if (config.values.loot.prizePlacement === 'guarded') {
+    const guards = generateGuards(state, config, train);
+    return { loot: generateLoot(state, config, train, guards), guards };
+  }
+  const loot = generateLoot(state, config, train);
+  return { loot, guards: generateGuards(state, config, train) };
 }
 
 /**
@@ -167,9 +185,13 @@ export function switchTrain(ctx: RunCtx, p: PlayerState, trainId: string | undef
   // Loot and guards come from the train's own layouts, so the new train gets its own; what the
   // player already carries (after being thrown off another train) stays with them.
   const train = state.world.trains.find((t) => t.id === id)!;
-  run.loot = generateLoot(state, config, train);
+  const made = generateRunContents(state, config, train);
+  run.loot = made.loot;
   run.nextLootId = run.loot.length;
-  run.guards = generateGuards(state, config, train);
+  run.guards = made.guards;
+  run.hatchCars = hatchCars(config, train, made.loot, runSeed(state.seed, run.runNumber));
+  delete run.law;
+  lawAtCommit(ctx, run, train);
   ctx.emit({ type: 'TrainSwitched', tick: state.tick, player: p.id, from, to: id });
 }
 
@@ -446,7 +468,18 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
  */
 export function cancelRun(ctx: RunCtx, p: PlayerState): void {
   const phase = runPhase(ctx.state);
-  if (phase === 'idle' || phase === 'ended') return reject(ctx, p.id, 'cancelRun', 'no run');
+  // Esc on the commit prompt declines it (Devlin, 2026-12-11): that train only commits on E until you ride out of its range.
+  if (phase === 'idle') {
+    const h = horseOf(ctx.state, p);
+    const target = h.mode === 'physical' ? p.commitTimer?.trainId ?? commitTarget(ctx.state, ctx.map, ctx.config, h) : null;
+    if (!target) return reject(ctx, p.id, 'cancelRun', 'no run');
+    p.commitHold = target;
+    p.commitDeclined = target;
+    p.commitTimer = null;
+    ctx.emit({ type: 'CommitDeclined', tick: ctx.state.tick, player: p.id, trainId: target });
+    return;
+  }
+  if (phase === 'ended') return reject(ctx, p.id, 'cancelRun', 'no run');
   const run = ctx.state.run!;
   const left = run.trainId;
   const inPlace = phase !== 'aboard' && phase !== 'extracting' && ctx.config.values.commit.cancelInPlace;
@@ -652,7 +685,7 @@ export function startAboardSystem(ctx: RunCtx): void {
       // The horse alongside that door, matching the train's pace.
       const h = horseOf(state, p);
       const ox = ep.x - car.x, oy = ep.y - car.y, n = Math.sqrt(ox * ox + oy * oy) || 1;
-      const speed = trainSpeed(config, train.type);
+      const speed = trainSpeedNow(map, config, train);
       Object.assign(h, { x: ep.x + (ox / n) * 1.5, y: ep.y + (oy / n) * 1.5, hx: car.ux, hy: car.uy, speed, cruiseTarget: speed });
       startRun(ctx, p, train.id, 'startRun');
       if (state.run) landAboard(ctx, p, car.index, ep.id, 'perfect');
@@ -725,7 +758,7 @@ export function throwOff(ctx: RunCtx, p: PlayerState, guard: number | null, fall
   run.horse = freshHorseCall();
   remount(state, p, at.x, at.y, car.ux, car.uy);
   const h = horseOf(state, p);
-  h.speed = trainSpeed(config, train.type) * b.failure.horseSpeedScale;
+  h.speed = trainSpeedNow(map, config, train) * b.failure.horseSpeedScale;
   h.cruiseTarget = h.speed;
   h.stunTicks = b.failure.stunTicks;
   rp.search = null;
@@ -762,6 +795,8 @@ export function throwOff(ctx: RunCtx, p: PlayerState, guard: number | null, fall
   // ends here with `cashOut.shutDoorsEndRun`, banking what the guard left (`outcomePolicy.caught`; the throw itself adds
   // `wanted.perThrowOff`, at any run end). Otherwise the run goes on. A throw that kills is a death.
   if (guard !== null && p.health > 0 && train.doorsClosed && config.values.cashOut.shutDoorsEndRun) endRun(ctx, p, 'caught', false, carriedValue(config, rp.carried));
+  // Town law: caught by a lawman, the run ends `caught` (`townLaw.catchEndsRun`), keeping what he left you.
+  else if (guard !== null && state.run && state.run.phase !== 'ended' && lawmanCatchEndsRun(config, run.guards.find((g) => g.id === guard) ?? {}, p)) endRun(ctx, p, 'caught', false, carriedValue(config, rp.carried));
 }
 
 /**
