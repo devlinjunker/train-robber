@@ -3,7 +3,7 @@
 // the debug overlays.
 import { Container, Graphics, GraphicsContext } from 'pixi.js';
 import { carEntryPoints, carTemplate, HORSE_RADIUS, WALKER_RADIUS, type BoardingCheck, type BoardingState, type CarCatalog, type CarPose, type CellTypeDef, type SimConfig } from '@train-robber/sim';
-import type { MapDef, SceneryDef } from '@train-robber/config';
+import { townBuildingTiles, type MapDef, type SceneryDef } from '@train-robber/config';
 import { boxCorners, drawBox, groundEllipse, isoPoly, mix, shade, sidePanel, type Box } from './draw';
 import { drawIsoMapOverlay, drawTerrain } from './terrain';
 import { carHides, sliceSpans } from './occlusion';
@@ -64,6 +64,10 @@ export const CAR_HEIGHT = urlNumber('carHeight', 5, 1);
 const DOOR_TOP = Math.min(CAR_HEIGHT - 0.4, 2.6);
 const PLAYER_COLOUR = 0x6bd3ff;
 const GUARD_COLOUR = 0x2c3e66, GUARD_HAT_COLOUR = 0x1a1a22;
+/** Lawmen (town law): a long tan coat, a pale wide hat and a gold star, so they read apart from the train's guards. */
+/** A town platform's top, tiles (its building height in the town layout): where waiting lawmen stand. */
+const PLATFORM_TOP = 0.35;
+const LAWMAN_COLOUR = 0x8a6a3e, LAWMAN_HAT_COLOUR = 0xe2d6b4, STAR_COLOUR = 0xf2c230;
 const HORSE_COLOUR = 0x8a5a32, RIDER_COLOUR = 0x6bd3ff, MUDDY_LEGS = 0x3d2a18;
 /**
  * When a car hides the horse and rider (or you aboard), a round hole is cut through the cars in
@@ -143,6 +147,12 @@ export interface WorldSceneInput {
   boosting?: boolean;
   /** How far the player's footsteps carry aboard (a ring on the floor, or on the roof with `roof`), or null when silent. */
   noise?: { x: number; y: number; r: number; running: boolean; roof?: boolean } | null;
+  /** Roof hatches on the run's train (core loop PR), in world space with their car's axis; `open` when that car is drawn open (seen from inside). */
+  hatches?: readonly { x: number; y: number; ux: number; uy: number; open: boolean }[];
+  /** Aiming a rock: where it would land; `atMouse` false when the mouse is past its range. */
+  aim?: { x: number; y: number; atMouse: boolean } | null;
+  /** Where the last distraction rock landed, and seconds since, while its ring lasts. */
+  rock?: { x: number; y: number; age: number } | null;
   /** The nearest point on the run's train to the horse, for the stretched hole and the edge glow; null hides both. */
   gap?: { trainId: string; index: number; x: number; y: number; distance: number } | null;
   /** The box of world tiles on screen: scenery outside it is not drawn. */
@@ -166,6 +176,14 @@ export interface WorldSceneInput {
   /** Guards in a closed car you can see through its doorways, and their cones: drawn over the roof. */
   throughGuards?: readonly GuardView[];
   throughCones?: readonly ConeView[] | null;
+  /** Lawmen waiting on town platforms (town law, PR #92): where they stand and the way they face. */
+  platformLawmen?: readonly { x: number; y: number; fx: number; fy: number }[];
+  /**
+   * Cars you peek into through the end doors (`hud.peekNextCar`, Devlin's PR #68 playtest): the
+   * part from `along0` to `along1` (along the car from its centre toward the front) is drawn open,
+   * without its loot; the rest keeps its roof.
+   */
+  peeks?: readonly { trainId: string; index: number; along0: number; along1: number }[];
 }
 
 /** What the scene needs from the config once: car layouts, the cell catalog and items. */
@@ -177,6 +195,8 @@ export interface SceneContent {
   boostDust?: number;
   /** Stretch signs on an open line (hud.stretchSigns); drawn unless false. */
   stretchSigns?: boolean;
+  /** Town limits signs (town law): tiles before and after each town's platform; none when absent. */
+  townLimits?: { before: number; after: number } | null;
   /** Platforms, coupling and ledges round each car (outside.*); none when absent. */
   outside?: OutsideDims;
   /** Ladders up to the roofs (outside.roof.*); none when absent or off. */
@@ -242,7 +262,7 @@ function drawGapGlow(g: Graphics, car: CarPose, at: { x: number; y: number }, t:
 }
 
 /** One slice of a car: its box, the stretch of the car it covers, and whether it holds the car's real ends. */
-interface CarSlice { box: Box; along0: number; along1: number; first: boolean; last: boolean }
+interface CarSlice { box: Box; along0: number; along1: number; first: boolean; last: boolean; /** Draw the front chevron (default: `first`). */ chevron?: boolean }
 type DoorSpan = { side: 'left' | 'right'; a0: number; a1: number };
 
 /** Car slices turn in steps this fine (radians, half a degree) so their drawings can be cached. */
@@ -266,7 +286,7 @@ function drawSliceBody(g: Graphics | GraphicsContext, s: CarSlice, box: Box, col
     sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 0.55, 0.75, DOOR_BAR_COLOUR);
     sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 1.35, 1.55, DOOR_BAR_COLOUR);
   }
-  if (s.first) {
+  if (s.chevron ?? s.first) {
     // A pale chevron on the roof at the front, so the direction of travel reads at a glance.
     const b = box, lx = b.uy, ly = -b.ux, tip = b.halfLength - 0.2, back = tip - 1.4;
     gg.poly(isoPoly([
@@ -357,9 +377,16 @@ export function drawEye(g: Graphics, x: number, y: number, s = 1): void {
 
 /** A guard: a dark uniform turned the way it faces, a hat with a brim toward its face, and its shadow. */
 function drawGuard(g: Graphics, v: GuardView): void {
-  const z = figureZ(v.roof, v.climb);
+  const z = v.standZ ?? figureZ(v.roof, v.climb);
   if (v.climb == null) groundEllipse(g, v.x, v.y, WALKER_RADIUS, z).fill({ color: 0x000000, alpha: 0.3 });
-  drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, GUARD_COLOUR);
+  drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, v.law ? LAWMAN_COLOUR : GUARD_COLOUR);
+  if (v.law) {
+    // A wider brim, and the star on his chest toward the way he faces.
+    drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS + 0.22, halfWidth: WALKER_RADIUS + 0.12, z0: z + 1.6, z1: z + 1.68 }, LAWMAN_HAT_COLOUR);
+    drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS * 0.7, halfWidth: WALKER_RADIUS * 0.6, z0: z + 1.68, z1: z + 1.95 }, LAWMAN_HAT_COLOUR);
+    drawBox(g, { x: v.x + v.fx * (WALKER_RADIUS + 0.02), y: v.y + v.fy * (WALKER_RADIUS + 0.02), ux: v.fx, uy: v.fy, halfLength: 0.04, halfWidth: 0.12, z0: z + 1.1, z1: z + 1.3 }, STAR_COLOUR);
+    return;
+  }
   drawBox(g, { x: v.x + v.fx * 0.12, y: v.y + v.fy * 0.12, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS + 0.06, halfWidth: WALKER_RADIUS * 0.85, z0: z + 1.6, z1: z + 1.75 }, GUARD_HAT_COLOUR);
 }
 
@@ -409,7 +436,10 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   if (cover) ground.addChild(cover.layer, cover.simpleLayer);
   if (sceneryLayers) ground.addChild(sceneryLayers.ground);
   // Raised tiles get their spots and puddles from the height layer, on the slope.
-  const { layer: terrain, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles);
+  // Town buildings stand on blocked ground too (PR #92); the building is drawn there, on sand, not a boulder.
+  const townTiles = townBuildingTiles(map.towns ?? [], map.size.cols, map.size.rows);
+  const underBuilding = (x: number, y: number) => townTiles.has(y * map.size.cols + x);
+  const { layer: terrain, underTrack, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles, townTiles.size ? underBuilding : undefined);
   const shadows = new Graphics();
   const floors = new Graphics();
   const markers = new Graphics();
@@ -420,12 +450,13 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   mapOverlay.visible = false;
   // Forest tiles are blocked too, but draw as trees on forest floor, not boulders.
   const forest = scenery ? (x: number, y: number) => tiles.forest(x, y) : undefined;
+  const noBoulder = townTiles.size ? (x: number, y: number) => underBuilding(x, y) || (forest?.(x, y) ?? false) : forest;
   const heights = createHeightLayer(map, field, land, forest, region, groundHooks, tiles);
-  const rocks = createRocks(map, land, field, forest, region, sortedHooks, tiles);
+  const rocks = createRocks(map, land, field, noBoulder, region, sortedHooks, tiles);
   const mesas = createMesas(map, field, land, () => rocks.chunks, objects, lazyDraw, sortedHooks);
   const mud = createMud();
   // Towns (G6): the street and platforms flat under everything, the buildings sorted in `land`.
-  const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined, content.stretchSigns !== false);
+  const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined, content.stretchSigns !== false, content.townLimits ?? null);
   // The edge glow lies under the cars' platforms and ledges; cones, rings and the open car's floor over them.
   const glowG = new Graphics();
   // The ground and the land are each one container, so the graphics level can draw them at a lower
@@ -436,6 +467,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';
   groundBack.addChild(terrain, mapOverlay, mud.prints);
   landBack.addChild(towns.flat, land);
+  underTrack.addChild(towns.roads);
   if (towns.buildings.length) land.addChild(...towns.buildings);
   // What moves and the marks over it (cars, horse, figures, overdraw copies, cones, markers) are one
   // container too, with every mask they use, keeping their masks in one place (tried lowering it too; it saved little, Devlin, PR #83).
@@ -534,6 +566,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
     blocked: (x, y) => x >= 0 && y >= 0 && x < tiles.cols && y < tiles.rows && tiles.zone(x, y) === blockedZone,
     forest: (x, y) => tiles.forest(x, y),
     mesa: (x, y) => field.plateauOf(x, y) >= 0,
+    building: underBuilding,
   };
   const scene: WorldScene = {
     farDetailZoom: 0,
@@ -673,6 +706,43 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
           });
           return;
         }
+        const pk = input.peeks?.find((p) => p.trainId === car.trainId && p.index === car.index);
+        if (pk && pk.along1 - pk.along0 > 1e-3) {
+          // The open span touches the car's end nearer you; the rest keeps its roof, trimmed exactly
+          // at the edge so it shrinks smoothly as you walk (Devlin, PR #68: not slice by slice).
+          const hl = car.halfLength, openFront = pk.along1 >= hl - 1e-3;
+          const c0 = openFront ? -hl : pk.along1, c1 = openFront ? pk.along0 : hl;
+          {
+            drawInterior(floors, () => piece(), {
+              car, template: carTemplate(content.catalog, car.template), cellTypes: content.cellTypes, items: content.items,
+              loot: [], searching: null, inReach: null, timeSec: input.timeSec, openAlong: [pk.along0, pk.along1],
+            }, (b, boxColour) => {
+              const g = piece(false, false);
+              g.context = cached(`box|${b.halfLength}|${b.halfWidth}|${b.z1}|${boxColour}|${turn}`, (ctx) => drawBox(ctx as unknown as Graphics, { ...b, x: 0, y: 0, ux: Math.cos(turn * SLICE_ANGLE_STEP), uy: Math.sin(turn * SLICE_ANGLE_STEP) }, boxColour));
+              g.position.set(isoX(b.x, b.y), isoY(b.x, b.y));
+              return g;
+            });
+            for (const s of carSlices(car)) {
+              const a0 = Math.max(s.along0, c0), a1 = Math.min(s.along1, c1);
+              if (a1 - a0 < 1e-3) continue;
+              if (a0 === s.along0 && a1 === s.along1 && !(openFront ? a1 === c1 : a0 === c0)) {
+                // A whole closed slice away from the edge: its cached drawing.
+                const g = piece(hole !== null && sliceNearHole(s.box, hole), false);
+                g.context = sliceContext(car.template, s, colour, doors, shut);
+                g.position.set(isoX(s.box.x, s.box.y), isoY(s.box.x, s.box.y));
+                g.zIndex = depthOf(s.box.x, s.box.y);
+                continue;
+              }
+              // The slice at the edge, trimmed to the closed part, with a wall where it was cut.
+              const mid = (a0 + a1) / 2;
+              const box = { ...s.box, x: car.x + car.ux * mid, y: car.y + car.uy * mid, halfLength: (a1 - a0) / 2 };
+              const g = piece(hole !== null && sliceNearHole(box, hole));
+              drawSliceBody(g, { box, along0: a0, along1: a1, first: openFront ? true : s.first, last: openFront ? s.last : true, chevron: s.first && a1 === s.along1 }, box, colour, doors, shut);
+              g.zIndex = depthOf(box.x, box.y);
+            }
+            return;
+          }
+        }
         for (const s of carSlices(car)) {
           // Only slices that reach the hole get it: each masked slice is an extra stencil pass.
           const glowing = gap !== null && gapCar === car && glow > 0;
@@ -735,11 +805,37 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       // How far your footsteps carry: a guard inside the ring hears you (on the roof, drawn on it further down).
       const n = input.noise;
       if (n && !n.roof) groundEllipse(floors, n.x, n.y, n.r, 0.07).stroke({ width: 1.5, color: 0xffffff, alpha: n.running ? 0.45 : 0.2 });
+      // Roof hatches: a square of light on the floor under one, a dark trapdoor on the roof above.
+      for (const h of input.hatches ?? []) {
+        const sq = (half: number) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [h.x + (a! * h.ux - b! * h.uy) * half, h.y + (a! * h.uy + b! * h.ux) * half] as const);
+        if (h.open) { floors.poly(isoPoly(sq(0.5), 0.04)).fill({ color: 0xfff1c0, alpha: 0.35 }).stroke({ width: 1, color: 0xfff1c0, alpha: 0.6 }); continue; }
+        const g = piece();
+        g.poly(isoPoly(sq(0.45), CAR_HEIGHT + 0.02)).fill(0x2a1c12).stroke({ width: 1.5, color: 0xd8c39a, alpha: 0.9 });
+        g.zIndex = depthOf(h.x, h.y) + ROOF_DEPTH_BIAS - 1;
+      }
+      // Aiming: a crosshair ring where a click would land the rock (dimmer when capped at its range).
+      if (input.aim) {
+        const a = input.aim;
+        groundEllipse(floors, a.x, a.y, 0.45, 0.06).stroke({ width: 2, color: 0xffd060, alpha: a.atMouse ? 0.95 : 0.5 });
+        groundEllipse(floors, a.x, a.y, 0.08, 0.06).fill({ color: 0xffd060, alpha: a.atMouse ? 0.95 : 0.5 });
+      }
+      // A thrown rock: a ring spreading out where it landed.
+      const rock = input.rock;
+      if (rock && rock.age < 1.2) {
+        const t = rock.age / 1.2;
+        groundEllipse(floors, rock.x, rock.y, 0.3 + 2.5 * t, 0.06).stroke({ width: 3, color: 0xffd060, alpha: 1 - 0.8 * t });
+        groundEllipse(floors, rock.x, rock.y, 0.15, 0.06).fill({ color: 0x8a8a8a, alpha: 1 - t * 0.5 });
+      }
       const guardsShown = input.guards ?? [];
       for (const v of guardsShown) {
         const g = piece();
         drawGuard(g, v);
         g.zIndex = depthOf(v.x, v.y) + (figureZ(v.roof, v.climb) > CAR_HEIGHT / 2 ? ROOF_DEPTH_BIAS : 0);
+      }
+      for (const l of input.platformLawmen ?? []) {
+        const g = piece();
+        drawGuard(g, { id: -1, car: -1, x: l.x, y: l.y, fx: l.fx, fy: l.fy, state: 'unaware', heard: false, searching: false, roof: false, climb: null, remembers: false, law: true, standZ: PLATFORM_TOP });
+        g.zIndex = depthOf(l.x, l.y);
       }
 
       // The horse: a body box along its heading, a head, and the rider on top.
