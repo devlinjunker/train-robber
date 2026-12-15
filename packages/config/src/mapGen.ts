@@ -225,6 +225,22 @@ export const MapGenSchema = z.object({
         .refine((w) => w.halt + w.village + w.town > 0, 'one size needs a weight above 0'),
       /** Add a town off each end of the line, where trains set out from and arrive (G6). */
       endTowns: z.boolean(),
+      /**
+       * Outskirts (Devlin, PR #92: towns felt small inside their limits): small flat lots along the
+       * track either side of the clearing, each with a shack, a corral or both. `lots`: how many per
+       * town; `alongTiles`: how far before (negative) and after the town's middle along the track they
+       * may sit; `outTiles`: how far past the clearing's gap from the track; `farSideShare`: the share
+       * on the other side of the track. Absent: no outskirts.
+       */
+      /** Town buildings (all but the platform) are blocked ground you can run into (PR #92). false: view only, as G6 shipped. Absent: true. */
+      solidBuildings: z.boolean().optional(),
+      outskirts: z.object({
+        lots: range(z.number().int().min(0).max(12)),
+        alongTiles: range(z.number()),
+        outTiles: range(z.number().min(0)),
+        lotRadiusTiles: z.number().min(3).max(20),
+        farSideShare: unit,
+      }).strict().optional(),
     }).strict(),
   }).strict(),
 }).strict();

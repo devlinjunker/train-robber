@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "town-quiet",
+  "title": "Quiet window after each train",
+  "question": "The timetable now keeps each town empty for 60 s after a train clears it (its engine 200 tiles past the far sign), moving the whole 1,400 ± 100 gap range up as far as that needs, so gaps still vary. Does a town give you time after you hop off and ride through, without the line feeling empty? Compare 45 s, 90 s and no quiet window.",
+  "pr": 92,
+  "base": {
+    "map": "line"
+  },
+  "setups": [
+    {
+      "id": "default",
+      "name": "60 s quiet (default)"
+    },
+    {
+      "id": "quiet-45",
+      "name": "45 s quiet",
+      "set": {
+        "townLaw.quietAfterSec": 45
+      }
+    },
+    {
+      "id": "quiet-90",
+      "name": "90 s quiet",
+      "set": {
+        "townLaw.quietAfterSec": 90
+      }
+    },
+    {
+      "id": "quiet-off",
+      "name": "No quiet window (gap only)",
+      "set": {
+        "townLaw.quietAfterSec": 0
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "length",
+    "lootCarried",
+    "banked",
+    "spotted",
+    "thrownOff"
+  ]
+}

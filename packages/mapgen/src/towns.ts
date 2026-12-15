@@ -52,6 +52,8 @@ const STREET: Record<TownSize, { lots: [number, number]; kinds: readonly TownBui
 const BUILDING_SIZE: Record<TownBuildingKind, [number, number, number]> = {
   station: [8, 4.5, 3], platform: [0, 2, 0.35], 'water-tower': [2.2, 2.2, 5.5],
   house: [4, 4, 2.4], store: [6, 5, 3], saloon: [7, 6, 3.6], church: [5, 8, 4.2], stable: [6, 5, 2.6],
+  shack: [3, 3, 2.1], corral: [7, 5, 1.2], windmill: [2, 2, 6.5], cemetery: [7, 5, 0.9], 'stock-pen': [6, 4, 1.3],
+  haystack: [2.2, 2.2, 1.6], wagon: [3, 1.6, 1.4],
 };
 
 /**
@@ -120,6 +122,36 @@ export function townLayout(r: Rng, size: TownSize, spot: TownSpot, ux: number, u
   return out;
 }
 
+/** What can stand on an outskirts lot: [kind, along, across] in tiles from the lot's middle, and how often each set comes up. */
+const LOT_SETS: readonly { weight: number; parts: readonly [TownBuildingKind, number, number][] }[] = [
+  { weight: 3, parts: [['shack', 0, 0]] },
+  { weight: 2, parts: [['corral', 0, 0]] },
+  { weight: 3, parts: [['corral', -2.3, 0], ['shack', 3.6, 0]] },
+  { weight: 2, parts: [['windmill', -2, 0], ['haystack', 2, 1.2]] },
+  { weight: 1, parts: [['cemetery', 0, 0]] },
+  { weight: 2, parts: [['shack', -2, 0], ['wagon', 3, 0.8]] },
+  { weight: 2, parts: [['haystack', -2, -1], ['haystack', 0.6, 1.4], ['wagon', 3.5, -1]] },
+  { weight: 2, parts: [['stock-pen', 0, 0], ['haystack', 4.4, 0]] },
+];
+
+/**
+ * One outskirts lot (Devlin, PR #92: more kinds, rounds 2 and 3): a set from `LOT_SETS` (a shack,
+ * a corral, a windmill with hay, a cemetery, a wagon, a stock pen...), lined up with the track
+ * (`ux`, `uy`), each piece turned end for end at random, inside the lot's flat disc.
+ */
+function outskirtLot(r: Rng, lot: { x: number; y: number }, ux: number, uy: number): TownBuilding[] {
+  const total = LOT_SETS.reduce((n, l) => n + l.weight, 0);
+  let u = r.next() * total;
+  const set = LOT_SETS.find((l) => (u -= l.weight) < 0) ?? LOT_SETS[0]!;
+  const flip = r.next() < 0.5 ? 1 : -1;
+  const ox = -uy, oy = ux;
+  return set.parts.map(([kind, along, across]) => {
+    const [l, w, h] = BUILDING_SIZE[kind];
+    const a = along * flip;
+    return { kind, x: r4(lot.x + ux * a + ox * across), y: r4(lot.y + uy * a + oy * across), ux: r4(ux), uy: r4(uy), halfLength: r4(l / 2), halfWidth: r4(w / 2), heightTiles: h };
+  });
+}
+
 /**
  * The towns of an open line, east-facing (generate.ts mirrors them for `direction: west`): each spot
  * becomes a town in place, and with `endTowns` a town is added off each end of the line, at its
@@ -135,11 +167,18 @@ export function lineTowns(seed: string, spots: readonly TownSpot[], track: Track
     towns.push({ id: 'line-start', name: named(0), size: 'town', route: route.id, d: 0, x: route.samples.x[0]!, y: route.samples.y[0]!, side: 1, radiusTiles: 0, end: 'start', layout: [] });
   }
   for (const spot of spots) {
+    const { lots, roads, ...rest } = spot;
+    const place = { ...rest };
+    delete place.reachTiles;
     const r = rng(`${seed}/town/${spot.d}`);
     const size = townSize(r, s.sizeWeights);
     const i = Math.round(spot.d / route.spacing);
     const tg = tangents[i]!;
-    towns.push({ ...spot, name: named(spot.d), size, layout: townLayout(r, size, spot, tg.x, tg.y, s.gapTiles) });
+    const outskirts = (lots ?? []).flatMap((lot, k) => {
+      const j = Math.max(0, Math.min(tangents.length - 1, Math.round((spot.d + lot.along) / route.spacing)));
+      return outskirtLot(rng(`${seed}/outskirt-lot/${spot.d}/${k}`), lot, tangents[j]!.x, tangents[j]!.y);
+    });
+    towns.push({ ...place, name: named(spot.d), size, layout: [...townLayout(r, size, spot, tg.x, tg.y, s.gapTiles), ...outskirts], ...(roads ? { roads } : {}) });
   }
   if (s.endTowns) {
     towns.push({ id: 'line-end', name: named(route.length), size: 'town', route: route.id, d: route.length, x: route.samples.x[last]!, y: route.samples.y[last]!, side: 1, radiusTiles: 0, end: 'end', layout: [] });
