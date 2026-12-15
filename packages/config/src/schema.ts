@@ -758,6 +758,26 @@ export const GameSchema = z.object({
       /** Extra acceleration toward the raised top speed during the burst, on top of the throttle. */
       accelTilesPerSec2: positive,
     }).strict(),
+    /**
+     * The ridden horse shies from rocks, trees and walls ahead (Devlin, 2026-12-14): it reins in hard
+     * and veers toward the clearer side, so running into them is rare and soft. Trains are not avoided.
+     */
+    shy: z.object({
+      /** The horse shies at all. */
+      enabled: z.boolean(),
+      /** It also turns toward the clearer side, not just slows. */
+      steer: z.boolean(),
+      /** While steering away it turns this many ticks' worth of its normal turn rate each tick (on top of the rider's own steering). */
+      turnTicks: z.number().int().min(0),
+      /** It looks this far ahead, in seconds of travel at its speed. */
+      lookaheadSec: z.number().min(0),
+      /** ...and at least this many tiles. */
+      minLookTiles: z.number().min(0),
+      /** It reins in to this speed; slower than this it does not shy, so you can walk right up to a rock. */
+      safeSpeedTilesPerSec: z.number().min(0),
+      /** How hard it reins in. */
+      brakeTilesPerSec2: positive,
+    }).strict(),
   }).strict(),
   /**
    * Outside the cars (sneaking PR 2): end platforms, the coupling between them and side ledges.
