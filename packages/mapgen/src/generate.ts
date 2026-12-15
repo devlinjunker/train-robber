@@ -7,7 +7,7 @@
 // noise, kept off the cars and out of the open riding lane -> elevation (view only, but cliffs
 // block, so it is deterministic too) -> player spawn -> scenery.
 import {
-  CHUNK_TILES, MapDefSchema, type MapTheme, SCENERY_KINDS, SceneryDefSchema, ZONES,
+  CHUNK_TILES, MapDefSchema, townBuildingTiles, type MapTheme, SCENERY_KINDS, SceneryDefSchema, ZONES,
   type MapChunk, type MapChunks, type MapDef, type MapGenSettings, type Route, type SceneryDef,
 } from '@train-robber/config';
 import { hashString, rng } from './dmath';
@@ -26,9 +26,10 @@ export const LINE_MAP_ID = 'line';
  * Bump when a change makes the same seed and settings give a different open line. 3 (G6): towns
  * got names, sizes, buildings and a town off each end; every tile, route and marker is unchanged.
  * 4 (G10a): the line is cut into named stretches. 5: shorter stretches, fewer flats, denser timber,
- * and the stretch into each town is open flats (towns placed first).
+ * and the stretch into each town is open flats (towns placed first). 6 (PR #92): towns get outskirts
+ * (shacks, corrals, windmills, cemeteries, stock pens, hay and wagons on flat lots along the track), and town buildings are blocked ground.
  */
-export const LINE_GENERATOR_VERSION = 5;
+export const LINE_GENERATOR_VERSION = 6;
 
 export interface GeneratedMap {
   /** On an open line, `terrain` builds any chunk of it on demand. */
@@ -275,6 +276,8 @@ export function generateLine(seed: string, given: MapGenSettings, opts: { whole?
   const route = west ? mirrorRoute(track.route, cols) : track.route;
   // Towns get their names, sizes and buildings from the east line, then are mirrored with it.
   const eastTowns = lineTowns(seed, plan.towns, track, l.towns);
+  // Their buildings are solid ground (Devlin, PR #92), on the east line's tiles like everything else.
+  if (l.towns.solidBuildings !== false) plan.townTiles = townBuildingTiles(eastTowns, cols, rows);
   const towns = west ? eastTowns.map((t) => mirrorTown(t, cols)) : eastTowns;
   const playerSpawn = west ? { x: mx(plan.playerSpawn.x), y: plan.playerSpawn.y } : plan.playerSpawn;
   const bridges = west ? plan.bridges.map((b) => ({ ...b, x: r4(cols - b.x - b.w) })) : plan.bridges;
@@ -330,7 +333,7 @@ function lineStretches(plan: WorldPlan, routeId: string, west: boolean): NonNull
 /** A town mirrored x to cols - x with the line: its side of the track and its buildings flip too. */
 function mirrorTown(t: Town, cols: number): Town {
   const mx = (x: number) => r4(cols - x);
-  return { ...t, x: mx(t.x), side: (t.side === 1 ? -1 : 1) as 1 | -1, layout: t.layout.map((b) => ({ ...b, x: mx(b.x), ux: r6(-b.ux) + 0 })) };
+  return { ...t, x: mx(t.x), side: (t.side === 1 ? -1 : 1) as 1 | -1, layout: t.layout.map((b) => ({ ...b, x: mx(b.x), ux: r6(-b.ux) + 0 })), ...(t.roads ? { roads: t.roads.map((r) => r.map((q) => ({ x: mx(q.x), y: q.y }))) } : {}) };
 }
 
 /** The route mirrored x to cols - x; it keeps its direction of travel, so it now runs west. */

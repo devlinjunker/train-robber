@@ -3,7 +3,7 @@
 // the debug overlays.
 import { Container, Graphics, GraphicsContext } from 'pixi.js';
 import { carEntryPoints, carTemplate, HORSE_RADIUS, WALKER_RADIUS, type BoardingCheck, type BoardingState, type CarCatalog, type CarPose, type CellTypeDef, type SimConfig } from '@train-robber/sim';
-import type { MapDef, SceneryDef } from '@train-robber/config';
+import { townBuildingTiles, type MapDef, type SceneryDef } from '@train-robber/config';
 import { boxCorners, drawBox, groundEllipse, isoPoly, mix, shade, sidePanel, type Box } from './draw';
 import { drawIsoMapOverlay, drawTerrain } from './terrain';
 import { carHides, sliceSpans } from './occlusion';
@@ -64,6 +64,10 @@ export const CAR_HEIGHT = urlNumber('carHeight', 5, 1);
 const DOOR_TOP = Math.min(CAR_HEIGHT - 0.4, 2.6);
 const PLAYER_COLOUR = 0x6bd3ff;
 const GUARD_COLOUR = 0x2c3e66, GUARD_HAT_COLOUR = 0x1a1a22;
+/** Lawmen (town law): a long tan coat, a pale wide hat and a gold star, so they read apart from the train's guards. */
+/** A town platform's top, tiles (its building height in the town layout): where waiting lawmen stand. */
+const PLATFORM_TOP = 0.35;
+const LAWMAN_COLOUR = 0x8a6a3e, LAWMAN_HAT_COLOUR = 0xe2d6b4, STAR_COLOUR = 0xf2c230;
 const HORSE_COLOUR = 0x8a5a32, RIDER_COLOUR = 0x6bd3ff, MUDDY_LEGS = 0x3d2a18;
 /**
  * When a car hides the horse and rider (or you aboard), a round hole is cut through the cars in
@@ -172,6 +176,8 @@ export interface WorldSceneInput {
   /** Guards in a closed car you can see through its doorways, and their cones: drawn over the roof. */
   throughGuards?: readonly GuardView[];
   throughCones?: readonly ConeView[] | null;
+  /** Lawmen waiting on town platforms (town law, PR #92): where they stand and the way they face. */
+  platformLawmen?: readonly { x: number; y: number; fx: number; fy: number }[];
   /**
    * Cars you peek into through the end doors (`hud.peekNextCar`, Devlin's PR #68 playtest): the
    * part from `along0` to `along1` (along the car from its centre toward the front) is drawn open,
@@ -189,6 +195,8 @@ export interface SceneContent {
   boostDust?: number;
   /** Stretch signs on an open line (hud.stretchSigns); drawn unless false. */
   stretchSigns?: boolean;
+  /** Town limits signs (town law): tiles before and after each town's platform; none when absent. */
+  townLimits?: { before: number; after: number } | null;
   /** Platforms, coupling and ledges round each car (outside.*); none when absent. */
   outside?: OutsideDims;
   /** Ladders up to the roofs (outside.roof.*); none when absent or off. */
@@ -369,9 +377,16 @@ export function drawEye(g: Graphics, x: number, y: number, s = 1): void {
 
 /** A guard: a dark uniform turned the way it faces, a hat with a brim toward its face, and its shadow. */
 function drawGuard(g: Graphics, v: GuardView): void {
-  const z = figureZ(v.roof, v.climb);
+  const z = v.standZ ?? figureZ(v.roof, v.climb);
   if (v.climb == null) groundEllipse(g, v.x, v.y, WALKER_RADIUS, z).fill({ color: 0x000000, alpha: 0.3 });
-  drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, GUARD_COLOUR);
+  drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, v.law ? LAWMAN_COLOUR : GUARD_COLOUR);
+  if (v.law) {
+    // A wider brim, and the star on his chest toward the way he faces.
+    drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS + 0.22, halfWidth: WALKER_RADIUS + 0.12, z0: z + 1.6, z1: z + 1.68 }, LAWMAN_HAT_COLOUR);
+    drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS * 0.7, halfWidth: WALKER_RADIUS * 0.6, z0: z + 1.68, z1: z + 1.95 }, LAWMAN_HAT_COLOUR);
+    drawBox(g, { x: v.x + v.fx * (WALKER_RADIUS + 0.02), y: v.y + v.fy * (WALKER_RADIUS + 0.02), ux: v.fx, uy: v.fy, halfLength: 0.04, halfWidth: 0.12, z0: z + 1.1, z1: z + 1.3 }, STAR_COLOUR);
+    return;
+  }
   drawBox(g, { x: v.x + v.fx * 0.12, y: v.y + v.fy * 0.12, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS + 0.06, halfWidth: WALKER_RADIUS * 0.85, z0: z + 1.6, z1: z + 1.75 }, GUARD_HAT_COLOUR);
 }
 
@@ -421,7 +436,10 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   if (cover) ground.addChild(cover.layer, cover.simpleLayer);
   if (sceneryLayers) ground.addChild(sceneryLayers.ground);
   // Raised tiles get their spots and puddles from the height layer, on the slope.
-  const { layer: terrain, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles);
+  // Town buildings stand on blocked ground too (PR #92); the building is drawn there, on sand, not a boulder.
+  const townTiles = townBuildingTiles(map.towns ?? [], map.size.cols, map.size.rows);
+  const underBuilding = (x: number, y: number) => townTiles.has(y * map.size.cols + x);
+  const { layer: terrain, underTrack, cull: cullTerrain } = drawTerrain(map, ground, (x, y) => field.corners(x, y).some((z) => z > 0), region, tiles, townTiles.size ? underBuilding : undefined);
   const shadows = new Graphics();
   const floors = new Graphics();
   const markers = new Graphics();
@@ -432,12 +450,13 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   mapOverlay.visible = false;
   // Forest tiles are blocked too, but draw as trees on forest floor, not boulders.
   const forest = scenery ? (x: number, y: number) => tiles.forest(x, y) : undefined;
+  const noBoulder = townTiles.size ? (x: number, y: number) => underBuilding(x, y) || (forest?.(x, y) ?? false) : forest;
   const heights = createHeightLayer(map, field, land, forest, region, groundHooks, tiles);
-  const rocks = createRocks(map, land, field, forest, region, sortedHooks, tiles);
+  const rocks = createRocks(map, land, field, noBoulder, region, sortedHooks, tiles);
   const mesas = createMesas(map, field, land, () => rocks.chunks, objects, lazyDraw, sortedHooks);
   const mud = createMud();
   // Towns (G6): the street and platforms flat under everything, the buildings sorted in `land`.
-  const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined, content.stretchSigns !== false);
+  const towns = drawTowns(map, field.raised ? (x, y) => field.surfaceZ(x, y) : undefined, content.stretchSigns !== false, content.townLimits ?? null);
   // The edge glow lies under the cars' platforms and ledges; cones, rings and the open car's floor over them.
   const glowG = new Graphics();
   // The ground and the land are each one container, so the graphics level can draw them at a lower
@@ -448,6 +467,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   groundBack.label = 'iso-ground-back'; landBack.label = 'iso-land-back'; overdrawMasks.label = 'overdraw-masks';
   groundBack.addChild(terrain, mapOverlay, mud.prints);
   landBack.addChild(towns.flat, land);
+  underTrack.addChild(towns.roads);
   if (towns.buildings.length) land.addChild(...towns.buildings);
   // What moves and the marks over it (cars, horse, figures, overdraw copies, cones, markers) are one
   // container too, with every mask they use, keeping their masks in one place (tried lowering it too; it saved little, Devlin, PR #83).
@@ -546,6 +566,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
     blocked: (x, y) => x >= 0 && y >= 0 && x < tiles.cols && y < tiles.rows && tiles.zone(x, y) === blockedZone,
     forest: (x, y) => tiles.forest(x, y),
     mesa: (x, y) => field.plateauOf(x, y) >= 0,
+    building: underBuilding,
   };
   const scene: WorldScene = {
     farDetailZoom: 0,
@@ -810,6 +831,11 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         const g = piece();
         drawGuard(g, v);
         g.zIndex = depthOf(v.x, v.y) + (figureZ(v.roof, v.climb) > CAR_HEIGHT / 2 ? ROOF_DEPTH_BIAS : 0);
+      }
+      for (const l of input.platformLawmen ?? []) {
+        const g = piece();
+        drawGuard(g, { id: -1, car: -1, x: l.x, y: l.y, fx: l.fx, fy: l.fy, state: 'unaware', heard: false, searching: false, roof: false, climb: null, remembers: false, law: true, standZ: PLATFORM_TOP });
+        g.zIndex = depthOf(l.x, l.y);
       }
 
       // The horse: a body box along its heading, a head, and the rider on top.

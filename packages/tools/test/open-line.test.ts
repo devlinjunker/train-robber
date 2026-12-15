@@ -146,7 +146,7 @@ describe('open lines are deterministic', () => {
     const { map, scenery } = generateLine('pinned-line-1', settings);
     expect(sha(map)).toBe(PINNED.map);
     expect(sha(scenery)).toBe(PINNED.scenery);
-    expect(sha(map.zones)).toBe('0cb26f1a86851ab0');
+    expect(sha(map.zones)).toBe('1374c7bb2fe419e4');
     expect(sha(map.stretches)).toBe('aec2e92262554d0f');
     expect(sha(map.routes)).toBe('69a90b6ca7b0618e');
   });
@@ -155,8 +155,9 @@ describe('open lines are deterministic', () => {
     // G4 built the tiles in chunks and added `generated` to the map, which moved the map pin once;
     // G6 (line generator 3) gave towns names, sizes, buildings and end towns, which moved it again;
     // G10a (4) added stretches, which move the tiles too. With stretches off the tiles, routes and
-    // markers are still exactly the G3 ones.
-    const off = resolveMapGen(defaults, { line: { stretches: { enabled: false } } });
+    // markers are still exactly the G3 ones. PR #92 (6) added outskirts lots and solid town
+    // buildings; with those off too it is still G3.
+    const off = resolveMapGen(defaults, { line: { stretches: { enabled: false }, towns: { solidBuildings: false, outskirts: { lots: [0, 0] } } } });
     const { map, scenery } = generateLine('pinned-line-1', off);
     expect(map.stretches).toBeUndefined();
     expect(sha(map.zones)).toBe('9569c6973a0b3bb7');
@@ -169,14 +170,16 @@ describe('open lines are deterministic', () => {
   });
 });
 
-const PINNED = { map: 'a5b904d24d14580f', scenery: 'e2c5eef9866f8886' };
+// The map pin also moves with the default train gap (900 ± 100 for town law, Devlin's PR #92 playtest): openLine is part of the map.
+// Line generator 6 (PR #92 round 2): outskirts and solid town buildings; round 3: more outskirts kinds and lots, gap 1,200 ± 100; round 4: roads, gap 1,400 ± 100.
+const PINNED = { map: '04b482d6bf1ca968', scenery: 'e91b70cc6b90a931' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);
   const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' } });
 
   it('with townClock off (as G6 shipped) counts to the next town at least LINE_CLOCK_MIN_SEC ahead of the engine', () => {
-    const g6 = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' }, overrides: { countdown: { townClock: { enabled: false } } } });
+    const g6 = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' }, overrides: { countdown: { townClock: { enabled: false } }, townLaw: { enabled: false } } });
     const sim = createSim({ config: g6, map, seed: 'line-clock', playerIds: [1] });
     expect(sim.map.towns.length).toBeGreaterThan(0);
     for (const train of sim.state.world.trains) {
@@ -191,7 +194,8 @@ describe('the line clock', () => {
     }
   });
 
-  it('by default counts from the last car to the next town, and refuses commit in the last 30 s before it (Devlin, PR #69)', () => {
+  it('with the PR #69 stopgap on (and town law off) counts from the last car to the next town, and refuses commit in the last 30 s before it', () => {
+    const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map' }, overrides: { countdown: { townClock: { enabled: true } }, townLaw: { enabled: false } } });
     const tc = config.values.countdown.townClock!;
     expect(tc).toMatchObject({ from: 'last-car', near: 'refuse' });
     const minSec = tc.minTicks / config.values.sim.tickRateHz;
