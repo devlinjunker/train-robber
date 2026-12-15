@@ -40,5 +40,7 @@
     "set": {
       "playtest.startAboard": true
     }
-  }
+  },
+  "status": "done",
+  "conclusion": "I like the randomness that we have as default right now. It's hard to tell if a guard is on rounds or a walker. We should make sure we still have the walker when we have 5 cars."
 }
