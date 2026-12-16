@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { decodeZones, resolveMapGen, townBuildingTiles, type MapDef } from '@train-robber/config';
 import { generateLine, townLayout } from '@train-robber/mapgen';
 import {
-  createSim, lineClock, lineDepartTick, lineGapBehind, lineMinGap, lineStartOffset, lineTicksTo, townYards, lineTrainNumber, lineTrainType, routeOf, townTimetable, trackAt, trainClockOf, trainLengthOf,
+  createSim, lineClock, lineDepartTick, lineGapBehind, lineMinGap, lineStartOffset, lineTicksTo, townYards, lineTrainNumber, lineTrainType, lineTime, routeOf, skipTrainTime, townTimetable, trackAt, trainClockOf, trainLengthOf,
   type GameState, type SimEvent,
 } from '@train-robber/sim';
 import { CONTENT_DIR, loadConfig, readJson } from '../src/content';
@@ -118,6 +118,26 @@ describe('seeded timetables', () => {
   const config = loadConfig({ preset: 'alpha-default' });
   const seed = 'timetable-1';
   const { map } = lazyLine(seed);
+
+  it('a night skips the timetable on: the line then has the trains a sim run that long would have (PR #72 review)', () => {
+    const ticks = 60 * 90;
+    const ran = createSim({ config, map, seed, playerIds: [1] });
+    for (let i = 0; i < ticks; i++) ran.step([]);
+    const skipped = createSim({ config, map, seed, playerIds: [1] });
+    const before = new Set((skipped.state as GameState).world.trains.map((t) => t.id));
+    skipTrainTime(skipped.state as GameState, skipped.map, config, ticks);
+    const s = skipped.state as GameState;
+    expect(lineTime(s)).toBe(ticks);
+    expect(s.world.trains.length).toBeGreaterThan(1);
+    // None of the trains that were on the line are left: a new set.
+    expect(s.world.trains.some((t) => before.has(t.id))).toBe(false);
+    const shape = (st: GameState) => st.world.trains.map((t) => ({ type: t.type, d: Math.round(t.d) })).sort((a, b) => a.d - b.d);
+    expect(shape(s).map((t) => t.type)).toEqual(shape(ran.state as GameState).map((t) => t.type));
+    shape(s).forEach((t, i) => expect(Math.abs(t.d - shape(ran.state as GameState)[i]!.d)).toBeLessThanOrEqual(1));
+    // And it keeps running on the same timetable afterwards, adding trains as they set out.
+    for (let i = 0; i < 60 * 120; i++) { ran.step([]); skipped.step([]); }
+    expect(shape(skipped.state as GameState).map((t) => t.type)).toEqual(shape(ran.state as GameState).map((t) => t.type));
+  }, 60_000);
 
   it('keep the open line headway and spread between trains', () => {
     const line = map.openLine!;

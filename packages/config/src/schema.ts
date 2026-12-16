@@ -151,6 +151,13 @@ export const GameSchema = z.object({
     nightfallHour: z.number().min(0).max(30),
     /** Client: after making camp, the sun runs through dusk and night to dawn over this many seconds while the game waits. 0: no time-lapse. */
     campTimelapseSec: z.number().min(0),
+    /**
+     * How much train time a night skips (Devlin, PR #72: when you camp the trains should move on and
+     * a new set come by, not wait where they were). Making camp, the stage home and nightfall move
+     * every train not in a robbery this far along: on an open line the timetable jumps ahead and the
+     * trains on the line are the ones it has there then. 0 leaves the trains where they were.
+     */
+    nightSkipSec: z.number().min(0),
     /** The last train at dusk: richer and better guarded, tied to the loot multiplier and heat, not the wanted level. */
     lastTrain: z.object({
       /** Mark one at dusk. */

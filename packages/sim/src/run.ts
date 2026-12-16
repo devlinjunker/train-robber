@@ -16,7 +16,7 @@ import { generateGuards } from './world/guards';
 import { carriedValue } from './world/loot';
 import type { WorldMap } from './world/map';
 import { WORLD_FRAME, parseCarFrame, playerSpace, trainCars, walkerFits, type WorldModel } from './world/separate';
-import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, trainLengthOf, trainSpeedNow, unpinTrain } from './world/trains';
+import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, skipTrainTime, trainLengthOf, trainSpeedNow, unpinTrain } from './world/trains';
 import { carToWorld } from './world/separate';
 import { trackAt } from './world/track';
 import { freshRoofState, hatchCars } from './world/roof';
@@ -402,6 +402,10 @@ export function endDayAlive(ctx: RunCtx, p: PlayerState, cause: 'camp' | 'home' 
   ctx.emit({ type: 'DayEnded', tick: ctx.state.tick, player: p.id, day: p.day, cause, onRun: !!ctx.state.run?.players[p.id] });
   const life = ctx.config.values.life;
   if (life.days > 0 && p.day >= life.days && !isPractice(ctx.config)) { endLife(ctx, p, 'rodeOff'); return true; }
+  // A night passed (camp, the stage home, nightfall): the trains of the day are long gone.
+  if (cause === 'camp' || cause === 'home' || cause === 'nightfall') {
+    skipTrainTime(ctx.state, ctx.map, ctx.config, Math.round(ctx.config.values.day.nightSkipSec * ctx.config.values.sim.tickRateHz));
+  }
   nextDay(ctx, p, cause === 'camp' ? ctx.config.values.bank.campHeals : cause !== 'nightfall');
   return false;
 }

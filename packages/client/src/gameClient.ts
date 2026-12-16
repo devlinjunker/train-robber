@@ -7,6 +7,7 @@ import {
   HORSE_RADIUS, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
   isPractice, runWantedLevel, lawmenWaitingFor, campCheck, campView, dayClock, dayClockOn,
   type Command, type Sim, type SimEvent, type TrainState,
+  lineTime,
 } from '@train-robber/sim';
 import type { MapDef, ResolvedConfig, SceneryDef } from '@train-robber/config';
 import { InputMapper, KeyboardSource, worldDirToCar, type MapContext, type ViewAction } from './input';
@@ -1342,7 +1343,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         sun: !dayClockOn(config) ? null : timelapseNow !== null ? timelapseView(lapse!.from, config.values.day.dawnHour, config.values.day.nightfallHour, timelapseNow)
           : sunView(dayClock(config, player), config.values.day.duskSec, !!s.run?.players[player.id]),
         eta: showTownEta ? townEta({
-          map: sim.map, config, seed: s.seed, tick: s.tick, towns, clockTo: rs?.clockTo, riderAlong,
+          map: sim.map, config, seed: s.seed, tick: lineTime(s), towns, clockTo: rs?.clockTo, riderAlong,
           train: rs ? (s.world.trains.find((t) => t.id === rs.trainId) ?? null) : null, typeName: (type) => showNames ? config.values.trains[type]?.name ?? null : null,
         }) : null,
         clock: rs && config.values.countdown.enabled ? { sec: rs.countdownSec, total: rs.countdownTotalSec, ...(rs.clockTo !== undefined ? { to: placeName(rs.clockTo) } : {}), ...(rs.clockTo !== undefined && rs.clockTo !== 'end' && townZones.some((z) => z.id === rs.clockTo) ? { label: `law boards at ${placeName(rs.clockTo)}` } : {}), ...(rs.law ? { law: placeName(rs.law.town) } : {}) } : null,
@@ -1375,7 +1376,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           call && s.run ? `extraction: horse ${call.state.toUpperCase()} ${call.side}  ${(call.ticks / tickRateHz).toFixed(1)} s${call.blocked ? `  BLOCKED ${call.blocked}` : ''}  whistles ${call.whistles}  mounts ${call.mountAttempts}  cooldown ${cdSec.toFixed(1)} s${mount ? `  mount ${mount.state}${Number.isFinite(mount.horseDistance) ? ` ${mount.horseDistance.toFixed(1)} tiles` : ''}` : ''}` : '',
           s.run && s.run.guards.length ? `guards (${config.values.ai.guardCatch}): ${s.run.guards.map((g) => `${g.id} car ${g.car} ${g.state}${g.state === 'suspicious' ? ` ${g.sightTicks}/${config.values.ai.alertAfterTicks}` : ''}`).join(', ')}  cones ${showCones ? (faintCones ? 'faint' : 'on') : 'off'}` : '',
           s.run ? `loot: ${lootLeft.length} left in the train (${lootLeft.filter((l) => l.hidden).length} hidden)  carried ${carried.length} items, ${weight.toFixed(1)} weight, $${carry?.value ?? 0}${searching ? `  searching loot ${searching.loot} ${searching.ticks}/${searchTicks} ticks` : ''}` : '',
-          ...(riderAlong !== null && towns.length ? [timetableText(sim.map, config, s.seed, s.tick, towns.find((t) => t.end !== 'start' && t.d + t.radiusTiles > riderAlong) ?? towns.at(-1)!)] : []),
+          ...(riderAlong !== null && towns.length ? [timetableText(sim.map, config, s.seed, lineTime(s), towns.find((t) => t.end !== 'start' && t.d + t.radiusTiles > riderAlong) ?? towns.at(-1)!)] : []),
           ...(host.recentEvents.length ? ['recent events:', ...host.recentEvents.slice(-4)] : []),
         ].filter(Boolean).join('\n'),
       });

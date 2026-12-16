@@ -673,6 +673,12 @@ export interface TrainState {
 export interface WorldState {
   trains: TrainState[];
   horses: HorseState[];
+  /**
+   * Ticks the open line's timetable runs ahead of the sim tick: each night that passes (making camp,
+   * the stage home, nightfall) moves it on by `day.nightSkipSec`, so the trains are new by morning.
+   * Absent until the first night.
+   */
+  lineSkipTicks?: number;
 }
 
 export type Steering = 'screen' | 'heading';
@@ -714,7 +720,7 @@ export interface SimConfig {
      * of the saddlebag and the day ends where you are.
      */
     day: {
-      clock: boolean; lengthSec: number; duskSec: number; nightGraceSec: number; nightLossShare: number; dawnHour: number; nightfallHour: number; campTimelapseSec: number;
+      clock: boolean; lengthSec: number; duskSec: number; nightGraceSec: number; nightLossShare: number; dawnHour: number; nightfallHour: number; campTimelapseSec: number; nightSkipSec: number;
       lastTrain: { enabled: boolean; lootMult: number; extraGuards: number; startHeat: number };
     };
     /**

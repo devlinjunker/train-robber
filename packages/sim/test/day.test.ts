@@ -62,6 +62,12 @@ describe('day clock', () => {
     expect({ x: h.x, y: h.y }).toEqual(at);
   });
 
+  it('a night moves the trains on (day.nightSkipSec); 0 leaves them where they were', () => {
+    const go = (nightSkipSec: number) => { const sim = setup(withDay({ nightSkipSec })); run(sim, 179); const d = S(sim).world.trains[0]!.d; step(sim); return S(sim).world.trains[0]!.d - d; };
+    const still = go(0);
+    expect(go(1) - still).toBeCloseTo(60 * base.values.trains[S(setup(withDay())).world.trains[0]!.type]!.speedTilesPerTick, 6);
+  });
+
   it('a run on at nightfall holds the clock; the grace starts once it ends', () => {
     const sim = setup(withDay());
     run(sim, 100);

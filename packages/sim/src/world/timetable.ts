@@ -157,12 +157,15 @@ export function lineTrainsSettingOut(map: LineMap, config: SimConfig, seed: stri
   return out.reverse();
 }
 
-/** Every train already set out at tick 0 whose engine is not yet past `length`: the line's trains when it starts. */
-export function lineTrainsAtStart(map: LineMap, config: SimConfig, seed: string, length: number): number[] {
+/**
+ * Every train already set out by `tick` whose engine is not yet past `length`: the line's trains
+ * when it starts (tick 0), or after a night moves the timetable on.
+ */
+export function lineTrainsAtStart(map: LineMap, config: SimConfig, seed: string, length: number, tick = 0): number[] {
   const out: number[] = [];
-  let k = lineTrainDepartingFrom(map, config, seed, 0);
-  if (lineDepartTick(map, config, seed, k) > 0) k++;
-  for (; lineTrainAt(map, config, seed, k, 0) < length; k++) out.push(k);
+  let k = lineTrainDepartingFrom(map, config, seed, tick);
+  if (lineDepartTick(map, config, seed, k) > tick) k++;
+  for (; lineTrainAt(map, config, seed, k, tick) < length; k++) out.push(k);
   return out;
 }
 
