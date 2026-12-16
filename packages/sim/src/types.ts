@@ -763,7 +763,7 @@ export interface SimConfig {
       atCamp: boolean; campHoldTicks: number; campStopSpeedTilesPerSec: number; campLeaveTiles: number;
       campDistanceTiles: number; campDistancePerWantedTiles: number; coverDistanceScale: number; coverRadiusTiles: number; coverMinTiles: number; campGroundRadiusTiles: number;
       trainSightTiles: number; crashSpillShare: number; crashSpillMinImpactTilesPerSec: number;
-      campStash: boolean; campFee: number; campFeePerWanted: number; campHeals: boolean; stageHome: boolean; stageTownTiles: number;
+      campStash: boolean; campFee: number; campFeePerWanted: number; campFeeMaxShare: number; campHeals: boolean; stageHome: boolean; stageTownTiles: number;
     };
     /** `heatRoll`: the run end rolls heat for +`wanted.perHeatRoll` wanted (G37). */
     outcomePolicy: {

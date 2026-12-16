@@ -92,7 +92,7 @@ export function campDistance(config: SimConfig, wantedLevel: number, cover: bool
 export function campView(state: GameState, map: WorldMap, config: SimConfig, p: PlayerState): { distance: number; need: number; cover: boolean; seen: boolean; ground: boolean; town: string | null; fee: number } {
   const { x, y } = riderPos(state, p);
   const cover = inCover(map, config, x, y);
-  return { distance: distanceToLine(map, x, y), need: campDistance(config, runWantedLevel(state, config), cover), cover, seen: trainSees(state, map, config, x, y, p, cover), ground: campGround(map, config, x, y), town: stageTown(state, map, config, p), fee: campStashes(map, config) ? campFee(state, config) : 0 };
+  return { distance: distanceToLine(map, x, y), need: campDistance(config, runWantedLevel(state, config), cover), cover, seen: trainSees(state, map, config, x, y, p, cover), ground: campGround(map, config, x, y), town: stageTown(state, map, config, p), fee: campStashes(map, config) ? campFee(state, config, p.saddlebag.value) : 0 };
 }
 
 /** The train you last robbed sees you: one of its cars within `bank.trainSightTiles`, unless you are in cover. */
@@ -122,10 +122,15 @@ export function stageTown(state: GameState, map: WorldMap, config: SimConfig, p:
 /** Whether making camp stashes (`bank.campStash`, on a map with towns to bank at) rather than banks. */
 export const campStashes = (map: WorldMap, config: SimConfig) => config.values.bank.campStash && map.towns.length > 0;
 
-/** The supplies fee for a night at camp: `bank.campFee` plus `campFeePerWanted` per wanted level. */
-export function campFee(state: GameState, config: SimConfig): number {
+/**
+ * The supplies fee for a night at camp: `bank.campFee` plus `campFeePerWanted` per wanted level,
+ * at most `campFeeMaxShare` of the saddlebag you bring in (Devlin: supplies shouldn't cost more
+ * than being caught by nightfall, which takes half).
+ */
+export function campFee(state: GameState, config: SimConfig, saddlebag: number): number {
   const b = config.values.bank;
-  return Math.max(0, Math.round(b.campFee + b.campFeePerWanted * runWantedLevel(state, config)));
+  const fee = Math.max(0, Math.round(b.campFee + b.campFeePerWanted * runWantedLevel(state, config)));
+  return Math.min(fee, Math.max(0, Math.floor(saddlebag * b.campFeeMaxShare)));
 }
 
 /** Whether `p` can make camp here and now (or, at a town, take the stage home): null, or why not. */
@@ -196,11 +201,11 @@ export function bankSaddlebag(ctx: BankCtx, p: PlayerState, place = 'camp'): voi
 
 /**
  * Making camp with `bank.campStash`: the saddlebag goes into the stash, then the night's supplies
- * (`campFee`) are paid out of the stash, as much as it holds. LootStashed says what happened.
+ * (`campFee`, at most `campFeeMaxShare` of the saddlebag) are paid out of the stash, as much as it holds. LootStashed says what happened.
  */
 export function stashSaddlebag(ctx: BankCtx, p: PlayerState): void {
   const bag = p.saddlebag, s = p.stash;
-  const fee = campFee(ctx.state, ctx.config);
+  const fee = campFee(ctx.state, ctx.config, bag.value);
   const total = s.value + bag.value;
   const paid = Math.min(fee, total);
   p.stash = { value: total - paid, items: s.items + bag.items, runs: s.runs + bag.runs };
