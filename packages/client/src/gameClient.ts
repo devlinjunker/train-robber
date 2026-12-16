@@ -19,7 +19,7 @@ import { LowResPass } from './lowResPass';
 import { nearestOnCar } from './iso/occlusion';
 import { createScreenOverlay, type DistanceCue, type MeterView, type TownPointer, type TrainPointer } from './screenOverlay';
 import { createHud, type NoticeKind } from './hud';
-import { collisionNotice, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
+import { collisionNotice, dayLabel, deathCause, mapTitle, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
 import { createWorldView } from './topdown/worldView';
 import { createAudioBus } from './audio';
 import { ApproachTracker, type ApproachCue, type ApproachTrain } from './approach';
@@ -33,6 +33,7 @@ import { CAR_HEIGHT } from './iso/worldScene';
 import { createSummaryPanel, createSummaryTracker, type BestRun, type RunSummaryView } from './summary';
 import { createStretchTracker, createTownLimitsTracker, stretchAt, type TownZone } from './stretches';
 import { SIGN_TOP_Z, townLimitSigns } from './iso/towns';
+import { createTicketPanel } from './poster';
 
 /** Pixels per tile in the top-down debug view at zoom 1 (as before M4, so zoom values mean the same there). */
 export type ViewMode = 'iso' | 'topdown';
@@ -106,6 +107,13 @@ export interface GameClient {
   reset(): void;
   /** Show a notice from the host (a save that could not be read, a reset save). */
   notify(text: string, kind: NoticeKind, ms: number): void;
+  /**
+   * How and where the player died, for the wanted poster: the last hit in `events` (this tick's,
+   * read before `afterTick`) or else the last one seen, and the nearest town or the map's name.
+   */
+  describeDeath(events: readonly SimEvent[]): { cause: string; place: string };
+  /** Where the rider is, in poster words ("near Town 2", "on Alpha Flats"). */
+  describePlace(): string;
 }
 
 export interface GameClientOptions {
@@ -218,6 +226,21 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   /** A town's name on screen (G6); `end` is the end of a line without an end town. */
   const townName = (id: string) => towns.find((t) => t.id === id)?.name ?? id;
   const placeName = (id: string) => id === 'end' ? 'END OF LINE' : townName(id).toUpperCase();
+  // The last hit, for the poster's cause of death.
+  let lastHit: Extract<SimEvent, { type: 'DamageDealt' }> | null = null;
+  /** The rider's place in poster words: near the closest town on an open line, else on the map. */
+  const describePlace = (): string => {
+    const h = sim.state.world.horses[0]!;
+    const p = sim.state.players[0]!, car = carOf(p.placement.frame);
+    const at = car ? carToWorld(car, p.placement.x, p.placement.y) : { x: h.x, y: h.y };
+    if (towns.length && lineRoute) {
+      const d = alongLine(at.x, at.y);
+      let best = 0;
+      towns.forEach((t, i) => { if (Math.abs(t.d - d) < Math.abs(towns[best]!.d - d)) best = i; });
+      return `near ${townName(towns[best]!.id)}`;
+    }
+    return `on ${opts.map.openLine ? 'the open line' : mapTitle(opts.map.id)}`;
+  };
   // What the line clock counted down to, kept past the run's end for the expiry message.
   let lastClockTo: string | undefined;
   const edgeArrows: 'town' | 'trains' | 'both' = arrowsParam === 'town' || arrowsParam === 'trains' || arrowsParam === 'both' ? arrowsParam : towns.length ? 'town' : 'trains';
@@ -334,6 +357,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     else if (a === 'toggleMinimap') minimap.root.visible = !minimap.root.visible;
     else if (a === 'toggleInventory') inventoryOpen = !inventoryOpen;
     else if (a === 'toggleMute') audio.muted = !audio.muted;
+    else if (a === 'tickets') openTickets();
     else if (a === 'cycleGraphics') {
       graphics = nextGraphicsLevel(graphics);
       saveGraphicsLevel(graphics);
@@ -432,6 +456,18 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const townLimits = createTownLimitsTracker(townZones, hudCfg.stretchBannerSec);
   const placeOf = () => { const h = sim.state.world.horses[0]; return h ? stretchAt(stretchList, h.x)?.name ?? null : null; };
   let runFrom: string | null = null;
+  // T at a town (camp on a map with no towns): the tickets out of the territory (roguelite life).
+  const ticketPanel = createTicketPanel();
+  const openTickets = () => {
+    if (ticketPanel.open) return ticketPanel.hide();
+    const tickets = config.values.life.tickets, p = sim.state.players[0]!;
+    if (replay || tickets.length === 0) return;
+    if (isPractice(config)) return show('Practice: no tickets out', 'warn', 2000);
+    if (sim.state.run) return show(`Finish this robbery first: tickets are bought ${towns.length ? 'at a town' : 'at camp'}`, 'warn', 2000);
+    if (towns.length ? !campView(sim.state, sim.map, config, p).town : !p.campedAt) return show(towns.length ? 'Ride into a town to buy a ticket out at its station' : 'Make camp first (hold C well off the line) to buy a ticket out', 'warn', 2500);
+    keyboard.release();
+    ticketPanel.show(tickets, sim.state.persistent.bank, (id) => { queued.push({ type: 'buyTicket', ticket: id }); });
+  };
   // The end-of-run summary (phase 2 M5); not while watching a log, and ?summary=off hides it.
   const summaryTracker = createSummaryTracker((id) => items[id]?.name ?? id);
   // A finished summary waits `hud.summaryDelaySec` so the mount, LOST LOOT and banked notices can be read first (issue #79).
@@ -481,7 +517,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     const h = sim.state.world.horses[0]!;
     return isoWorld.obstacleAt(h.x, h.y, HORSE_RADIUS + 0.25);
   };
-  let dayEndCause: 'died' | 'camp' | 'home' | 'endDay' = 'died';
+  let dayEndCause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay' | 'life' = 'died';
   let campNight: Extract<SimEvent, { type: 'LootStashed' }> | null = null;
   // What dying took (saddlebag, stash), folded into the death notice so the day-start notice doesn't hide it.
   let lostOnDeath: string[] = [];
@@ -494,6 +530,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           : e.reason === 'moving' ? 'Stop the horse to make camp' : e.reason === 'already camped' ? 'You are already camped here: ride off to break camp'
             : e.reason === 'run active' ? 'Not with a train committed: Esc first' : e.reason === 'not mounted' ? 'Make camp from the horse' : 'Making camp is turned off', 'warn', 2500);
     }
+    else if (e.type === 'CommandRejected' && e.command === 'buyTicket') show(e.reason === 'not at camp' ? 'Make camp first to buy a ticket out' : e.reason === 'cannot afford' ? 'Not enough in the bank for that ticket' : `Ticket: ${e.reason}`, 'warn', 2000);
     else if (e.type === 'CommandRejected') show(`${e.command}: ${e.reason}`, 'bad', 1500);
     else if (e.type === 'BoardingAttempt' && e.result !== 'fail') {
       landing = { result: e.result, at: performance.now() };
@@ -559,17 +596,21 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     else if (e.type === 'LootStashed') campNight = e;
     else if (e.type === 'StashLost') lostOnDeath.push(`your stash ($${e.value})`);
     else if (e.type === 'DayEnded') dayEndCause = e.cause;
+    // A life that ended gets the host's poster or notice instead.
+    else if (e.type === 'LifeEnded') dayEndCause = 'life';
     else if (e.type === 'DayStarted') {
+      const day = `Day ${e.day}${config.values.life.days > 0 ? ` of ${config.values.life.days}` : ''}`;
       if (dayEndCause === 'camp') {
         const n = campNight;
         campNight = null;
         const heal = config.values.bank.campHeals ? 'health refilled' : `camps don't heal (health ${Math.round(e.health)})`;
         const night = !n ? '' : `${n.value > 0 ? `$${n.value} into your stash, ` : ''}supplies -$${n.paid}${n.paid < n.fee ? ' (all you had)' : ''}, stash $${n.stash} (lost if you die). `;
-        show(`Made camp: ${night}${heal}. Day ${e.day} starts`, n && n.paid < n.fee ? 'warn' : 'good', 5000);
+        show(`Made camp: ${night}${heal}. ${day} starts`, n && n.paid < n.fee ? 'warn' : 'good', 5000);
       }
-      else if (dayEndCause === 'home') show(`Took the stage home: everything banked, health refilled. Day ${e.day} starts`, 'good', 4500);
+      else if (dayEndCause === 'home') show(`Took the stage home: everything banked, health refilled. ${day} starts`, 'good', 4500);
+      else if (dayEndCause === 'dusk') show(`Dusk: that was the day's last train. Health refilled, ${day.toLowerCase()} starts`, 'good', 4000);
       else if (dayEndCause === 'endDay') show(`Day ended (K): day ${e.day} starts, health refilled`, 'info', 3000);
-      else {
+      else if (dayEndCause === 'died') {
         const lost = lostOnDeath.length ? `. Lost with you: ${lostOnDeath.join(' and ')}` : '';
         show(`You died${lost}. Day ${e.day} starts back at the spawn, health refilled`, 'bad', lostOnDeath.length ? 5000 : 3500);
       }
@@ -678,6 +719,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       return out;
     },
     notify: (text, kind, ms) => show(text, kind, ms),
+    describeDeath(events) {
+      let hit: Extract<SimEvent, { type: 'DamageDealt' }> | null = lastHit;
+      for (const e of events) if (e.type === 'DamageDealt') hit = e;
+      return { cause: hit ? deathCause(hit, hit.cause === 'collision' && hit.against === 'obstacle' ? obstacleHit() : undefined) : 'died on the line', place: describePlace() };
+    },
+    describePlace: () => describePlace(),
     reset() {
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
@@ -688,6 +735,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     afterTick(events) {
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       for (const e of events) {
+        if (e.type === 'DamageDealt') lastHit = e;
         noticeFor(e);
         const done = summaryTracker.event(e);
         if (done && summary) {
@@ -1209,12 +1257,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       // Making camp (stakes PR): off a run on the horse, whether you can camp here, and the hold's progress.
       const campHere = bankAtCamp && !s.run && physical ? campView(s, sim.map, config, player) : null;
       const campWhy = campHere ? campCheck(s, sim.map, config, player) : null;
-      const campHint = !campHere || player.campedAt ? '' : player.campHoldTicks > 0
+      const tickets = config.values.life.tickets;
+      // Tickets out (life PR): at a town's station, or at camp on a map with no towns.
+      const ticketHint = tickets.length && !isPractice(config) ? `T: a ticket out of the territory (${tickets.length > 1 ? 'from ' : ''}$${tickets[0]!.price.toLocaleString('en-US')})` : '';
+      const campHint = !campHere ? '' : player.campedAt ? (campHere.town ? `${townName(campHere.town)}${ticketHint ? `  ·  ${ticketHint}` : ''}` : !towns.length && ticketHint ? `At camp  ·  ${ticketHint}` : '') : player.campHoldTicks > 0
         ? `Making camp... ${Math.round((player.campHoldTicks / Math.max(1, config.values.bank.campHoldTicks)) * 100)}%`
         : campWhy === 'too close to the line' ? `Too close to the line to camp (${Math.floor(campHere.distance)} of ${Math.ceil(campHere.need)} tiles${campHere.cover ? ', in cover' : ''})`
           : campWhy === 'train sees you' ? 'The train you robbed can see you'
             : campWhy === 'bad ground' ? 'Too wet to camp here: find dry ground'
-            : campHere.town ? (campWhy === 'moving' ? `${townName(campHere.town)}: stop and hold C to take the stage home` : campWhy ? '' : `${townName(campHere.town)}: hold C to take the stage home (bank everything, heal)`)
+            : campHere.town ? (campWhy === 'moving' ? `${townName(campHere.town)}: stop and hold C to take the stage home` : campWhy ? '' : `${townName(campHere.town)}: hold C to take the stage home (bank everything, heal)${ticketHint ? `  ·  ${ticketHint}` : ''}`)
             : campWhy === 'moving' ? `Safe to camp here: stop and hold C${campHere.fee ? ` (supplies $${campHere.fee})` : ''}` : campWhy ? '' : `Safe to camp: hold C${campHere.fee ? ` (supplies $${campHere.fee})` : ''}`;
       const switchPrompt = candidate && phase !== 'idle' && !commitAsk ? `${basePrompt}  ·  Tab: switch to the outlined train` : basePrompt;
       const prompt = [switchPrompt, cashHint, phase === 'idle' ? campHint : ''].filter(Boolean).join('  ·  ');
@@ -1246,7 +1297,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         phase,
         boost: boostView,
         // A day's health bar is always up; a run's only during the run.
-        health: run || config.values.health.scope === 'day' ? { now: player.health, max: config.values.health.max, ...(config.values.health.scope === 'day' ? { day: player.day } : {}) } : null,
+        health: run || config.values.health.scope === 'day' ? { now: player.health, max: config.values.health.max, ...(config.values.health.scope === 'day' ? { day: player.day, label: dayLabel(config.values.life, player) } : {}) } : null,
         carry,
         inventory: !inventoryOpen ? null : carried.length === 0 ? { title: 'Inventory: empty  (I closes)', items: [] }
           : { title: 'Inventory: 1-9 drops that item  (I closes)', items: [...carried.slice(0, 9).map((id, i) => `${i + 1}  ${itemName(id)}  $${config.values.items[id]?.value ?? 0}  wt ${config.values.items[id]?.weight ?? 0}`),

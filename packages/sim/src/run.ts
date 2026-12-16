@@ -2,9 +2,9 @@
 // Phase 1 has one player per run, so the run's phase is that player's phase.
 import { nextInt, runSeed, seedRng } from './rng';
 import { applyOutcome, decayWanted, isPractice, lootMultiplier, runWantedLevel } from './rules/outcome';
-import { bankSaddlebag, campStashes, loseSaddlebag, riderPos, spillSaddlebag, stageTown, stash, stashSaddlebag } from './rules/bank';
+import { bankSaddlebag, campStashes, emptySaddlebag, loseSaddlebag, riderPos, spillSaddlebag, stageTown, stash, stashSaddlebag } from './rules/bank';
 import { countdownExpired, HEAT_SOURCES, heatRollChance, heatRollValue, lineClock, lineClockSec, raiseHeat, raiseHeatFor, runCountdownSec } from './rules/heat';
-import type { Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
+import type { Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, TicketRejection, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
 import { advanceMeter, boardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
 import { HORSE_RADIUS, type Impact } from './world/riding';
 import { Space, toTrain, trainGrid } from './world/guards';
@@ -231,19 +231,23 @@ export function remount(state: GameState, p: PlayerState, x: number, y: number, 
  * refill it anyway; the day still counts. Saved runs from in-place cancels belong to the day that
  * ended. Then the `wanted.decay` rule runs for the new day (phase 2 M6b).
  */
-function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'camp' | 'home' | 'endDay' = 'died'): void {
+function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean): void {
+  // Whatever was riding in the saddlebag, and the stash, is lost with you (stakes PR).
+  loseSaddlebag(ctx, p);
+  ctx.emit({ type: 'DayEnded', tick: ctx.state.tick, player: p.id, day: p.day, cause: 'died', onRun });
+  nextDay(ctx, p, true);
+}
+
+/**
+ * The next day starts (after a death or a day lived through): `DayStarted`, then the
+ * `wanted.decay` rule for the new day (phase 2 M6b). `heal` refills health.
+ */
+function nextDay(ctx: RunCtx, p: PlayerState, heal: boolean): void {
   const { state, config } = ctx;
   const tick = state.tick;
-  // Whatever was riding in the saddlebag is lost with you (stakes PR).
-  if (cause === 'died') loseSaddlebag(ctx, p);
-  ctx.emit({ type: 'DayEnded', tick, player: p.id, day: p.day, cause, onRun });
   const quiet = !p.wantedGainedToday;
   delete p.wantedGainedToday;
-  p.day += 1;
-  // Camps don't heal (`bank.campHeals` off, camping doc rule 2): health carries into the new day.
-  if (cause !== 'camp' || config.values.bank.campHeals) p.health = config.values.health.max;
-  p.hitCooldownTicks = 0;
-  p.lastHitDamage = 0;
+  startDay(ctx, p, p.day + 1, heal);
   p.resumeRuns = [];
   p.commitHold = null;
   p.commitTimer = null;
@@ -267,7 +271,7 @@ function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'ca
 export function endDay(ctx: RunCtx, p: PlayerState): void {
   if (!ctx.config.values.playtest.endDayKey) return reject(ctx, p.id, 'endDay', 'disabled');
   if (ctx.state.run) return reject(ctx, p.id, 'endDay', 'run active');
-  newDay(ctx, p, false, 'endDay');
+  endDayAlive(ctx, p, 'endDay');
 }
 
 /**
@@ -297,15 +301,101 @@ export function makeCamp(ctx: RunCtx, p: PlayerState): void {
   const town = stageTown(ctx.state, ctx.map, ctx.config, p);
   if (town) {
     bankSaddlebag(ctx, p, town);
-    newDay(ctx, p, false, 'home');
+    if (endDayAlive(ctx, p, 'home')) return;
     // Stopped here until the rider moves on, so one ride into town is one stage home.
     p.campedAt = riderPos(ctx.state, p);
     return;
   }
   if (campStashes(ctx.map, ctx.config)) stashSaddlebag(ctx, p);
   else bankSaddlebag(ctx, p);
-  newDay(ctx, p, false, 'camp');
+  // The camp's last day can end the life (`life.days`): the next outlaw starts at the spawn, not here.
+  if (endDayAlive(ctx, p, 'camp')) return;
   p.campedAt = riderPos(ctx.state, p);
+}
+
+/** Day `day` begins: full health (unless `heal` is off: a camp without `bank.campHeals`), no hit cooldown, no trains yet. */
+function startDay(ctx: RunCtx, p: PlayerState, day: number, heal = true): void {
+  p.day = day;
+  if (heal) p.health = ctx.config.values.health.max;
+  p.hitCooldownTicks = 0;
+  p.lastHitDamage = 0;
+  p.trainsToday = 0;
+}
+
+/** Dying ends the life rather than the day: `life.mode: permadeath`, outside practice. */
+const permadeath = (ctx: RunCtx): boolean => ctx.config.values.life.mode === 'permadeath' && !isPractice(ctx.config);
+
+/**
+ * The outlaw's life is over (dead, or rode off after the last day): `LifeEnded` with the save as it
+ * stood, then a new outlaw at the spawn on day 1 with bank 0 and wanted 0. Lifetime earned is the
+ * player's total over every life, so it carries on (the host scores a life by how much it rose).
+ */
+function endLife(ctx: RunCtx, p: PlayerState, cause: 'died' | 'rodeOff', ticket?: string): void {
+  const { state } = ctx;
+  ctx.emit({ type: 'LifeEnded', tick: state.tick, player: p.id, cause, days: p.day, persistent: { ...state.persistent }, ...(ticket ? { ticket } : {}) });
+  state.persistent = { ...state.persistent, wantedLevel: 0, bank: 0 };
+  p.saddlebag = emptySaddlebag();
+  p.stash = emptySaddlebag();
+  p.campedAt = null;
+  p.campHoldTicks = 0;
+  resetToSpawn(ctx, p);
+  startDay(ctx, p, 1);
+  p.resumeRuns = [];
+  p.commitHold = null;
+  p.commitTimer = null;
+  ctx.emit({ type: 'DayStarted', tick: state.tick, player: p.id, day: p.day, health: p.health });
+}
+
+/**
+ * T at a town (camp on a map with no towns; Devlin, 2026-11-12): buy a ticket out of the territory. Each `life.tickets` tier is an
+ * ending of its own at a rising price; the price comes off the bank (lifetime earned, the life's
+ * score, does not drop) and the outlaw rides off alive. Practice never buys one.
+ */
+export function buyTicket(ctx: RunCtx, p: PlayerState, id: string): void {
+  const { state, config } = ctx;
+  const no = (why: TicketRejection) => reject(ctx, p.id, 'buyTicket', why);
+  if (isPractice(config)) return no('practice');
+  const ticket = config.values.life.tickets.find((t) => t.id === id);
+  if (!ticket) return no('no such ticket');
+  if (state.run) return no('run active');
+  // At a town's station (Devlin, 2026-11-12, camp shop thread); on a map with no towns, at camp.
+  if (ctx.map.towns.length ? !stageTown(state, ctx.map, config, p) : !p.campedAt) return no(ctx.map.towns.length ? 'not at a town' : 'not at camp');
+  if (state.persistent.bank < ticket.price) return no('cannot afford');
+  const before = state.persistent;
+  const after = { ...before, bank: before.bank - ticket.price };
+  state.persistent = after;
+  ctx.emit({ type: 'PersistentChanged', tick: state.tick, outcome: 'ticket', before, after: { ...after } });
+  endLife(ctx, p, 'rodeOff', ticket.id);
+}
+
+/**
+ * Tick system 12, dusk (`life.trainsPerDay` above 0): with no run on, a player whose day has held
+ * its trains sees the day end. The next day starts at full health where the rider is, or, after the
+ * last day of a `life.days` life, the outlaw rides off alive and a new one starts.
+ */
+export function duskSystem(ctx: RunCtx): void {
+  const life = ctx.config.values.life;
+  if (!(life.trainsPerDay > 0) || ctx.state.run) return;
+  for (const p of ctx.state.players) {
+    if (p.trainsToday < life.trainsPerDay) continue;
+    endDayAlive(ctx, p, 'dusk');
+    return;
+  }
+}
+
+/**
+ * A day the outlaw lived through ends (`camp`: making camp; `home`: the stage home from a town;
+ * `dusk` after the day's trains; `endDay`: the debug K key; a day clock later calls this too):
+ * `DayEnded`, then either the next day where the rider is, or, after the last day of a `life.days`
+ * life, the outlaw rides off alive. Health refills, except at a camp without `bank.campHeals`.
+ * Returns whether the life ended.
+ */
+export function endDayAlive(ctx: RunCtx, p: PlayerState, cause: 'camp' | 'home' | 'dusk' | 'endDay'): boolean {
+  ctx.emit({ type: 'DayEnded', tick: ctx.state.tick, player: p.id, day: p.day, cause, onRun: !!ctx.state.run?.players[p.id] });
+  const life = ctx.config.values.life;
+  if (life.days > 0 && p.day >= life.days && !isPractice(ctx.config)) { endLife(ctx, p, 'rodeOff'); return true; }
+  nextDay(ctx, p, cause !== 'camp' || ctx.config.values.bank.campHeals);
+  return false;
 }
 
 /** Cancel's reset: mounted and stopped at playerSpawn, facing up the screen toward the track. */
@@ -359,6 +449,8 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
   // Every outcome reports the persistent state, changed or not, so the host saves at each run end.
   state.persistent = after;
   ctx.emit({ type: 'PersistentChanged', tick: state.tick, outcome, before, after: { ...after }, ...(practice ? { practice: true as const } : {}) });
+  // A run that played out counts toward the day's trains (dusk); cancels, retries, deaths and practice don't.
+  if (!practice && outcome !== 'cancelled' && outcome !== 'died') p.trainsToday += 1;
   unpinTrain(state, run.trainId);
   // Saved runs only survive an in-place cancel, which puts them back after this.
   for (const q of state.players) q.resumeRuns = [];
@@ -804,11 +896,14 @@ export function collisionSystem(ctx: RunCtx, impacts: readonly Impact[]): void {
     const full = collisionDamage(c, config.values.health.max, i.target, i.impact);
     const amount = p.hitCooldownTicks > 0 ? full - p.lastHitDamage : full;
     if (amount <= 0) continue;
-    p.health = Math.max(0, p.health - amount);
+    // Rocks, trees and mesas can't finish you off unless `obstacleCanKill` (PR #73 playtest).
+    const floor = i.target === 'obstacle' && !c.obstacleCanKill ? Math.min(1, p.health) : 0;
+    const before = p.health;
+    p.health = Math.max(floor, p.health - amount);
     p.hitCooldownTicks = c.cooldownTicks;
     p.lastHitDamage = full;
     ctx.emit({
-      type: 'DamageDealt', tick: state.tick, target: i.player, amount, health: p.health, cause: 'collision', against: i.target,
+      type: 'DamageDealt', tick: state.tick, target: i.player, amount: before - p.health, health: p.health, cause: 'collision', against: i.target,
       kind: i.impact < c.minImpactTilesPerSec ? 'scrape' : 'crash', impact: i.impact,
     });
     // A crash on the getaway spills some of the saddlebag (stakes PR); a scrape does not.
@@ -843,7 +938,11 @@ export function runEndSystem(ctx: RunCtx): void {
     const onRun = !!run?.players[p.id];
     if (onRun) endRun(ctx, p, 'died', false);
     resetToSpawn(ctx, p);
-    newDay(ctx, p, onRun);
+    if (permadeath(ctx)) {
+      loseSaddlebag(ctx, p);
+      ctx.emit({ type: 'DayEnded', tick: ctx.state.tick, player: p.id, day: p.day, cause: 'died', onRun });
+      endLife(ctx, p, 'died');
+    } else newDay(ctx, p, onRun);
     return;
   }
   if (!run) return;

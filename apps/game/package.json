@@ -1,6 +1,6 @@
 {
   "name": "@train-robber/game",
-  "version": "0.2.5-stakes",
+  "version": "0.2.5-life",
   "private": true,
   "type": "module",
   "scripts": {

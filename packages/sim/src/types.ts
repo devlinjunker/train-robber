@@ -72,6 +72,8 @@ export type Command =
    * `held: true` on press and `held: false` on release.
    */
   | { type: 'camp'; held: boolean }
+  /** At camp, buy the `life.tickets` entry `ticket` out of the territory: the outlaw rides off alive. */
+  | { type: 'buyTicket'; ticket: string }
   /**
    * A click aboard (core loop PR, Devlin's PR #68 playtest: point and click, ahead of combat): throw
    * a distraction rock at (x, y) in the frame of the player's car, landing there or
@@ -92,7 +94,7 @@ export type RunPhase = 'idle' | 'approach' | 'boarding' | 'aboard' | 'extracting
 /** `caught`: a guard threw you off with nothing left to carry and the train shut its doors (Devlin, PR #46 playtest). */
 export type RunOutcome = 'died' | 'cancelled' | 'expired' | 'extracted' | 'cashedOut' | 'caught';
 /** What changed the persistent state: a run's outcome, or banking the saddlebag by making camp (stakes PR). */
-export type PersistentCause = RunOutcome | 'banked';
+export type PersistentCause = RunOutcome | 'banked' | 'ticket';
 /** What raised heat: an event-based source from `heat.sources`, or the playtest debug key. (Time-aboard heat was removed in M6b.) */
 /** `witnessed`: committed inside a town's limits (town law): heat starts at `townLaw.witness.heatShare`. */
 export type HeatCause = 'shotFired' | 'alarmRaised' | 'playerSpotted' | 'actorKilled' | 'lootTaken' | 'debug' | 'witnessed';
@@ -127,9 +129,11 @@ export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no su
 /** Why a climb was refused. */
 export type ClimbRejection = 'no ladder' | 'busy';
 /** `on the roof`: a drop up on a roof, mid-jump or on a ladder. */
-export type RejectReason = 'no rocks left' | 'busy' | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection;
+export type RejectReason = 'no rocks left' | 'busy' | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection | TicketRejection;
 /** Why a rider cannot make camp (stakes PR); `run active` and `not mounted` are shared with other commands. */
 export type CampRejection = 'moving' | 'already camped' | 'bad ground' | 'too close to the line' | 'train sees you';
+/** Why a `buyTicket` was refused. */
+export type TicketRejection = 'practice' | 'no such ticket' | 'run active' | 'not at camp' | 'not at a town' | 'cannot afford';
 /** Why a finished search did not take its item: either carry cap would break. */
 export type LootRefusal = 'too heavy' | 'too many items';
 
@@ -154,16 +158,25 @@ export type SimEvent =
   /** Every heat gain, after clamping to `heat.maxHeat`: `heat` is the new value, `delta` what was actually added. */
   | { type: 'HeatChanged'; tick: number; heat: number; delta: number; cause: HeatCause }
   /**
-   * The day ends: health ran out (`died`; `onRun` when a run was on, which also ends `died`), or the
-   * rider made camp off a run (`camp`, stakes PR), took the stage home from a town (`home`), or the debug End day key (`endDay`, off a run only).
+   * The day ends: health ran out (`died`; `onRun` when a run was on, which also ends `died`), the
+   * rider made camp off a run (`camp`, stakes PR), took the stage home from a town (`home`), the
+   * day's `life.trainsPerDay` runs ended (`dusk`), or the debug End day key (`endDay`, off a run only).
    */
-  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'camp' | 'home' | 'endDay'; onRun: boolean }
+  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay'; onRun: boolean }
   /**
    * At a new day the `wanted.decay` rule took wanted from `from` to `to` (phase 2 M6b). `practice`:
    * the in-session level of a `wanted.practiceMoves` session, so nothing is saved.
    */
   | { type: 'WantedDecayed'; tick: number; player: PlayerId; day: number; rule: WantedDecay; from: number; to: number; practice?: true }
-  /** A new day at full health, back at the spawn. */
+  /**
+   * The outlaw's life ended (`life`): `died` under `permadeath`, `rodeOff` when the last day of a
+   * `life.days` life ended alive (making camp or dusk), or the outlaw bought `ticket` out of the
+   * territory at a town (at camp on a map with no towns; its price already off the bank in `persistent`). `days` is the days the life saw and
+   * `persistent` the save as it ended; a new outlaw then starts at the spawn on day 1, full health,
+   * bank 0, wanted 0 and an empty saddlebag and stash (lifetime earned carries on).
+   */
+  | { type: 'LifeEnded'; tick: number; player: PlayerId; cause: 'died' | 'rodeOff'; days: number; persistent: PersistentState; ticket?: string }
+  /** A new day (after a death, back at the spawn at full health; after making camp, the stage home or dusk, where the rider is: camp only heals with `bank.campHeals`). */
   | { type: 'DayStarted'; tick: number; player: PlayerId; day: number; health: number }
   /**
    * `retry` marks a quick retry, which ends the run as a cancel. `countdownLeftSec` is the time
@@ -381,6 +394,10 @@ export interface GuardSearch {
 
 export interface PersistentState { wantedLevel: number; bank: number; lifetimeEarned: number }
 
+/** Where a player's day stands, so a host can carry it across a page reload (`life.resumeOnReload`). */
+/** `stash` (camping doc): the loot waiting at camp to bank on the stage home, so a reload keeps it. */
+export interface DayState { day: number; health: number; trainsToday: number; stash?: Saddlebag }
+
 /** The boarding meter: a marker sweeping back and forth over a track from 0 to 1. */
 export interface MeterState {
   /**
@@ -566,8 +583,10 @@ export interface PlayerState {
    * dying starts a new day at full health. With `run` each commit refills it, as before.
    */
   health: number;
-  /** The day number, from 1; dying ends the day (`DayEnded`) and starts the next. */
+  /** The day number, from 1; dying or dusk ends the day (`DayEnded`) and starts the next. */
   day: number;
+  /** Runs ended this day that count toward `life.trainsPerDay` (not cancels, retries or practice). */
+  trainsToday: number;
   /** Ticks before another collision can hurt, so one crash costs health once. */
   hitCooldownTicks: number;
   /** What the last hit cost; inside the cooldown only a harder hit costs more, and only the difference. */
@@ -676,11 +695,13 @@ export interface SimConfig {
     };
     /** `scope`: `day` keeps one health bar until you die, `run` refills it at every commit. */
     health: { max: number; scope: 'day' | 'run' };
+    /** One outlaw's life: `permadeath` makes dying end it; `trainsPerDay` runs make a day, `days` days a life (0: no limit). */
+    life: { mode: 'day' | 'permadeath'; trainsPerDay: number; days: number; tickets: readonly { id: string; name: string; price: number }[] };
     /**
      * Running into a train or blocked ground. On a run, from `minImpactTilesPerSec`; off a run (day
      * scope only), only from `offRunMinImpactTilesPerSec`, with no scrapes.
      */
-    collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number };
+    collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number; obstacleCanKill: boolean };
     playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; edgeGuards: boolean; endDayKey: boolean; startAboard: boolean };
     /** The whistle, the riderless horse and the mount jump (U4, G3, G11, G12, G14, G15, G24). */
     extraction: {

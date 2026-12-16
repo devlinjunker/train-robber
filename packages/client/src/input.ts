@@ -7,7 +7,7 @@ import type { Command, Steering } from '@train-robber/sim';
 /** 1 to 9 drop that item from the open inventory (I). */
 export type SlotAction = `slot${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 export type GameAction = 'commit' | 'jump' | 'cancel' | 'retry' | 'switch' | 'drop' | 'heat' | 'alarm' | 'endDay' | 'boost' | 'crouch' | 'cashOut' | SlotAction;
-export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute' | 'cycleGraphics' | 'toggleFrameCap';
+export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute' | 'cycleGraphics' | 'toggleFrameCap' | 'tickets';
 export type Action = GameAction | ViewAction;
 
 /** Bindings live in the client, not sim config. */
@@ -24,6 +24,8 @@ export const BINDINGS: Readonly<Record<string, Action>> = {
   KeyJ: 'toggleFrameCap',
   // Playtest debug (M6b): K ends the day off a run (full health, day + 1, wanted decay).
   KeyK: 'endDay',
+  // T at a town (camp on a map with no towns): the tickets out of the territory (roguelite life).
+  KeyT: 'tickets',
   // I shows what you carry; with it open, 1 to 9 drop that item.
   KeyI: 'toggleInventory',
   ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`Digit${i + 1}`, `slot${i + 1}` as SlotAction])),
