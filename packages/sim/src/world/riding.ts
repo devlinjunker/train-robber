@@ -137,6 +137,46 @@ export interface HorseIntent {
   slowScale?: number;
 }
 
+/** Feelers the shying horse looks along either side of its heading: 30 degrees. */
+const FEELER_COS = 0.8660254037844387, FEELER_SIN = 0.5;
+/** Spacing of the points a feeler samples, tiles. */
+const FEELER_STEP = 0.5;
+
+/** How far the horse can see clear ground along (dx, dy), up to `max` tiles, for a body HORSE_RADIUS wide. */
+function clearAhead(map: WorldMap, x: number, y: number, dx: number, dy: number, max: number): number {
+  const px = -dy * HORSE_RADIUS, py = dx * HORSE_RADIUS;
+  for (let d = FEELER_STEP; d <= max; d += FEELER_STEP) {
+    const cx = x + dx * (d + HORSE_RADIUS), cy = y + dy * (d + HORSE_RADIUS);
+    if (terrainAt(map, cx, cy) === Terrain.Blocked || terrainAt(map, cx + px, cy + py) === Terrain.Blocked
+      || terrainAt(map, cx - px, cy - py) === Terrain.Blocked) return d - FEELER_STEP;
+  }
+  return max;
+}
+
+/**
+ * The ridden horse shies from rocks, trees and walls (Devlin, 2026-12-14: most health loss should
+ * come from the train): with blocked ground within `horse.shy.lookaheadSec` of travel ahead, it
+ * turns `turnTicks` extra ticks' rotation toward the clearer side and reins in hard toward
+ * `safeSpeedTilesPerSec`, so a rider who keeps pushing in only bumps. Trains are not avoided.
+ */
+function shy(h: HorseState, map: WorldMap, cfg: SimConfig['values']['horse'], hz: number): void {
+  const s = cfg.shy;
+  if (!s.enabled || h.speed <= s.safeSpeedTilesPerSec) return;
+  const look = Math.max(s.minLookTiles, h.speed * s.lookaheadSec);
+  const ahead = clearAhead(map, h.x, h.y, h.hx, h.hy, look);
+  if (ahead >= look) return;
+  if (s.steer) {
+    const lx = h.hx * FEELER_COS + h.hy * FEELER_SIN, ly = -h.hx * FEELER_SIN + h.hy * FEELER_COS;
+    const rx = h.hx * FEELER_COS - h.hy * FEELER_SIN, ry = h.hx * FEELER_SIN + h.hy * FEELER_COS;
+    // The feelers reach twice as far, past the obstacle's end, so they can tell which side is open.
+    const left = clearAhead(map, h.x, h.y, lx, ly, look * 2), right = clearAhead(map, h.x, h.y, rx, ry, look * 2);
+    // Positive sin turns clockwise on screen (toward `right`); a tie keeps the heading.
+    const turns = right > left ? 1 : left > right ? -1 : 0;
+    for (let i = 0; turns && i < s.turnTicks; i++) rotate(h, cfg.turnRateCosPerTick, turns * cfg.turnRateSinPerTick);
+  }
+  h.speed = Math.max(s.safeSpeedTilesPerSec, h.speed - s.brakeTilesPerSec2 / hz);
+}
+
 /** One tick of AI throttle: accelerate or brake toward `target`, under the ground's cap. */
 function aiThrottle(h: HorseState, target: number, cfg: SimConfig['values']['horse'], hz: number, cap: number): void {
   const t = Math.min(target, cap, cfg.maxSpeed);
@@ -194,6 +234,7 @@ export function ride(
         throttle(h, -axis(p.move.y), cfg, hz, cap, top);
         if (boosting && h.speed < cap) h.speed = Math.min(cap, h.speed + cfg.boost.accelTilesPerSec2 / hz);
       }
+      if (mounted) shy(h, map, cfg, hz);
     }
 
     const x0 = h.x, y0 = h.y, speed = h.speed;

@@ -798,6 +798,7 @@ export interface SimConfig {
       runOffTicks: number;
       /** handlingModel `arcade-boost`: a burst to `topSpeedScale` x maxSpeed for `durationTicks`, then `cooldownTicks`. */
       boost: { enabled: boolean; durationTicks: number; cooldownTicks: number; topSpeedScale: number; accelTilesPerSec2: number };
+      shy: { enabled: boolean; steer: boolean; turnTicks: number; lookaheadSec: number; minLookTiles: number; safeSpeedTilesPerSec: number; brakeTilesPerSec2: number };
     };
     /** Light guards (phase 2 M3): patrol, sight, noise and awareness; `guardCatch` is what an alert guard does. */
     ai: {
