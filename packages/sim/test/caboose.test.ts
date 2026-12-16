@@ -2,7 +2,7 @@
 // about 1 in 5 trains, a guard sometimes stands in it, and you can mount your horse from its platform.
 import { describe, it, expect } from 'vitest';
 import {
-  carBoardingTargets, carFrame, createSim, generateGuards, mountDoor, pickTrainCars, seedRng,
+  cabooseShareFor, carBoardingTargets, carFrame, createSim, generateGuards, mountDoor, pickTrainCars, seedRng,
   type CarPose, type GameState, type SimConfig, type TrainState,
 } from '../src';
 import { asciiCar, OUTSIDE, TEST_CARS, TEST_MAIL_TRAIN, testConfig, testMap } from './fixtures';
@@ -48,6 +48,35 @@ describe('the caboose', () => {
     expect(n / N).toBeLessThan(0.25);
     expect(pickTrainCars(cfg(), 'mail', 'x')).toEqual(WITH);
     expect(pickTrainCars(cfg({ cabooseShare: 0 }), 'mail', 'x')).toEqual(WITHOUT);
+  });
+
+  it('is common early on and rarer as the outlaw earns more, with cabooseEarly', () => {
+    const c = cfg({ cabooseShare: 0.2, cabooseEarly: { share: 0.8, untilEarned: 2000 } });
+    expect(cabooseShareFor(c, 'mail', 0)).toBeCloseTo(0.8, 9);
+    expect(cabooseShareFor(c, 'mail', 1000)).toBeCloseTo(0.5, 9);
+    expect(cabooseShareFor(c, 'mail', 5000)).toBeCloseTo(0.2, 9);
+    expect(cabooseShareFor(cfg({ cabooseShare: 0.2 }), 'mail', 0)).toBe(0.2);
+    // cabooseShare 1 (the experiments' always-a-caboose setups) stays always.
+    expect(cabooseShareFor(cfg({ cabooseShare: 1, cabooseEarly: { share: 0.8, untilEarned: 2000 } }), 'mail', 0)).toBe(1);
+    const share = (earned: number) => {
+      let n = 0;
+      for (let i = 0; i < 1000; i++) { const cars = pickTrainCars(c, 'mail', `e-${i}`, earned); if (cars[cars.length - 1] === 'test-caboose') n++; }
+      return n / 1000;
+    };
+    expect(share(0)).toBeGreaterThan(0.74);
+    expect(share(0)).toBeLessThan(0.86);
+    expect(share(4000)).toBeLessThan(0.26);
+    // The sim reads what the outlaw has earned from the save: a new outlaw's trains have cabooses more often.
+    const trains = (earned: number) => {
+      let n = 0;
+      for (let i = 0; i < 60; i++) {
+        const sim = createSim({ config: c, map: testMap(undefined, { x: 116, y: 22 }), seed: `s-${i}`, playerIds: [1], persistent: { wantedLevel: 0, bank: 0, lifetimeEarned: earned } });
+        const t = (sim.state as GameState).world.trains[0]!;
+        if (t.cars[t.cars.length - 1] === 'test-caboose') n++;
+      }
+      return n;
+    };
+    expect(trains(0)).toBeGreaterThan(trains(5000) + 15);
   });
 
   it('has the only platform target with `caboose`; a train without one has none', () => {

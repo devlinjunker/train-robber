@@ -116,6 +116,12 @@ export const GameSchema = z.object({
       coneHalfAngleDeg: z.number().gt(0).max(90),
       /** How deep into the car the cone reaches. */
       sightTiles: positive,
+      /** Windows count as openings too, for the cone and for guards near one (Devlin, PR #74 playtest). */
+      windows: z.boolean(),
+      /** A guard within this many tiles of a door or window on your side shows while you ride beside the train (0: off). */
+      nearOpeningTiles: z.number().min(0),
+      /** How close the horse must be to that door or window for it. */
+      nearFromTiles: positive,
     }).strict(),
   }).strict(),
   health: z.object({
@@ -391,6 +397,17 @@ export const GameSchema = z.object({
     caboose: z.string().optional(),
     /** The share of runs the train has its caboose, rolled from the train's layout seed (Devlin PR #65: about 1 in 5); always when absent. */
     cabooseShare: fraction.optional(),
+    /**
+     * Cabooses are common early on and rarer as the outlaw grows (Devlin, PR #74 playtest): with no
+     * loot earned yet the share is `share`, falling in a straight line to `cabooseShare` at `untilEarned`
+     * dollars earned (`lifetimeEarned`, which a life resets when it ends).
+     */
+    cabooseEarly: z.object({
+      /** The caboose share with nothing earned yet. */
+      share: fraction,
+      /** Dollars earned by which the share has fallen to `cabooseShare`. */
+      untilEarned: positive,
+    }).strict().optional(),
     /**
      * After picking layouts, make sure the train can be boarded: `both` swaps in layouts until each
      * side has at least one side door, `one` until any side has one, `off` leaves the picks alone.

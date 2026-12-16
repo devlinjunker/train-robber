@@ -29,7 +29,7 @@ export function spawnTrain(state: GameState, map: WorldMap, config: SimConfig, t
   const { route: r } = routeOf(map, config, { type, route });
   state.trainCount += 1;
   const id = `${type}-${state.trainCount}`;
-  const train: TrainState = { id, type, d: r.closed ? wrapDistance(r, d) : d, pinnedBy: null, cars: pickTrainCars(config, type, trainCarsSeed(state, id)), ...(own ? {} : { route }) };
+  const train: TrainState = { id, type, d: r.closed ? wrapDistance(r, d) : d, pinnedBy: null, cars: pickTrainCars(config, type, trainCarsSeed(state, id), state.persistent.lifetimeEarned), ...(own ? {} : { route }) };
   state.world.trains.push(train);
   return train;
 }

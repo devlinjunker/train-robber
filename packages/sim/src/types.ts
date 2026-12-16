@@ -631,7 +631,7 @@ export interface SimConfig {
       landing: { stumbleTicks: number; stumbleSpeedScale: number; goodStumbleInTiles: number };
       targets: { doors: boolean; platforms: 'none' | 'caboose' | 'train-end' | 'all'; sideLadders: boolean };
       ladderPerfectOnly: boolean;
-      doorPeek: { enabled: boolean; rangeTiles: number; coneHalfAngleDeg: number; coneCos: number; sightTiles: number };
+      doorPeek: { enabled: boolean; rangeTiles: number; coneHalfAngleDeg: number; coneCos: number; sightTiles: number; windows: boolean; nearOpeningTiles: number; nearFromTiles: number };
     };
     /** `scope`: `day` keeps one health bar until you die, `run` refills it at every commit. */
     health: { max: number; scope: 'day' | 'run' };
@@ -863,6 +863,8 @@ export interface TrainDef {
   caboose?: string;
   /** The share of runs the train has its caboose; always when absent. */
   cabooseShare?: number;
+  /** The caboose share with nothing earned, falling to `cabooseShare` at `untilEarned` dollars earned. */
+  cabooseEarly?: { share: number; untilEarned: number };
   requireSideDoors: 'both' | 'one' | 'off';
   /** At most this many of the train's cars get side doors (the long-train preset sets 2). */
   maxSideDoorCars?: number;

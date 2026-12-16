@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "guards-near-openings",
+  "title": "Seeing guards by doors and windows",
+  "question": "From the PR #74 playtest (caught on every robbery): riding beside the train, a guard within a few tiles of a door or window on your side now shows. Does that let you pick a safe moment and place to jump on? Is 2.5 tiles too much or too little?",
+  "pr": 65,
+  "base": {
+    "set": {
+      "wanted.forceLevel": 3
+    }
+  },
+  "setups": [
+    {
+      "id": "off",
+      "name": "Door cone only",
+      "set": {
+        "boarding.doorPeek.nearOpeningTiles": 0,
+        "boarding.doorPeek.windows": false
+      }
+    },
+    {
+      "id": "near",
+      "name": "Near openings, 2.5 tiles (default)"
+    },
+    {
+      "id": "wide",
+      "name": "Near openings, 4 tiles",
+      "set": {
+        "boarding.doorPeek.nearOpeningTiles": 4
+      }
+    }
+  ],
+  "numbers": [
+    "aboard",
+    "toBoard",
+    "heat",
+    "outcomes",
+    "lootCarried"
+  ],
+  "status": "open"
+}

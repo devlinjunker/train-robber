@@ -4,10 +4,10 @@
 // in a cone through a door show (the pure `guardsInCone` helper).
 import { describe, it, expect } from 'vitest';
 import {
-  boardingCheck, carBoardingTargets, createSim, entryPointWorld, guardsInCone, ROOF_STEP_IN, SIDE_LADDER_OUT, sideLadderInReach, targetZoneWidths, trainGrid, trainOpenings, trainSideLadders,
+  boardingCheck, carBoardingTargets, createSim, entryPointWorld, guardsInCone, guardsNearOpenings, ROOF_STEP_IN, SIDE_LADDER_OUT, sideLadderInReach, targetZoneWidths, trainGrid, trainOpenings, trainSideLadders,
   type Command, type GameState, type Sim, type SimConfig, type SimEvent,
 } from '../src';
-import { OUTSIDE, ROOF, testConfig, testMap } from './fixtures';
+import { asciiCar, OUTSIDE, ROOF, TEST_CARS, testConfig, testMap } from './fixtures';
 
 const base = testConfig();
 const SPAWN = { x: 116, y: 22 };
@@ -182,5 +182,31 @@ describe('guardsInCone', () => {
   it('does not see through a wall: a guard in the next car is hidden', () => {
     const next = { id: 4, lx: g.offsets[2]! + 3, y: 2.5 };
     expect(guardsInCone(g, door, { x: 0.8, y: 0.6 }, 0, 40, [next])).toEqual([]);
+  });
+});
+
+describe('windows and guards near openings (PR #74 playtest)', () => {
+  // A car with a window cell in each long wall.
+  const WIN = asciiCar('blank-car', ['####W###DD######', '#..............#', 'D..............D', 'D..............D', '#..............#', '##########W#####'], {
+    entryPoints: [{ id: 'side-left', side: 'left', cell: [8, 0] }, { id: 'front', side: 'front', cell: [0, 2] }, { id: 'rear', side: 'rear', cell: [15, 2] }],
+  });
+  const c = testConfig({}, 'win00001', { carTemplates: { ...TEST_CARS, win: WIN } });
+  const cars = ['engine', 'win'];
+
+  it('lists window cells of the outer walls as openings only with windows on', () => {
+    expect(trainOpenings(c, cars).filter((o) => o.kind === 'window')).toEqual([]);
+    const w = trainOpenings(c, cars, true).filter((o) => o.kind === 'window');
+    expect(w.map((o) => [o.car, o.side, o.x, o.y])).toEqual([[1, 'left', 4.5, 0.5], [1, 'right', 10.5, 5.5]]);
+    expect(w[0]!.facing).toEqual({ x: 0, y: 1 });
+  });
+
+  it('shows guards within the distance of an opening, not further in', () => {
+    const g = trainGrid(c, cars);
+    const win = trainOpenings(c, cars, true).find((o) => o.id === 'window-4-0')!;
+    const lx = (x: number) => g.offsets[1]! + x;
+    const guards = [{ id: 1, lx: lx(5), y: 1.5 }, { id: 2, lx: lx(4.5), y: 4 }, { id: 3, lx: lx(12), y: 1.5 }];
+    expect(guardsNearOpenings([win], 2.5, guards)).toEqual([1]);
+    expect(guardsNearOpenings([win], 4, guards)).toEqual([1, 2]);
+    expect(guardsNearOpenings([], 4, guards)).toEqual([]);
   });
 });

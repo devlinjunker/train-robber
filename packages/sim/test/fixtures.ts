@@ -116,7 +116,7 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
         // Doors only, as before issue #60; the boarding-targets tests switch the others on.
         targets: { doors: true, platforms: 'none', sideLadders: false },
         ladderPerfectOnly: true,
-        doorPeek: { enabled: false, rangeTiles: 6, coneHalfAngleDeg: 45, coneCos: Math.cos(Math.PI / 4), sightTiles: 10 },
+        doorPeek: { enabled: false, rangeTiles: 6, coneHalfAngleDeg: 45, coneCos: Math.cos(Math.PI / 4), sightTiles: 10, windows: false, nearOpeningTiles: 0, nearFromTiles: 16 },
       },
       health: { max: 100, scope: 'day' },
       collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownTicks: 60 },

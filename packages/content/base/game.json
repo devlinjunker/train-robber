@@ -66,7 +66,7 @@
     "landing": { "stumbleSec": 1.5, "stumbleSpeedScale": 0.33, "goodStumbleInTiles": 2 },
     "targets": { "doors": true, "platforms": "caboose", "sideLadders": true },
     "ladderPerfectOnly": true,
-    "doorPeek": { "enabled": true, "rangeTiles": 6, "coneHalfAngleDeg": 60, "sightTiles": 10 }
+    "doorPeek": { "enabled": true, "rangeTiles": 6, "coneHalfAngleDeg": 60, "sightTiles": 10, "windows": true, "nearOpeningTiles": 2.5, "nearFromTiles": 16 }
   },
   "health": { "max": 100, "scope": "day" },
   "collision": { "damageFraction": 0.45, "obstacleDamageFraction": 0.05, "scrapeDamageFraction": 0.01, "minImpactTilesPerSec": 2, "fullImpactTilesPerSec": 8, "offRunMinImpactTilesPerSec": 6, "cooldownSec": 1 },
@@ -99,6 +99,7 @@
       "carCount": 5,
       "caboose": "caboose",
       "cabooseShare": 0.2,
+      "cabooseEarly": { "share": 0.8, "untilEarned": 2000 },
       "requireSideDoors": "both",
       "countdown": { "baseSec": 150 },
       "loot": { "table": "mail-small-items", "density": 0.6 },
@@ -114,6 +115,7 @@
       "carCount": 5,
       "caboose": "caboose",
       "cabooseShare": 0.2,
+      "cabooseEarly": { "share": 0.8, "untilEarned": 2000 },
       "requireSideDoors": "both",
       "countdown": { "baseSec": 150 },
       "verbs": []

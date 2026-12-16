@@ -4,9 +4,9 @@ import { platformLawmen } from './platformLaw';
 import { Application, Container, Text } from 'pixi.js';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
-  HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, trainOpenings, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
+  HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, trainOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
   isPractice, runWantedLevel, lawmenWaitingFor,
-  type CarPose, type Command, type Sim, type SimEvent, type TrainState,
+  type CarOpening, type CarPose, type Command, type Sim, type SimEvent, type TrainState,
 } from '@train-robber/sim';
 import type { MapDef, ResolvedConfig, SceneryDef } from '@train-robber/config';
 import { InputMapper, KeyboardSource, worldDirToCar, type MapContext, type ViewAction } from './input';
@@ -844,14 +844,22 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         // can time the jump. Shut doors show nothing.
         const peek = b.doorPeek, shutNow = doorsClosed(s, runTrain);
         const inside = guardPoses.filter((g) => !outsideIds.has(g.id)).map((g) => ({ id: g.id, lx: toTrain(runGrid, g.car, g.x), y: g.y }));
-        if (!shutNow && inside.length > 0) {
-          for (const o of trainOpenings(config, runTrain.cars)) {
+        if (inside.length > 0) {
+          const near: CarOpening[] = [];
+          for (const o of trainOpenings(config, runTrain.cars, peek.windows)) {
+            // Shut doors show nothing; windows stay see-through.
+            if (shutNow && o.kind === 'door') continue;
             const car = cars.find((c) => c.trainId === runTrain.id && c.index === o.car);
             if (!car) continue;
             const at = carToWorld(car, o.x, o.y);
-            if (Math.hypot(at.x - horse.x, at.y - horse.y) > peek.rangeTiles) continue;
-            for (const id of guardsInCone(runGrid, o, o.facing, peek.coneCos, peek.sightTiles, inside)) seenIds.add(id);
+            const d = Math.hypot(at.x - horse.x, at.y - horse.y);
+            if (d <= peek.rangeTiles) for (const id of guardsInCone(runGrid, o, o.facing, peek.coneCos, peek.sightTiles, inside)) seenIds.add(id);
+            // A guard close to a door or window on your side shows from further off (Devlin, PR #74
+            // playtest): end openings count from either side.
+            const yourSide = o.side === 'front' || o.side === 'rear' || o.side === sideOf(car, horse.x, horse.y);
+            if (peek.nearOpeningTiles > 0 && yourSide && d <= peek.nearFromTiles) near.push(o);
           }
+          for (const id of guardsNearOpenings(near, peek.nearOpeningTiles, inside)) seenIds.add(id);
         }
       } else if (runGrid && frame && runTrain && frame.trainId === runTrain.id) {
         const plx = toTrain(runGrid, frame.car, placement.x), ply = placement.y;

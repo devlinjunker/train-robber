@@ -30,7 +30,7 @@ export function layoutPool(config: SimConfig, type: string, catalog: CarCatalog 
  * pool allows; the engine and caboose count too. With `maxSideDoorCars`, cars with side doors past
  * that many are then swapped for layouts without, keeping the sides `requireSideDoors` covered.
  */
-export function pickTrainCars(config: SimConfig, type: string, seed: string): string[] {
+export function pickTrainCars(config: SimConfig, type: string, seed: string, earned = 0): string[] {
   const def = config.values.trains[type]!;
   const catalog = carCatalog(config);
   const pool = layoutPool(config, type, catalog);
@@ -74,8 +74,24 @@ export function pickTrainCars(config: SimConfig, type: string, seed: string): st
     }
   }
   // With `cabooseShare`, the caboose comes on only that share of runs (Devlin PR #65), rolled last so the layouts stay the same.
-  const caboose = def.caboose && (def.cabooseShare === undefined || def.cabooseShare >= 1 || nextInt(rng, 'gen', 1_000_000) < def.cabooseShare * 1_000_000);
+  const share = cabooseShareFor(config, type, earned);
+  const caboose = def.caboose && (share >= 1 || nextInt(rng, 'gen', 1_000_000) < share * 1_000_000);
   return [def.engine, ...picks, ...(caboose ? [def.caboose!] : [])];
+}
+
+/**
+ * The chance a train of `type` has its caboose, for an outlaw who has earned `earned` dollars:
+ * `cabooseShare` (always when absent), or with `cabooseEarly` its `share` at nothing earned falling in
+ * a straight line to `cabooseShare` at `untilEarned` (Devlin, PR #74 playtest).
+ */
+export function cabooseShareFor(config: SimConfig, type: string, earned: number): number {
+  const def = config.values.trains[type];
+  const late = def?.cabooseShare ?? 1;
+  const early = def?.cabooseEarly;
+  if (!early) return late;
+  // Only ever a boost: with `cabooseShare` at or above the early share (1 in a test setup), it is just that.
+  const t = Math.max(0, Math.min(1, earned / early.untilEarned));
+  return late + Math.max(0, early.share - late) * (1 - t);
 }
 
 /** The seed a free train's layouts come from: the next run's seed plus the train's id. */
@@ -85,7 +101,7 @@ export function trainCarsSeed(state: Pick<GameState, 'seed' | 'runCount'>, train
 
 /** Re-pick the layouts of every train no run has committed to, for the next run. */
 export function repickFreeTrains(state: GameState, config: SimConfig): void {
-  for (const t of state.world.trains) if (t.pinnedBy === null) t.cars = pickTrainCars(config, t.type, trainCarsSeed(state, t.id));
+  for (const t of state.world.trains) if (t.pinnedBy === null) t.cars = pickTrainCars(config, t.type, trainCarsSeed(state, t.id), state.persistent.lifetimeEarned);
 }
 
 interface Slot { car: number; x: number; y: number; tags: readonly string[]; hidden: boolean }

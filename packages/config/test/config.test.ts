@@ -14,7 +14,7 @@ const base = {
     landing: { stumbleSec: 0.5, stumbleSpeedScale: 0.5, goodStumbleInTiles: 2 },
     targets: { doors: true, platforms: 'train-end', sideLadders: true },
     ladderPerfectOnly: true,
-    doorPeek: { enabled: true, rangeTiles: 6, coneHalfAngleDeg: 45, sightTiles: 10 },
+    doorPeek: { enabled: true, rangeTiles: 6, coneHalfAngleDeg: 45, sightTiles: 10, windows: true, nearOpeningTiles: 2.5, nearFromTiles: 16 },
   },
   health: { max: 100, scope: 'day' },
   collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownSec: 1 },
