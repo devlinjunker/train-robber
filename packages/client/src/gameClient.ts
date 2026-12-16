@@ -525,6 +525,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   };
   let dayEndCause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay' | 'nightfall' | 'life' = 'died';
   let campNight: Extract<SimEvent, { type: 'LootStashed' }> | null = null;
+  // What dying took (saddlebag, stash), folded into the death notice so the day-start notice doesn't hide it.
+  let lostOnDeath: string[] = [];
   const noticeFor = (e: SimEvent) => {
     if (e.type === 'CommandRejected' && e.command === 'camp') {
       const v = campView(sim.state, sim.map, config, sim.state.players[0]!);
@@ -594,9 +596,14 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       show(`Banked $${e.value} ${e.place === 'camp' ? 'at camp' : `taking the stage home from ${townName(e.place)}`}${e.practice ? ' (practice: not saved)' : ''}`, 'good', 3500);
       lootTotal = { title: `BANKED: $${e.value}`, detail: `${e.items} item${e.items === 1 ? '' : 's'} from ${e.runs} robber${e.runs === 1 ? 'y' : 'ies'}`, at: performance.now() };
     }
-    else if (e.type === 'SaddlebagLost') show(e.cause === 'crash' ? `Crash! $${e.value} spilled from your saddlebag` : e.cause === 'nightfall' ? `Night caught you in the open: $${e.value} lost from your saddlebag` : `Your saddlebag ($${e.value}) is lost with you`, 'bad', 3000);
+    else if (e.type === 'SaddlebagLost') {
+      // Lost by dying or to the night: said in the day-start notice that follows in the same tick.
+      if (e.cause === 'died') lostOnDeath.push(`your saddlebag ($${e.value})`);
+      else if (e.cause === 'nightfall') lostOnDeath.push(`$${e.value} from your saddlebag`);
+      else show(`Crash! $${e.value} spilled from your saddlebag`, 'bad', 3000);
+    }
     else if (e.type === 'LootStashed') campNight = e;
-    else if (e.type === 'StashLost') show(`Your stash ($${e.value}) is lost with you`, 'bad', 3000);
+    else if (e.type === 'StashLost') lostOnDeath.push(`your stash ($${e.value})`);
     // G8 day clock: dusk brings out the day's last train; nightfall ends the trains for the day.
     else if (e.type === 'DuskStarted') show(e.lastTrain ? 'Dusk: the last train of the day is out, marked LAST TRAIN. Richer, better guarded' : 'Dusk: the light is going', 'warn', 4000);
     else if (e.type === 'Nightfall') show(e.onRun ? 'Nightfall: finish this robbery, then make camp' : `Nightfall: no more trains. Make camp within ${Math.round(e.graceSec)} s or lose part of your saddlebag`, 'warn', 4500);
@@ -616,10 +623,14 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         show(`Made camp: ${night}${heal}. ${day} starts`, n && n.paid < n.fee ? 'warn' : 'good', 5000);
       }
       else if (dayEndCause === 'home') show(`Took the stage home: everything banked, health refilled. ${day} starts`, 'good', 4500);
-      else if (dayEndCause === 'nightfall') show(`The night passes where you stopped (no healing). ${day} starts at dawn`, 'info', 4000);
+      else if (dayEndCause === 'nightfall') show(`${lostOnDeath.length ? `Night caught you in the open: lost ${lostOnDeath.join(' and ')}. ` : ''}The night passes where you stopped (no healing). ${day} starts at dawn`, lostOnDeath.length ? 'bad' : 'info', lostOnDeath.length ? 5000 : 4000);
       else if (dayEndCause === 'dusk') show(`Dusk: that was the day's last train. Health refilled, ${day.toLowerCase()} starts`, 'good', 4000);
       else if (dayEndCause === 'endDay') show(`Day ended (K): day ${e.day} starts, health refilled`, 'info', 3000);
-      else if (dayEndCause === 'died') show(`You died: day ${e.day} starts back at the spawn, health refilled`, 'bad', 3500);
+      else if (dayEndCause === 'died') {
+        const lost = lostOnDeath.length ? `. Lost with you: ${lostOnDeath.join(' and ')}` : '';
+        show(`You died${lost}. Day ${e.day} starts back at the spawn, health refilled`, 'bad', lostOnDeath.length ? 5000 : 3500);
+      }
+      lostOnDeath = [];
     }
     else if (e.type === 'WantedDecayed') show(`New day: wanted level ${e.from} → ${e.to} (${e.rule === 'per-quiet-day' ? 'a quiet day' : 'a day passed'})${e.practice ? ' (practice: not saved)' : ''}`, 'good', 3500);
     else if (e.type === 'RunEnded') show(e.outcome === 'died' ? 'You died - back to the spawn' : e.retry ? 'Quick retry: catch the train' : 'Run cancelled', e.outcome === 'died' ? 'bad' : 'info', 2500);
