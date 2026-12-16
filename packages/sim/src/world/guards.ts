@@ -1236,7 +1236,7 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
     const searching = isSearching(g, config);
 
     // Action. A guard never walks into the player: a step that ends closer than two walker radii is undone.
-    const fromX = w.lx, fromY = w.y;
+    const fromX = w.lx, fromY = w.y, fromRoof = g.roof;
     const known = g.lastKnown ? { lx: toTrain(grid, g.lastKnown.car, g.lastKnown.x), y: g.lastKnown.y, roof: g.lastKnown.roof } : null;
     if (g.jump) {
       // In the air over the gap: then on the next roof, or short on the platform.
@@ -1284,7 +1284,8 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
     }
     if (g.state !== 'unaware' && g.talk) { g.talk = null; g.talkCooldownTicks = ai.talk.cooldownTicks; }
     if (g.talkCooldownTicks > 0 && !g.talk) g.talkCooldownTicks -= 1;
-    if (target && target.roof === g.roof) {
+    // Not after stepping off a ladder: going back would leave it at the other level's spot (bots seed 791).
+    if (target && target.roof === g.roof && g.roof === fromRoof) {
       const dx = target.lx - w.lx, dy = target.y - w.y, ox = target.lx - fromX, oy = target.y - fromY;
       const d2 = dx * dx + dy * dy;
       if (d2 < GUARD_GAP * GUARD_GAP && d2 < ox * ox + oy * oy) { w.lx = fromX; w.y = fromY; }
