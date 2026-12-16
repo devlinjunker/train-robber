@@ -3,6 +3,7 @@
 import { nextInt, runSeed, seedRng } from './rng';
 import { applyOutcome, decayWanted, isPractice, lootMultiplier, runWantedLevel } from './rules/outcome';
 import { bankSaddlebag, campStashes, emptySaddlebag, loseSaddlebag, riderPos, spillSaddlebag, stageTown, stash, stashSaddlebag } from './rules/bank';
+import { isNight } from './rules/day';
 import { countdownExpired, HEAT_SOURCES, heatRollChance, heatRollValue, lineClock, lineClockSec, raiseHeat, raiseHeatFor, runCountdownSec } from './rules/heat';
 import type { BoardingTargetKind, Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, TicketRejection, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
 import { advanceMeter, boardingCheck, targetZoneWidths, type BoardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
@@ -15,7 +16,7 @@ import { generateGuards } from './world/guards';
 import { carriedValue } from './world/loot';
 import type { WorldMap } from './world/map';
 import { WORLD_FRAME, parseCarFrame, playerSpace, trainCars, walkerFits, type WorldModel } from './world/separate';
-import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, trainLengthOf, trainSpeedNow, unpinTrain } from './world/trains';
+import { atLineEnd, carPosesOf, onMapRange, pinTrain, routeOf, skipTrainTime, trainLengthOf, trainSpeedNow, unpinTrain } from './world/trains';
 import { carToWorld } from './world/separate';
 import { trackAt } from './world/track';
 import { freshRoofState, hatchCars } from './world/roof';
@@ -64,6 +65,8 @@ export function autoCommitSystem(ctx: RunCtx): void {
   const { state, map, config } = ctx;
   const { timerSec, switchTimerSec, closeRangeTiles, rangeTiles, promptSwitch } = config.values.commit;
   for (const p of state.players) {
+    // G8: after nightfall the prompt offers nothing to commit to (a run on can still switch).
+    if (!state.run && isNight(config, p)) { p.commitTimer = null; continue; }
     // The train left by an in-place cancel only commits again on E until the rider leaves its range.
     if (p.commitHold && (state.run || !state.world.trains.some((t) => t.id === p.commitHold)
       || distanceToTrain(state, map, config, p.commitHold, horseOf(state, p).x, horseOf(state, p).y) > rangeTiles)) p.commitHold = null;
@@ -102,6 +105,8 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   const { state, map, config } = ctx;
   const h = horseOf(state, p);
   if (state.run) return reject(ctx, p.id, command, 'run active');
+  // G8: after nightfall the day's trains are done; make camp.
+  if (isNight(config, p)) return reject(ctx, p.id, command, 'nightfall');
   const id = trainId ?? commitTarget(state, map, config, h);
   if (!id) return reject(ctx, p.id, command, 'no train in range');
   const why = commitCheck(state, map, config, h, id);
@@ -125,10 +130,12 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   // Run generation: the train's layouts were picked for this run number; fill its loot slots,
   // then place its guards on the layouts' guard spawns.
   const { loot, guards } = generateRunContents(state, config, train);
+  // G8: the day's last train starts its run hotter.
+  const last = !!train.lastTrain;
   state.run = {
     runNumber: state.runCount, startedTick: state.tick, trainId: id, phase: 'approach',
     countdownSec, countdownTotalSec: countdownSec, clockRunning: cd.enabled && cd.startsAt === 'commit', ...(towards ? { clockTo: towards.to } : {}), graceTicks: 0, thrownOffs: 0,
-    heat: 0, players: { [p.id]: rp }, loot, nextLootId: loot.length, guards, horse: freshHorseCall(), hatchCars: hatchCars(config, train, loot, runSeed(state.seed, state.runCount)),
+    heat: last ? Math.min(config.values.heat.maxHeat, config.values.day.lastTrain.startHeat) : 0, players: { [p.id]: rp }, loot, nextLootId: loot.length, guards, horse: freshHorseCall(), hatchCars: hatchCars(config, train, loot, runSeed(state.seed, state.runCount)),
   };
   // Back on a train left by an in-place cancel: the clock, heat, health and meter carry on.
   const resume = p.resumeRuns.find((r) => r.trainId === id);
@@ -146,7 +153,7 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   ctx.emit({
     type: 'RunStarted', tick: state.tick, player: p.id, runNumber: state.runCount, trainId: id,
     countdownSec: cd.enabled ? state.run.countdownSec : null, wantedLevel: runWantedLevel(state, config), day: p.day, ...(resume ? { resumed: true as const } : {}),
-    ...(isPractice(config) ? { practice: true as const } : {}),
+    ...(isPractice(config) ? { practice: true as const } : {}), ...(last ? { lastTrain: true as const } : {}),
   });
   ctx.emit({ type: 'RunPhaseChanged', tick: state.tick, player: p.id, from: 'idle', to: 'approach' });
 }
@@ -320,6 +327,7 @@ function startDay(ctx: RunCtx, p: PlayerState, day: number, heal = true): void {
   p.hitCooldownTicks = 0;
   p.lastHitDamage = 0;
   p.trainsToday = 0;
+  p.dayTicks = 0;
 }
 
 /** Dying ends the life rather than the day: `life.mode: permadeath`, outside practice. */
@@ -386,16 +394,20 @@ export function duskSystem(ctx: RunCtx): void {
 
 /**
  * A day the outlaw lived through ends (`camp`: making camp; `home`: the stage home from a town;
- * `dusk` after the day's trains; `endDay`: the debug K key; a day clock later calls this too):
+ * `dusk` after the day's trains; `endDay`: the debug K key; `nightfall`: the G8 day clock's grace ran out):
  * `DayEnded`, then either the next day where the rider is, or, after the last day of a `life.days`
- * life, the outlaw rides off alive. Health refills, except at a camp without `bank.campHeals`.
+ * life, the outlaw rides off alive. Health refills, except at nightfall and at a camp without `bank.campHeals`.
  * Returns whether the life ended.
  */
-export function endDayAlive(ctx: RunCtx, p: PlayerState, cause: 'camp' | 'home' | 'dusk' | 'endDay'): boolean {
+export function endDayAlive(ctx: RunCtx, p: PlayerState, cause: 'camp' | 'home' | 'dusk' | 'endDay' | 'nightfall'): boolean {
   ctx.emit({ type: 'DayEnded', tick: ctx.state.tick, player: p.id, day: p.day, cause, onRun: !!ctx.state.run?.players[p.id] });
   const life = ctx.config.values.life;
   if (life.days > 0 && p.day >= life.days && !isPractice(ctx.config)) { endLife(ctx, p, 'rodeOff'); return true; }
-  nextDay(ctx, p, cause !== 'camp' || ctx.config.values.bank.campHeals);
+  // A night passed (camp, the stage home, nightfall): the trains of the day are long gone.
+  if (cause === 'camp' || cause === 'home' || cause === 'nightfall') {
+    skipTrainTime(ctx.state, ctx.map, ctx.config, Math.round(ctx.config.values.day.nightSkipSec * ctx.config.values.sim.tickRateHz));
+  }
+  nextDay(ctx, p, cause === 'camp' ? ctx.config.values.bank.campHeals : cause !== 'nightfall');
   return false;
 }
 
@@ -426,7 +438,11 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
   const base = practice ? { ...before, wantedLevel: runWantedLevel(state, ctx.config) } : before;
   // Loot robbed at a higher wanted level is worth more (stakes PR); with `bank.atCamp` it goes in
   // the saddlebag to bank later instead of banking here.
-  const multiplier = lootMultiplier(ctx.config, runWantedLevel(state, ctx.config));
+  // G8: the day's last train pays `day.lastTrain.lootMult` on top; a robbery that played out uses it up.
+  const lastTrainOf = state.world.trains.find((t) => t.id === run.trainId);
+  const last = !!lastTrainOf?.lastTrain;
+  const multiplier = lootMultiplier(ctx.config, runWantedLevel(state, ctx.config)) * (last ? ctx.config.values.day.lastTrain.lootMult : 1);
+  if (last && outcome !== 'cancelled') delete lastTrainOf!.lastTrain;
   const atPlace = ctx.config.values.bank.atCamp;
   const result = applyOutcome(base, outcome, { cashOut, wantedBonus, lootMultiplier: multiplier, atPlace }, ctx.config.values.outcomePolicy, w.maxLevel);
   if (result.stashed > 0) stash(p, result.stashed, run.players[p.id]?.carried.length ?? 0);
@@ -444,7 +460,7 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
     boardingAttempts: run.players[p.id]?.boardingAttempts ?? 0, retry,
     countdownLeftSec: ctx.config.values.countdown.enabled ? Math.round(run.countdownSec * 1000) / 1000 : null, heat: run.heat, cashOut: result.banked, heatRoll,
     stashed: result.stashed, lootMultiplier: multiplier, lootLeftValue, lootLeftItems: left.length,
-    ...(endOfLine ? { endOfLine: true as const } : {}), ...(practice ? { practice: true as const } : {}),
+    ...(endOfLine ? { endOfLine: true as const } : {}), ...(practice ? { practice: true as const } : {}), ...(last ? { lastTrain: true as const } : {}),
     ...(town !== undefined ? { town } : {}),
   });
   // Every outcome reports the persistent state, changed or not, so the host saves at each run end.

@@ -28,5 +28,6 @@ export * from './rules/heat';
 export * from './replay';
 export * from './world/view';
 export * from './rules/bank';
+export * from './rules/day';
 export * from './world/timetable';
 export * from './rules/law';

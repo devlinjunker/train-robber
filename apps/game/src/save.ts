@@ -101,7 +101,7 @@ function parseLife(v: unknown): LifeRecord | null {
   const s = isObj(d) ? d.stash : undefined;
   // The stash (camping doc) rides in the day: a reload keeps it, lost only if the outlaw dies.
   const stash = isObj(s) && isCount(s.value) && isCount(s.items) && isCount(s.runs) ? { stash: { value: s.value, items: s.items, runs: s.runs } } : {};
-  const day = isObj(d) && isCount(d.day) && isCount(d.health) && isCount(d.trainsToday) ? { day: d.day, health: d.health, trainsToday: d.trainsToday, ...stash } : null;
+  const day = isObj(d) && isCount(d.day) && isCount(d.health) && isCount(d.trainsToday) ? { day: d.day, health: d.health, trainsToday: d.trainsToday, ...stash, ...(isCount(d.dayTicks) ? { dayTicks: d.dayTicks } : {}) } : null;
   return { ...(v as unknown as LifeRecord), day };
 }
 const isPoster = (v: unknown): v is Poster => isObj(v) && isStr(v.lifeId) && isStr(v.name) && isFace(v.face) && (v.ending === 'died' || v.ending === 'rodeOff') && isCount(v.reward) && isCount(v.days) && isStr(v.endedAt);

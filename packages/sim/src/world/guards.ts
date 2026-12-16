@@ -551,7 +551,9 @@ export function generateGuards(state: GameState, config: SimConfig, train: Train
   // and its spawns only take a guard with `guards.cabooseChance` (Devlin PR #65).
   const cabooseAt = def?.caboose && train.cars[train.cars.length - 1] === def.caboose ? train.cars.length - 1 : -1;
   const guarded = train.cars.filter((id, car) => car !== cabooseAt && carTemplate(catalog, id).guardSpawns.length > 0).length;
-  const n = guardCount(config, train.type, runWantedLevel(state, config), guarded);
+  // G8: the day's last train carries `day.lastTrain.extraGuards` more.
+  const extra = train.lastTrain ? config.values.day.lastTrain.extraGuards : 0;
+  const n = guardCount(config, train.type, runWantedLevel(state, config), guarded) + extra;
   if (n <= 0) return [];
   type Spawn = { car: number; spawn: ReturnType<typeof carTemplate>['guardSpawns'][number] };
   const spawns: Spawn[] = [], cabooseSpawns: Spawn[] = [];

@@ -5,8 +5,9 @@ import { Application, Container, Text } from 'pixi.js';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
   HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, trainOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
-  isPractice, runWantedLevel, lawmenWaitingFor, campCheck, campView,
+  isPractice, runWantedLevel, lawmenWaitingFor, campCheck, campView, dayClock, dayClockOn,
   type CarOpening, type CarPose, type Command, type Sim, type SimEvent, type TrainState,
+  lineTime,
 } from '@train-robber/sim';
 import type { MapDef, ResolvedConfig, SceneryDef } from '@train-robber/config';
 import { InputMapper, KeyboardSource, worldDirToCar, type MapContext, type ViewAction } from './input';
@@ -19,7 +20,8 @@ import { LowResPass } from './lowResPass';
 import { nearestOnCar } from './iso/occlusion';
 import { createScreenOverlay, type DistanceCue, type MeterView, type TownPointer, type TrainPointer } from './screenOverlay';
 import { createHud, type NoticeKind } from './hud';
-import { collisionNotice, dayLabel, deathCause, mapTitle, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
+import { timelapseView } from './camp';
+import { collisionNotice, dayLabel, sunView, deathCause, mapTitle, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
 import { createWorldView } from './topdown/worldView';
 import { createAudioBus } from './audio';
 import { ApproachTracker, type ApproachCue, type ApproachTrain } from './approach';
@@ -114,6 +116,8 @@ export interface GameClient {
   describeDeath(events: readonly SimEvent[]): { cause: string; place: string };
   /** Where the rider is, in poster words ("near Town 2", "on Alpha Flats"). */
   describePlace(): string;
+  /** True while the after-camp time-lapse plays: the host holds the sim still until it ends. */
+  busy(): boolean;
 }
 
 export interface GameClientOptions {
@@ -511,6 +515,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // The loot total in the top right after getting off the train with loot (`hud.lootTotalSec`), and the item count it shows.
   let lootTotal: { title: string; detail: string; at: number } | null = null, carriedCount = 0;
   let caughtTook: Extract<SimEvent, { type: 'RunEnded' }> | null = null;
+  // After making camp with the day clock on: the sun runs through dusk and night to dawn (`day.campTimelapseSec`).
+  let timelapse: { at: number; from: number } | null = null;
+  const timelapseMs = (dayClockOn(config) ? config.values.day.campTimelapseSec : 0) * 1000;
   // Stakes PR: a bank place's name on screen, and what a run's end did with the loot.
   const bonusText = (m: number) => m > 1 ? ` (x${Math.round(m * 100) / 100} wanted bonus)` : '';
   const tookText = (e: Extract<SimEvent, { type: 'RunEnded' }>) => e.stashed > 0
@@ -525,7 +532,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     const h = sim.state.world.horses[0]!;
     return isoWorld.obstacleAt(h.x, h.y, HORSE_RADIUS + 0.25);
   };
-  let dayEndCause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay' | 'life' = 'died';
+  let dayEndCause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay' | 'nightfall' | 'life' = 'died';
   let campNight: Extract<SimEvent, { type: 'LootStashed' }> | null = null;
   // What dying took (saddlebag, stash), folded into the death notice so the day-start notice doesn't hide it.
   let lostOnDeath: string[] = [];
@@ -539,6 +546,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
             : e.reason === 'run active' ? 'Not with a train committed: Esc first' : e.reason === 'not mounted' ? 'Make camp from the horse' : 'Making camp is turned off', 'warn', 2500);
     }
     else if (e.type === 'CommandRejected' && e.command === 'buyTicket') show(e.reason === 'not at camp' ? 'Make camp first to buy a ticket out' : e.reason === 'cannot afford' ? 'Not enough in the bank for that ticket' : `Ticket: ${e.reason}`, 'warn', 2000);
+    else if (e.type === 'CommandRejected' && e.reason === 'nightfall') show('Night has fallen: no more trains today. Make camp', 'warn', 2000);
     else if (e.type === 'CommandRejected') show(`${e.command}: ${e.reason}`, 'bad', 1500);
     else if (e.type === 'BoardingAttempt' && e.result !== 'fail') {
       landing = { result: e.result, at: performance.now() };
@@ -598,12 +606,20 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       lootTotal = { title: `BANKED: $${e.value}`, detail: `${e.items} item${e.items === 1 ? '' : 's'} from ${e.runs} robber${e.runs === 1 ? 'y' : 'ies'}`, at: performance.now() };
     }
     else if (e.type === 'SaddlebagLost') {
-      if (e.cause === 'crash') show(`Crash! $${e.value} spilled from your saddlebag`, 'bad', 2500);
-      else lostOnDeath.push(`your saddlebag ($${e.value})`);
+      // Lost by dying or to the night: said in the day-start notice that follows in the same tick.
+      if (e.cause === 'died') lostOnDeath.push(`your saddlebag ($${e.value})`);
+      else if (e.cause === 'nightfall') lostOnDeath.push(`$${e.value} from your saddlebag`);
+      else show(`Crash! $${e.value} spilled from your saddlebag`, 'bad', 3000);
     }
     else if (e.type === 'LootStashed') campNight = e;
     else if (e.type === 'StashLost') lostOnDeath.push(`your stash ($${e.value})`);
-    else if (e.type === 'DayEnded') dayEndCause = e.cause;
+    // G8 day clock: dusk brings out the day's last train; nightfall ends the trains for the day.
+    else if (e.type === 'DuskStarted') show(e.lastTrain ? 'Dusk: the last train of the day is out, marked LAST TRAIN. Richer, better guarded' : 'Dusk: the light is going', 'warn', 4000);
+    else if (e.type === 'Nightfall') show(e.onRun ? 'Nightfall: finish this robbery, then make camp' : `Nightfall: no more trains. Make camp within ${Math.round(e.graceSec)} s or lose part of your saddlebag`, 'warn', 4500);
+    else if (e.type === 'DayEnded') {
+      dayEndCause = e.cause;
+      if ((e.cause === 'camp' || e.cause === 'home') && timelapseMs > 0 && !replay) timelapse = { at: performance.now(), from: dayClock(config, sim.state.players[0]!).minutes };
+    }
     // A life that ended gets the host's poster or notice instead.
     else if (e.type === 'LifeEnded') dayEndCause = 'life';
     else if (e.type === 'DayStarted') {
@@ -616,6 +632,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         show(`Made camp: ${night}${heal}. ${day} starts`, n && n.paid < n.fee ? 'warn' : 'good', 5000);
       }
       else if (dayEndCause === 'home') show(`Took the stage home: everything banked, health refilled. ${day} starts`, 'good', 4500);
+      else if (dayEndCause === 'nightfall') show(`${lostOnDeath.length ? `Night caught you in the open: lost ${lostOnDeath.join(' and ')}. ` : ''}The night passes where you stopped (no healing). ${day} starts at dawn`, lostOnDeath.length ? 'bad' : 'info', lostOnDeath.length ? 5000 : 4000);
       else if (dayEndCause === 'dusk') show(`Dusk: that was the day's last train. Health refilled, ${day.toLowerCase()} starts`, 'good', 4000);
       else if (dayEndCause === 'endDay') show(`Day ended (K): day ${e.day} starts, health refilled`, 'info', 3000);
       else if (dayEndCause === 'died') {
@@ -733,6 +750,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       return { cause: hit ? deathCause(hit, hit.cause === 'collision' && hit.against === 'obstacle' ? obstacleHit() : undefined) : 'died on the line', place: describePlace() };
     },
     describePlace: () => describePlace(),
+    busy: () => timelapse !== null && performance.now() - timelapse.at < timelapseMs,
     reset() {
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
@@ -1112,7 +1130,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           }
           if (!best) continue;
           const p = project(best.x, best.y, 1);
-          const shutText = doorsShutText(t);
+          const shutText = doorsShutText(t) ?? (t.lastTrain ? 'LAST TRAIN' : null);
           const shutAt = shutText ? project(best.x, best.y, iso ? 4.2 + isoWorld.groundZ(best.x, best.y) : 0) : null;
           trains.push({ ...(shutText && shutAt ? { shut: { text: shutText, x: shutAt.x, y: shutAt.y - (iso ? 0 : 24) } } : {}), id: t.id, name: trainName(t.id), ...(sim.map.network && showNames ? { service: t.route ?? config.values.trains[t.type]?.route } : {}), sx: p.x, sy: p.y, distanceTiles: distanceToTrain(s, sim.map, config, t.id, horseState.x, horseState.y), committed: s.run?.trainId === t.id, candidate: candidate === t.id });
         }
@@ -1139,6 +1157,16 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const inGrace = !!s.run && s.run.clockRunning && s.run.countdownSec <= 0 && s.run.graceTicks > 0;
       const graceSec = config.values.countdown.graceTicks / tickRateHz;
       const overtimeText = inGrace ? `OUT OF TIME: jump now! ${(Math.max(0, graceMax - s.run!.graceTicks) / tickRateHz).toFixed(1)} s` : null;
+      // Making camp: the camp builds up beside the horse while C is held, and stays while you are camped.
+      const campHold = config.values.bank.campHoldTicks;
+      const campAt = player.campedAt ?? (player.campHoldTicks > 0 && ridden ? { x: ridden.x, y: ridden.y } : null);
+      let campDraw: { x: number; y: number; progress: number; scale: number; t: number } | null = null;
+      if (campAt) {
+        const z = iso ? isoWorld.groundZ(campAt.x, campAt.y) : 0;
+        const a = project(campAt.x, campAt.y, z), b = project(campAt.x + 1, campAt.y, z);
+        const scale = Math.max(6, Math.hypot(b.x - a.x, b.y - a.y));
+        campDraw = { x: a.x + 2.2 * scale, y: a.y, progress: player.campedAt ? 1 : player.campHoldTicks / Math.max(1, campHold), scale, t: now / 1000 };
+      }
       // Stretch signs near the rider: the name over the board.
       const signs: { text: string; sx: number; sy: number; colour?: number }[] = iso && hudCfg.stretchSigns ? stretchList.filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
         .map((st) => { const p = project(st.sign.x, st.sign.y, SIGN_TOP_Z + 0.6 + isoWorld.groundZ(st.sign.x, st.sign.y)); return { text: st.name, sx: p.x, sy: p.y }; }) : [];
@@ -1150,6 +1178,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         }
       }
       overlay.update({
+        camp: campDraw,
         width: W, height: H, signs,
         // The meter's anchor: the horse while riding, you aboard for the mount meter.
         horse: ridden ? project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0)
@@ -1327,6 +1356,9 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
             : { state: 'ready' as const, share: 1, text: 'Shift boost ready' };
       const debugBarDisplay = showDebug && debugBar.childElementCount > 0 ? 'flex' : 'none';
       if (debugBar.style.display !== debugBarDisplay) debugBar.style.display = debugBarDisplay;
+      const lapse = timelapse;
+      const timelapseNow = lapse && timelapseMs > 0 ? Math.min(1, (now - lapse.at) / timelapseMs) : null;
+      if (timelapseNow === 1) timelapse = null;
       hud.update({
         phase,
         boost: boostView,
@@ -1342,8 +1374,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         notice: now < noticeUntil ? notice : '',
         noticeKind,
         controls,
+        sun: !dayClockOn(config) ? null : timelapseNow !== null ? timelapseView(lapse!.from, config.values.day.dawnHour, config.values.day.nightfallHour, timelapseNow)
+          : sunView(dayClock(config, player), config.values.day.duskSec, !!s.run?.players[player.id]),
         eta: showTownEta ? townEta({
-          map: sim.map, config, seed: s.seed, tick: s.tick, towns, clockTo: rs?.clockTo, riderAlong,
+          map: sim.map, config, seed: s.seed, tick: lineTime(s), towns, clockTo: rs?.clockTo, riderAlong,
           train: rs ? (s.world.trains.find((t) => t.id === rs.trainId) ?? null) : null, typeName: (type) => showNames ? config.values.trains[type]?.name ?? null : null,
         }) : null,
         clock: rs && config.values.countdown.enabled ? { sec: rs.countdownSec, total: rs.countdownTotalSec, ...(rs.clockTo !== undefined ? { to: placeName(rs.clockTo) } : {}), ...(rs.clockTo !== undefined && rs.clockTo !== 'end' && townZones.some((z) => z.id === rs.clockTo) ? { label: `law boards at ${placeName(rs.clockTo)}` } : {}), ...(rs.law ? { law: placeName(rs.law.town) } : {}) } : null,
@@ -1376,7 +1410,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           call && s.run ? `extraction: horse ${call.state.toUpperCase()} ${call.side}  ${(call.ticks / tickRateHz).toFixed(1)} s${call.blocked ? `  BLOCKED ${call.blocked}` : ''}  whistles ${call.whistles}  mounts ${call.mountAttempts}  cooldown ${cdSec.toFixed(1)} s${mount ? `  mount ${mount.state}${Number.isFinite(mount.horseDistance) ? ` ${mount.horseDistance.toFixed(1)} tiles` : ''}` : ''}` : '',
           s.run && s.run.guards.length ? `guards (${config.values.ai.guardCatch}): ${s.run.guards.map((g) => `${g.id} car ${g.car} ${g.state}${g.state === 'suspicious' ? ` ${g.sightTicks}/${config.values.ai.alertAfterTicks}` : ''}`).join(', ')}  cones ${showCones ? (faintCones ? 'faint' : 'on') : 'off'}` : '',
           s.run ? `loot: ${lootLeft.length} left in the train (${lootLeft.filter((l) => l.hidden).length} hidden)  carried ${carried.length} items, ${weight.toFixed(1)} weight, $${carry?.value ?? 0}${searching ? `  searching loot ${searching.loot} ${searching.ticks}/${searchTicks} ticks` : ''}` : '',
-          ...(riderAlong !== null && towns.length ? [timetableText(sim.map, config, s.seed, s.tick, towns.find((t) => t.end !== 'start' && t.d + t.radiusTiles > riderAlong) ?? towns.at(-1)!)] : []),
+          ...(riderAlong !== null && towns.length ? [timetableText(sim.map, config, s.seed, lineTime(s), towns.find((t) => t.end !== 'start' && t.d + t.radiusTiles > riderAlong) ?? towns.at(-1)!)] : []),
           ...(host.recentEvents.length ? ['recent events:', ...host.recentEvents.slice(-4)] : []),
         ].filter(Boolean).join('\n'),
       });

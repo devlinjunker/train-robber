@@ -2,6 +2,7 @@
 // and speed readout above the horse, and edge arrows with distances to trains and the next town.
 import { Container, Graphics, Text } from 'pixi.js';
 import type { BoardingCheck } from '@train-robber/sim';
+import { drawCamp } from './camp';
 import type { ApproachCue } from './approach';
 import { COMMITTED_COLOUR, GOOD_COLOUR, landingCue, LANDING_CUE_SEC, speedLabel, SWITCH_CANDIDATE_COLOUR } from './cues';
 
@@ -94,6 +95,8 @@ export interface ScreenOverlayInput {
   townSeen?: { left: number; seen: boolean } | null;
   /** The grace text ("OUT OF TIME: jump now! 2.1 s") over the mount meter while grace holds expiry, or null. */
   overtime?: string | null;
+  /** The camp building up while C is held (progress below 1) or made (1): its screen spot on the ground, pixels per tile, and seconds for the fire's flicker. */
+  camp?: { x: number; y: number; progress: number; scale: number; t: number } | null;
   /** Glows on the screen edge where a train is about to come into view (approach.ts). */
   approach?: readonly ApproachCue[];
   /** A clock in seconds, for the glow's pulse. */
@@ -108,6 +111,7 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   const root = new Container();
   root.label = 'screen-overlay';
   const meter = new Graphics();
+  const camp = new Graphics();
   const speed = new Text({ text: '', style: style(18) });
   speed.anchor.set(0.5, 0);
   const arrows = new Graphics();
@@ -132,11 +136,13 @@ export function createScreenOverlay(): { root: Container; update(input: ScreenOv
   const townSeen = new Text({ text: '', style: style(17, 0xffa040) });
   townSeen.anchor.set(0.5, 1);
   const townSeenBar = new Graphics();
-  root.addChild(approachGlow, cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail, townSeenBar, townSeen);
+  root.addChild(camp, approachGlow, cueLine, cueLabel, arrows, meter, speed, overtime, stumbleBar, searchBar, banner, bannerDetail, lost, lostDetail, townSeenBar, townSeen);
 
   return {
     root,
     update(input) {
+      camp.clear();
+      if (input.camp) drawCamp(camp, input.camp.x, input.camp.y, input.camp.progress, input.camp.scale, input.camp.t);
       drawDistanceCue(cueLine, cueLabel, input.distanceCue ?? null);
       drawApproachGlow(approachGlow, input.approach ?? [], input.width, input.height, input.timeSec ?? 0, input.approachStyle);
       meter.clear();

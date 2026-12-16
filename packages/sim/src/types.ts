@@ -123,7 +123,7 @@ export type JumpRejection = 'too far' | 'no run' | 'stunned' | 'aboard' | 'doors
 export type MountRejection = 'no horse' | 'not at a door' | 'horse too far';
 /** Why a whistle was refused. */
 export type WhistleRejection = 'not aboard' | 'cooling down' | 'horse coming';
-export type CommitRejection = 'run active' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range' | 'nearing town';
+export type CommitRejection = 'run active' | 'nightfall' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range' | 'nearing town';
 /** Why a `switchTrain` was refused; `aboard` also covers a run that has ended. */
 export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range' | 'nearing town';
 /** Why a climb was refused. */
@@ -141,7 +141,7 @@ export type SimEvent =
   /** `countdownSec` is the run's whole countdown (null with `countdown.enabled` off). */
   /** `resumed`: the commit picked up a run cancelled in place on this train (clock, heat, health and meter carried over). */
   /** `wantedLevel` is the level the run uses; `practice` marks a run at `wanted.forceLevel`, which saves nothing (G9). */
-  | { type: 'RunStarted'; tick: number; player: PlayerId; runNumber: number; trainId: string; countdownSec: number | null; wantedLevel: number; day: number; resumed?: true; practice?: true }
+  | { type: 'RunStarted'; tick: number; player: PlayerId; runNumber: number; trainId: string; countdownSec: number | null; wantedLevel: number; day: number; resumed?: true; practice?: true; lastTrain?: true }
   | { type: 'RunPhaseChanged'; tick: number; player: PlayerId; from: RunPhase; to: RunPhase }
   /** The run's committed train changed; the run itself, its start tick and health carry on. */
   | { type: 'TrainSwitched'; tick: number; player: PlayerId; from: string; to: string }
@@ -163,12 +163,16 @@ export type SimEvent =
    * rider made camp off a run (`camp`, stakes PR), took the stage home from a town (`home`), the
    * day's `life.trainsPerDay` runs ended (`dusk`), or the debug End day key (`endDay`, off a run only).
    */
-  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay'; onRun: boolean }
+  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay' | 'nightfall'; onRun: boolean }
   /**
    * At a new day the `wanted.decay` rule took wanted from `from` to `to` (phase 2 M6b). `practice`:
    * the in-session level of a `wanted.practiceMoves` session, so nothing is saved.
    */
   | { type: 'WantedDecayed'; tick: number; player: PlayerId; day: number; rule: WantedDecay; from: number; to: number; practice?: true }
+  /** G8 day clock: dusk began for this player (`day.duskSec` before nightfall); `lastTrain` names the train marked as the day's last, or null when none was free. */
+  | { type: 'DuskStarted'; tick: number; player: PlayerId; day: number; lastTrain: string | null }
+  /** G8 day clock: the light is gone. No new commits; a run on holds the clock until it ends, then `graceSec` to make camp. */
+  | { type: 'Nightfall'; tick: number; player: PlayerId; day: number; onRun: boolean; graceSec: number }
   /**
    * The outlaw's life ended (`life`): `died` under `permadeath`, `rodeOff` when the last day of a
    * `life.days` life ended alive (making camp or dusk), or the outlaw bought `ticket` out of the
@@ -197,7 +201,7 @@ export type SimEvent =
    * to bank when you make camp; `cashOut` is then 0. `lootMultiplier` is the wanted bonus both include
    * (1 + `wanted.lootBonusPerLevel` x the run's wanted level).
    */
-  | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; stashed: number; lootMultiplier: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true; town?: string }
+  | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; stashed: number; lootMultiplier: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true; town?: string; lastTrain?: true }
   /**
    * Banked the saddlebag and the stash: `value` from `items` items over `runs` robberies. `place` is
    * `camp` (making camp, without `bank.campStash` or on a map with no towns) or the town the rider took
@@ -205,7 +209,7 @@ export type SimEvent =
    */
   | { type: 'LootBanked'; tick: number; player: PlayerId; value: number; items: number; runs: number; place: string; practice?: true }
   /** Saddlebag loot lost on the ride: a crash spilled a share of it, or dying lost all of it. */
-  | { type: 'SaddlebagLost'; tick: number; player: PlayerId; value: number; items: number; cause: 'crash' | 'died' }
+  | { type: 'SaddlebagLost'; tick: number; player: PlayerId; value: number; items: number; cause: 'crash' | 'died' | 'nightfall' }
   /**
    * Making camp (`bank.campStash`) moved `value` from the saddlebag into the stash and paid `fee`
    * for supplies out of it (`paid` is what the stash covered); `stash` is the stash after.
@@ -410,7 +414,7 @@ export interface PersistentState {
 
 /** Where a player's day stands, so a host can carry it across a page reload (`life.resumeOnReload`). */
 /** `stash` (camping doc): the loot waiting at camp to bank on the stage home, so a reload keeps it. */
-export interface DayState { day: number; health: number; trainsToday: number; stash?: Saddlebag }
+export interface DayState { day: number; health: number; trainsToday: number; stash?: Saddlebag; /** G8: ticks into the day (absent in older saves: dawn). */ dayTicks?: number }
 
 /** The boarding meter: a marker sweeping back and forth over a track from 0 to 1. */
 export interface MeterState {
@@ -604,6 +608,11 @@ export interface PlayerState {
   day: number;
   /** Runs ended this day that count toward `life.trainsPerDay` (not cancels, retries or practice). */
   trainsToday: number;
+  /**
+   * G8 day clock: ticks since dawn. Runs to nightfall (`day.lengthSec`), holds there while a run is on,
+   * then counts the grace to make camp. Only moves with `day.clock` on.
+   */
+  dayTicks: number;
   /** Ticks before another collision can hurt, so one crash costs health once. */
   hitCooldownTicks: number;
   /** What the last hit cost; inside the cooldown only a harder hit costs more, and only the difference. */
@@ -674,11 +683,19 @@ export interface TrainState {
   cars: string[];
   /** Set by a cash-out: no commit or switch to this train until `untilTick` (null: never). */
   doorsClosed?: { untilTick: number | null };
+  /** G8: marked at dusk as the day's last train (richer, better guarded); cleared when a robbery of it ends. */
+  lastTrain?: true;
 }
 
 export interface WorldState {
   trains: TrainState[];
   horses: HorseState[];
+  /**
+   * Ticks the open line's timetable runs ahead of the sim tick: each night that passes (making camp,
+   * the stage home, nightfall) moves it on by `day.nightSkipSec`, so the trains are new by morning.
+   * Absent until the first night.
+   */
+  lineSkipTicks?: number;
 }
 
 export type Steering = 'screen' | 'heading';
@@ -717,6 +734,15 @@ export interface SimConfig {
     health: { max: number; scope: 'day' | 'run' };
     /** One outlaw's life: `permadeath` makes dying end it; `trainsPerDay` runs make a day, `days` days a life (0: no limit). */
     life: { mode: 'day' | 'permadeath'; trainsPerDay: number; days: number; tickets: readonly { id: string; name: string; price: number }[] };
+    /**
+     * G8 day clock (2026-11-12): dawn to nightfall in `lengthSec`, the last `duskSec` of it dusk, when the
+     * day's last train is marked. After nightfall, `nightGraceSec` to make camp, or lose `nightLossShare`
+     * of the saddlebag and the day ends where you are.
+     */
+    day: {
+      clock: boolean; lengthSec: number; duskSec: number; nightGraceSec: number; nightLossShare: number; dawnHour: number; nightfallHour: number; campTimelapseSec: number; nightSkipSec: number;
+      lastTrain: { enabled: boolean; lootMult: number; extraGuards: number; startHeat: number };
+    };
     /**
      * Running into a train or blocked ground. On a run, from `minImpactTilesPerSec`; off a run (day
      * scope only), only from `offRunMinImpactTilesPerSec`, with no scrapes.
