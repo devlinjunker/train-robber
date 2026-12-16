@@ -857,6 +857,8 @@ export const GameSchema = z.object({
     campFee: z.number().min(0),
     /** Extra supplies fee per wanted level (a bounty will replace this later). */
     campFeePerWanted: z.number().min(0),
+    /** The supplies fee is at most this share of the saddlebag you camp with (Devlin, #72 playtest: up to 25%). An empty saddlebag camps free. 1: no cap below the whole bag. */
+    campFeeMaxShare: z.number().min(0).max(1),
     /** Making camp refills health (the old rule). Off (camping doc rule 2): health carries into the next day. */
     campHeals: z.boolean(),
     /**

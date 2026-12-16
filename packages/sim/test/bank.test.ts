@@ -171,14 +171,29 @@ describe('the stash and the stage home', () => {
     expect(S(sim).persistent.bank).toBe(5);
   });
 
-  it('a stash short of the fee pays what it has; campHeals refills health as before', () => {
+  it('supplies cost at most campFeeMaxShare of the saddlebag; an empty saddlebag camps free', () => {
+    const run = (bag: number) => {
+      const sim = makeT(stashCfg({ campDistancePerWantedTiles: 0, campFeeMaxShare: 0.25 }), { wantedLevel: 2, bank: 0, lifetimeEarned: 0 });
+      const p = S(sim).players[0]!;
+      p.saddlebag = { value: bag, items: bag ? 2 : 0, runs: bag ? 1 : 0 };
+      p.stash = { value: 300, items: 1, runs: 1 };
+      at(sim, MID.x, MID.y);
+      return ofType(hold(sim, 31), 'LootStashed')[0];
+    };
+    // 200 would be the fee; a quarter of 420 is 105.
+    expect(run(420)).toMatchObject({ fee: 105, paid: 105, stash: 615 });
+    expect(run(2000)).toMatchObject({ fee: 200, paid: 200 });
+    expect(run(0)).toMatchObject({ fee: 0, paid: 0, stash: 300 });
+  });
+
+  it('the fee never takes more than the saddlebag brought in; campHeals refills health as before', () => {
     const sim = makeT(stashCfg({ campHeals: true }));
     const p = S(sim).players[0]!;
     p.health = 40;
     p.saddlebag = { value: 60, items: 1, runs: 1 };
     at(sim, MID.x, MID.y);
     const ev = hold(sim, 31);
-    expect(ofType(ev, 'LootStashed')[0]).toMatchObject({ fee: 100, paid: 60, stash: 0 });
+    expect(ofType(ev, 'LootStashed')[0]).toMatchObject({ fee: 60, paid: 60, stash: 0 });
     expect(p.health).toBe(100);
   });
 
