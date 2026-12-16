@@ -16,6 +16,10 @@ export interface RunSummaryView {
   perHeatRoll?: number;
   /** What the outcome banked (or, in practice, would have banked). */
   banked: number;
+  /** Stakes PR: what went into the saddlebag instead, to bank at a camp or town (0 when it banked here). */
+  stashed?: number;
+  /** The wanted bonus on the loot (1 + `wanted.lootBonusPerLevel` x the run's level). */
+  lootMultiplier?: number;
   /** Loot value lost on the way: thrown off and falls (a mount spill is in `spill`). */
   lost: number;
   /** What a good mount spilled, by name, and its value; null after a clean mount or none (issue #79). */
@@ -88,7 +92,7 @@ export function createSummaryTracker(itemName: (id: string) => string = (id) => 
         ended = null;
         if (r.retry) return null;
         return {
-          outcome: r.outcome, durationTicks: r.durationTicks, heat: r.heat, heatRoll: r.heatRoll ?? null, banked: r.cashOut, lost, spill, picked,
+          outcome: r.outcome, durationTicks: r.durationTicks, heat: r.heat, heatRoll: r.heatRoll ?? null, banked: r.cashOut, stashed: r.stashed, lootMultiplier: r.lootMultiplier, lost, spill, picked,
           before: e.before, after: e.after, wantedLevel, practice: practice || !!e.practice, endOfLine: !!r.endOfLine,
         };
       }
@@ -141,14 +145,18 @@ export function createSummaryPanel(opts: SummaryPanelOptions, parent: HTMLElemen
       const lootText = v.banked > 0 ? (v.practice ? `${money(v.banked)} <span class="muted">(practice: not banked)</span>` : money(v.banked))
         : v.outcome === 'extracted' || v.outcome === 'cashedOut' ? '$0' : '$0 <span class="muted">(loot lost)</span>';
       const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+      const bonus = (v.lootMultiplier ?? 1) > 1 ? ` <span class="muted">(x${Math.round((v.lootMultiplier ?? 1) * 100) / 100} wanted bonus)</span>` : '';
+      const stashed = v.stashed ?? 0;
       const rows: [string, string][] = [
         ...(v.where ? [['Where', v.where] as [string, string]] : []),
         // A good mount's spill: what you carried off the train, then what fell (issue #79).
         ...(v.spill ? [
-          ['Carried off the train', money(v.banked + v.spill.value)],
+          ['Carried off the train', money(v.banked + (v.stashed ?? 0) + v.spill.value)],
           ['Lost on the landing', `<span class="up">-${money(v.spill.value)}</span><br><span class="muted">${esc(v.spill.what)}</span>`],
         ] as [string, string][] : []),
-        ['Loot banked', lootText],
+        ...(stashed > 0
+          ? [['In your saddlebag', `${money(stashed)}${bonus} <span class="muted">hold C to make camp, well off the line, to stash it</span>`] as [string, string]]
+          : [['Loot banked', `${lootText}${v.banked > 0 ? bonus : ''}`] as [string, string]]),
         ...(v.lost > 0 ? [['Lost on the way', money(v.lost)] as [string, string]] : []),
         ['Items picked up', String(v.picked)],
         ['Time', time],

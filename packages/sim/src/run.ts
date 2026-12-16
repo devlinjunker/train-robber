@@ -1,7 +1,8 @@
 // The run lifecycle (idle, approach, boarding, aboard, extracting, ended) and tick system 4, boarding.
 // Phase 1 has one player per run, so the run's phase is that player's phase.
 import { nextInt, runSeed, seedRng } from './rng';
-import { applyOutcome, decayWanted, isPractice, runWantedLevel } from './rules/outcome';
+import { applyOutcome, decayWanted, isPractice, lootMultiplier, runWantedLevel } from './rules/outcome';
+import { bankSaddlebag, campStashes, loseSaddlebag, riderPos, spillSaddlebag, stageTown, stash, stashSaddlebag } from './rules/bank';
 import { countdownExpired, HEAT_SOURCES, heatRollChance, heatRollValue, lineClock, lineClockSec, raiseHeat, raiseHeatFor, runCountdownSec } from './rules/heat';
 import type { Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
 import { advanceMeter, boardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
@@ -230,14 +231,17 @@ export function remount(state: GameState, p: PlayerState, x: number, y: number, 
  * refill it anyway; the day still counts. Saved runs from in-place cancels belong to the day that
  * ended. Then the `wanted.decay` rule runs for the new day (phase 2 M6b).
  */
-function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'endDay' = 'died'): void {
+function newDay(ctx: RunCtx, p: PlayerState, onRun: boolean, cause: 'died' | 'camp' | 'home' | 'endDay' = 'died'): void {
   const { state, config } = ctx;
   const tick = state.tick;
+  // Whatever was riding in the saddlebag is lost with you (stakes PR).
+  if (cause === 'died') loseSaddlebag(ctx, p);
   ctx.emit({ type: 'DayEnded', tick, player: p.id, day: p.day, cause, onRun });
   const quiet = !p.wantedGainedToday;
   delete p.wantedGainedToday;
   p.day += 1;
-  p.health = ctx.config.values.health.max;
+  // Camps don't heal (`bank.campHeals` off, camping doc rule 2): health carries into the new day.
+  if (cause !== 'camp' || config.values.bank.campHeals) p.health = config.values.health.max;
   p.hitCooldownTicks = 0;
   p.lastHitDamage = 0;
   p.resumeRuns = [];
@@ -279,6 +283,31 @@ export function rollHeat(state: GameState, config: SimConfig, outcome: RunOutcom
   return { chance, roll, hit: roll < chance };
 }
 
+/**
+ * Making camp where you are (Devlin, 2026-11-12, stakes PR; `campSystem` says when), then ending
+ * the day there. With `bank.campStash` (camping doc, 2026-12-13) the saddlebag goes into the stash
+ * and the night's supplies are paid from it, and health only refills with `bank.campHeals`; else the
+ * saddlebag banks. At a town (`bank.stageHome`) the rider takes the stage home instead: the
+ * saddlebag and stash bank and health refills. The rider stays at camp (`campedAt`) until they ride
+ * off or commit.
+ */
+export function makeCamp(ctx: RunCtx, p: PlayerState): void {
+  if (ctx.state.run) return;
+  // At a town, C takes the stage home: everything banks, health refills, the day ends there.
+  const town = stageTown(ctx.state, ctx.map, ctx.config, p);
+  if (town) {
+    bankSaddlebag(ctx, p, town);
+    newDay(ctx, p, false, 'home');
+    // Stopped here until the rider moves on, so one ride into town is one stage home.
+    p.campedAt = riderPos(ctx.state, p);
+    return;
+  }
+  if (campStashes(ctx.map, ctx.config)) stashSaddlebag(ctx, p);
+  else bankSaddlebag(ctx, p);
+  newDay(ctx, p, false, 'camp');
+  p.campedAt = riderPos(ctx.state, p);
+}
+
 /** Cancel's reset: mounted and stopped at playerSpawn, facing up the screen toward the track. */
 function resetToSpawn(ctx: RunCtx, p: PlayerState): void {
   const s = ctx.map.playerSpawn;
@@ -304,7 +333,14 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
   const wantedBonus = thrown + (heatRoll?.hit ? w.perHeatRoll : 0);
   // In practice the outcome works on the level the run used, so a `practiceMoves` session can carry it on.
   const base = practice ? { ...before, wantedLevel: runWantedLevel(state, ctx.config) } : before;
-  const result = applyOutcome(base, outcome, { cashOut, wantedBonus }, ctx.config.values.outcomePolicy, w.maxLevel);
+  // Loot robbed at a higher wanted level is worth more (stakes PR); with `bank.atCamp` it goes in
+  // the saddlebag to bank later instead of banking here.
+  const multiplier = lootMultiplier(ctx.config, runWantedLevel(state, ctx.config));
+  const atPlace = ctx.config.values.bank.atCamp;
+  const result = applyOutcome(base, outcome, { cashOut, wantedBonus, lootMultiplier: multiplier, atPlace }, ctx.config.values.outcomePolicy, w.maxLevel);
+  if (result.stashed > 0) stash(p, result.stashed, run.players[p.id]?.carried.length ?? 0);
+  // The train you robbed must not see you make camp.
+  if (result.stashed > 0 || result.banked > 0) p.robbedTrain = run.trainId;
   const after = practice ? before : result.persistent;
   if (practice && w.practiceMoves) state.practiceWanted = result.persistent.wantedLevel;
   // A day where a run added wanted is not quiet (`wanted.decay: per-quiet-day`).
@@ -316,7 +352,7 @@ export function endRun(ctx: RunCtx, p: PlayerState, outcome: RunOutcome, retry: 
     type: 'RunEnded', tick: state.tick, player: p.id, outcome, durationTicks: state.tick - run.startedTick,
     boardingAttempts: run.players[p.id]?.boardingAttempts ?? 0, retry,
     countdownLeftSec: ctx.config.values.countdown.enabled ? Math.round(run.countdownSec * 1000) / 1000 : null, heat: run.heat, cashOut: result.banked, heatRoll,
-    lootLeftValue, lootLeftItems: left.length,
+    stashed: result.stashed, lootMultiplier: multiplier, lootLeftValue, lootLeftItems: left.length,
     ...(endOfLine ? { endOfLine: true as const } : {}), ...(practice ? { practice: true as const } : {}),
     ...(town !== undefined ? { town } : {}),
   });
@@ -656,7 +692,9 @@ export function throwOff(ctx: RunCtx, p: PlayerState, guard: number | null, fall
   // The train shuts its doors behind you: cash out (F) or switch to another train.
   // A fall off a ledge leaves them open unless `outside.scrape.closeDoors` (Devlin, 2026-10-21).
   if (guard === null ? config.values.outside.scrape.closeDoors : config.values.cashOut.closeDoorsOnThrownOff) shutDoors(ctx, train);
-  const amount = config.values.health.max * b.failure.damageFraction;
+  // A guard's throw hurts more than a fall (stakes PR): `ai.thrownOffDamageFraction`, so a few of
+  // them can end the day.
+  const amount = config.values.health.max * (guard === null ? b.failure.damageFraction : config.values.ai.thrownOffDamageFraction);
   if (amount > 0) {
     p.health = Math.max(0, p.health - amount);
     ctx.emit({ type: 'DamageDealt', tick: state.tick, target: p.id, amount, health: p.health, cause });
@@ -773,6 +811,8 @@ export function collisionSystem(ctx: RunCtx, impacts: readonly Impact[]): void {
       type: 'DamageDealt', tick: state.tick, target: i.player, amount, health: p.health, cause: 'collision', against: i.target,
       kind: i.impact < c.minImpactTilesPerSec ? 'scrape' : 'crash', impact: i.impact,
     });
+    // A crash on the getaway spills some of the saddlebag (stakes PR); a scrape does not.
+    if (i.impact >= Math.max(c.minImpactTilesPerSec, config.values.bank.crashSpillMinImpactTilesPerSec)) spillSaddlebag(ctx, p);
   }
 }
 

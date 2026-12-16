@@ -67,6 +67,12 @@ export type Command =
    */
   | { type: 'climb' }
   /**
+   * C held on the horse with no run on (stakes PR): make camp where you are once held for
+   * `bank.campHoldSec`, if far enough off the line and out of the robbed train's sight. Sent with
+   * `held: true` on press and `held: false` on release.
+   */
+  | { type: 'camp'; held: boolean }
+  /**
    * A click aboard (core loop PR, Devlin's PR #68 playtest: point and click, ahead of combat): throw
    * a distraction rock at (x, y) in the frame of the player's car, landing there or
    * `verbs.throw.rangeTiles` along the way, short of any wall. Without a point it goes the way you
@@ -85,6 +91,8 @@ export interface InputFrame { player: PlayerId; commands: Command[] }
 export type RunPhase = 'idle' | 'approach' | 'boarding' | 'aboard' | 'extracting' | 'ended';
 /** `caught`: a guard threw you off with nothing left to carry and the train shut its doors (Devlin, PR #46 playtest). */
 export type RunOutcome = 'died' | 'cancelled' | 'expired' | 'extracted' | 'cashedOut' | 'caught';
+/** What changed the persistent state: a run's outcome, or banking the saddlebag by making camp (stakes PR). */
+export type PersistentCause = RunOutcome | 'banked';
 /** What raised heat: an event-based source from `heat.sources`, or the playtest debug key. (Time-aboard heat was removed in M6b.) */
 /** `witnessed`: committed inside a town's limits (town law): heat starts at `townLaw.witness.heatShare`. */
 export type HeatCause = 'shotFired' | 'alarmRaised' | 'playerSpotted' | 'actorKilled' | 'lootTaken' | 'debug' | 'witnessed';
@@ -119,7 +127,9 @@ export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no su
 /** Why a climb was refused. */
 export type ClimbRejection = 'no ladder' | 'busy';
 /** `on the roof`: a drop up on a roof, mid-jump or on a ladder. */
-export type RejectReason = 'no rocks left' | 'busy' | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out';
+export type RejectReason = 'no rocks left' | 'busy' | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection;
+/** Why a rider cannot make camp (stakes PR); `run active` and `not mounted` are shared with other commands. */
+export type CampRejection = 'moving' | 'already camped' | 'bad ground' | 'too close to the line' | 'train sees you';
 /** Why a finished search did not take its item: either carry cap would break. */
 export type LootRefusal = 'too heavy' | 'too many items';
 
@@ -145,9 +155,9 @@ export type SimEvent =
   | { type: 'HeatChanged'; tick: number; heat: number; delta: number; cause: HeatCause }
   /**
    * The day ends: health ran out (`died`; `onRun` when a run was on, which also ends `died`), or the
-   * debug End day key (`endDay`, off a run only).
+   * rider made camp off a run (`camp`, stakes PR), took the stage home from a town (`home`), or the debug End day key (`endDay`, off a run only).
    */
-  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'endDay'; onRun: boolean }
+  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'camp' | 'home' | 'endDay'; onRun: boolean }
   /**
    * At a new day the `wanted.decay` rule took wanted from `from` to `to` (phase 2 M6b). `practice`:
    * the in-session level of a `wanted.practiceMoves` session, so nothing is saved.
@@ -168,7 +178,28 @@ export type SimEvent =
    * `lootLeftItems` are the loot still in the committed train when the run ended (hidden or not), for
    * the Playtests page.
    */
-  | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true; town?: string }
+  /**
+   * `stashed` (stakes PR, `bank.atCamp`): the value that went into the saddlebag instead of the bank,
+   * to bank when you make camp; `cashOut` is then 0. `lootMultiplier` is the wanted bonus both include
+   * (1 + `wanted.lootBonusPerLevel` x the run's wanted level).
+   */
+  | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; stashed: number; lootMultiplier: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true; town?: string }
+  /**
+   * Banked the saddlebag and the stash: `value` from `items` items over `runs` robberies. `place` is
+   * `camp` (making camp, without `bank.campStash` or on a map with no towns) or the town the rider took
+   * the stage home from. PersistentChanged (`banked`) follows.
+   */
+  | { type: 'LootBanked'; tick: number; player: PlayerId; value: number; items: number; runs: number; place: string; practice?: true }
+  /** Saddlebag loot lost on the ride: a crash spilled a share of it, or dying lost all of it. */
+  | { type: 'SaddlebagLost'; tick: number; player: PlayerId; value: number; items: number; cause: 'crash' | 'died' }
+  /**
+   * Making camp (`bank.campStash`) moved `value` from the saddlebag into the stash and paid `fee`
+   * for supplies out of it (`paid` is what the stash covered); `stash` is the stash after.
+   */
+  | { type: 'LootStashed'; tick: number; player: PlayerId; value: number; items: number; fee: number; paid: number; stash: number }
+  /** Dying lost the stash too. */
+  | { type: 'StashLost'; tick: number; player: PlayerId; value: number; items: number }
+
   /**
    * A whistle placed the horse behind the train: `delaySec` was drawn from the horse stream, and the
    * horse starts delay x closing speed back from the player's place in the train (at least a few
@@ -193,7 +224,7 @@ export type SimEvent =
    * Emitted at every run end, changed or not (phase 2 M5): the host saves `after`. `outcome` is how
    * the run ended. `practice`: a `wanted.forceLevel` run, so `after` equals `before` and nothing is saved.
    */
-  | { type: 'PersistentChanged'; tick: number; outcome: RunOutcome; before: PersistentState; after: PersistentState; practice?: true }
+  | { type: 'PersistentChanged'; tick: number; outcome: PersistentCause; before: PersistentState; after: PersistentState; practice?: true }
   /** A search finished and the item was taken. `car` is the car index in the train, `loot` the loot id. */
   | { type: 'LootPickedUp'; tick: number; player: PlayerId; item: string; value: number; weight: number; car: number; loot: number }
   /** A search finished but taking the item would break a carry cap, so it stays. */
@@ -541,9 +572,29 @@ export interface PlayerState {
   hitCooldownTicks: number;
   /** What the last hit cost; inside the cooldown only a harder hit costs more, and only the difference. */
   lastHitDamage: number;
+  /**
+   * Loot got off a train but not yet banked (stakes PR, `bank.atCamp`): its value (wanted bonus
+   * included), item count and the robberies it came from. Making camp banks it; dying loses it and
+   * hard crashes spill some. Not saved across a reload.
+   */
+  saddlebag: Saddlebag;
+  /**
+   * Loot moved off the horse at camp (`bank.campStash`): safe from crashes and throw-offs, lost if you
+   * die, banked by taking the stage home from a town.
+   */
+  stash: Saddlebag;
+  /** C is held to make camp, and for how many ticks it has been held where camping is allowed. */
+  campHeld: boolean;
+  campHoldTicks: number;
+  /** Where the rider made camp, until they ride `bank.campLeaveTiles` from it or commit to a train; null when not at camp. */
+  campedAt: { x: number; y: number } | null;
+  /** The train the rider last robbed (a run ended with loot): it must not see you when you make camp. */
+  robbedTrain: string | null;
   /** Set when a run end added wanted today, so `wanted.decay: per-quiet-day` skips the next day's decay; cleared at each new day. */
   wantedGainedToday?: true;
 }
+
+export interface Saddlebag { value: number; items: number; runs: number }
 
 export interface HorseState {
   id: number;
@@ -685,7 +736,14 @@ export interface SimConfig {
     };
     /** Wanted level 0 to `maxLevel` (phase 2 M5). `forceLevel` set: practice runs at that level that save nothing. */
     /** `perHeatRoll`, `decay`, `decayPerDay` and `practiceMoves`: phase 2 M6b. */
-    wanted: { maxLevel: number; guardBonus: readonly number[]; forceLevel?: number | null; perThrowOff: number; perHeatRoll: number; heatRollStacks: boolean; decay: WantedDecay; decayPerDay: number; practiceMoves: boolean };
+    wanted: { maxLevel: number; guardBonus: readonly number[]; forceLevel?: number | null; perThrowOff: number; perHeatRoll: number; heatRollStacks: boolean; decay: WantedDecay; decayPerDay: number; practiceMoves: boolean; lootBonusPerLevel: number };
+    /** Making camp (stakes PR): see `Saddlebag` and rules/bank.ts. */
+    bank: {
+      atCamp: boolean; campHoldTicks: number; campStopSpeedTilesPerSec: number; campLeaveTiles: number;
+      campDistanceTiles: number; campDistancePerWantedTiles: number; coverDistanceScale: number; coverRadiusTiles: number; coverMinTiles: number; campGroundRadiusTiles: number;
+      trainSightTiles: number; crashSpillShare: number; crashSpillMinImpactTilesPerSec: number;
+      campStash: boolean; campFee: number; campFeePerWanted: number; campFeeMaxShare: number; campHeals: boolean; stageHome: boolean; stageTownTiles: number;
+    };
     /** `heatRoll`: the run end rolls heat for +`wanted.perHeatRoll` wanted (G37). */
     outcomePolicy: {
       died: { bankRunLoot: boolean; wantedDelta: number; heatRoll: boolean; bankLossFraction: number; reset: readonly ('wantedLevel' | 'bank' | 'lifetimeEarned' | 'upgrades')[] };
@@ -743,6 +801,7 @@ export interface SimConfig {
       loseSightTicks: number;
       catchRangeTiles: number;
       thrownOffLootShare: number;
+      thrownOffDamageFraction: number;
       fellLootShare: number;
       roofFallLootShare: number;
       suspiciousStepOutside: boolean;
