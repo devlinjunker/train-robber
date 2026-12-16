@@ -140,7 +140,7 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
         maxSpeed: 14, accel: 8, brake: 12, dragTilesPerSec2: 4, cruiseTargetRateTilesPerSec2: 10, slowZoneSpeedScale: 0.5, waterSpeedScale: 0.25,
         turnRateCosPerTick: Math.cos(rad), turnRateSinPerTick: Math.sin(rad), steering: 'heading', throttleModel: 'hold', runOffTicks: 180,
         boost: { enabled: true, durationTicks: 90, cooldownTicks: 360, topSpeedScale: 1.4, accelTilesPerSec2: 20 },
-        shy: { enabled: false, steer: true, turnTicks: 2, lookaheadSec: 0.6, minLookTiles: 2, safeSpeedTilesPerSec: 3, brakeTilesPerSec2: 30 },
+        shy: { enabled: false, steer: true, turnTicks: 1, lookaheadSec: 0.4, minLookTiles: 1.5, safeSpeedTilesPerSec: 4, brakeTilesPerSec2: 25 },
         ...horse,
       },
       ai: {

@@ -9,7 +9,7 @@
     "slowZoneSpeedScale": 0.5, "waterSpeedScale": 0.25, "turnRateDegPerSec": 120, "steering": "heading", "throttleModel": "hold",
     "runOffSec": 3,
     "boost": { "enabled": true, "durationSec": 1.5, "topSpeedScale": 1.4, "cooldownSec": 6, "accelTilesPerSec2": 20 },
-    "shy": { "enabled": true, "steer": true, "turnTicks": 2, "lookaheadSec": 0.6, "minLookTiles": 2, "safeSpeedTilesPerSec": 3, "brakeTilesPerSec2": 30 }
+    "shy": { "enabled": true, "steer": true, "turnTicks": 1, "lookaheadSec": 0.4, "minLookTiles": 1.5, "safeSpeedTilesPerSec": 4, "brakeTilesPerSec2": 25 }
   },
   "ai": {
     "guardsEnabled": true,
