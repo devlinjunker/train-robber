@@ -45,6 +45,8 @@ export const ItemSchema = z.object({
   slotTags: z.array(z.string()).min(1),
   /** Seconds of holding E to take it; `verbs.search.searchTimeSec` when absent. Both are times `verbs.search.timeScale`. */
   searchTimeSec: positive.optional(),
+  /** Heat taking it adds (Devlin, PR #58 playtest: more for more valuable loot), times `heat.lootHeatScale`; `heat.sources.lootTaken` when absent. */
+  heat: z.number().min(0).optional(),
 }).strict();
 export type Item = z.infer<typeof ItemSchema>;
 

@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_MAP, GENERATED_MAP_ID, LINE_MAP_ID, loadMap, loadScenery, mapIdFromUrl, sessionMap } from '../src/map';
+import { DEFAULT_MAP, GENERATED_MAP_ID, LINE_MAP_ID, generatedMap, loadMap, loadScenery, mapIdFromUrl, sessionMap } from '../src/map';
 import { setupFromUrl } from '../src/setup';
 
 describe('map loading', () => {
-  it('reads ?map= and defaults to alpha-flats', () => {
+  it('reads ?map= and defaults to the open line', () => {
+    expect(DEFAULT_MAP).toBe(LINE_MAP_ID);
     expect(mapIdFromUrl('?map=other&seed=1')).toBe('other');
     expect(mapIdFromUrl('?seed=1')).toBe(DEFAULT_MAP);
     expect(mapIdFromUrl('?map=')).toBe(DEFAULT_MAP);
@@ -30,15 +31,17 @@ describe('map loading', () => {
   });
 
   it("loads a map's scenery, and draws without it when there is none, it is off, broken or stale", async () => {
-    const tight = await loadMap('tight-loop');
-    const scenery = await loadScenery(tight, undefined, '');
-    expect(scenery?.map).toBe('tight-loop');
+    // No built map has scenery since the old loops were dropped (2026-12-10), so a generated loop's stands in for a file.
+    const { map: tight, scenery: built } = generatedMap('scenery-test', setupFromUrl('?map=gen&seed=scenery-test').config);
+    const ok = new Map([[tight.id, async () => built]]);
+    const scenery = await loadScenery(tight, ok, '');
+    expect(scenery?.map).toBe(tight.id);
     expect(scenery!.items.kind.length).toBeGreaterThan(100);
-    expect(await loadScenery(tight, undefined, '?scenery=off')).toBeNull();
+    expect(await loadScenery(tight, ok, '?scenery=off')).toBeNull();
     expect(await loadScenery(await loadMap('alpha-flats'), undefined, '')).toBeNull();
-    const files = new Map([['tight-loop', async () => ({ ...scenery, schemaVersion: 2 })]]);
+    const files = new Map([[tight.id, async () => ({ ...scenery, schemaVersion: 2 })]]);
     expect(await loadScenery(tight, files, '')).toBeNull();
-    const stale = new Map([['tight-loop', async () => ({ ...scenery, source: { ...scenery!.source, hash: 'old' } })]]);
+    const stale = new Map([[tight.id, async () => ({ ...scenery, source: { ...scenery!.source, hash: 'old' } })]]);
     expect(await loadScenery(tight, stale, '')).toBeNull();
   });
 
@@ -61,7 +64,9 @@ describe('map loading', () => {
     const b = await sessionMap(LINE_MAP_ID, 'abc', config, '');
     expect(a.map.id).toBe('line');
     expect(a.map.size.cols).toBe(1200);
-    expect(a.map.source.file).toMatch(/^line:abc (balanced|forest|rocks|mesas|water|mud) [+-]\d/);
+    // With stretches (G10a) the line picks no theme; with them off it names the theme it picked.
+    expect(a.map.source.file).toBe('line:abc stretches');
+    expect(a.map.stretches?.length).toBeGreaterThan(3);
     expect(a.map.openLine).toBeTruthy();
     expect(a.map.routes.every((r) => !r.closed)).toBe(true);
     expect(a.map).toEqual(b.map);

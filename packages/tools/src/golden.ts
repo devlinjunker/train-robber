@@ -70,10 +70,17 @@ function previewJump(sim: Sim, config: SimConfig, map: SimMap): BoardingResult |
 
 export function recordGolden(): string {
   const config = loadConfig({ preset: 'alpha-default', variants: { boardingFailure: 'time-only', trainMix: 'map', guardCatch: 'heat-only' },
-    // Pinned to the first three layouts so new mail-car layouts don't change the golden story.
+    // Pinned to 3 cars and the first three layouts so new defaults and layouts don't change the golden story.
     // Doors only (issue #60 added platforms and side ladders), always a caboose and never a guard in it
     // (PR #65), so the jump story stays the same.
-    overrides: { trains: { 'mail-express': { layouts: ['mail-car-a', 'mail-car-b', 'mail-car-c'], cabooseShare: 1, guards: { base: 0, perCar: 0.67, perWantedLevel: 0, cabooseChance: 0 } } }, boarding: { targets: { doors: true, platforms: 'none', sideLadders: false } } } });
+    // The core loop PR's prize changes and distractions are pinned off so the golden story keeps its loot.
+    overrides: {
+      trains: { 'mail-express': { carCount: 3, layouts: ['mail-car-a', 'mail-car-b', 'mail-car-c'], cabooseShare: 1, guards: { cabooseChance: 0 } } },
+      boarding: { targets: { doors: true, platforms: 'none', sideLadders: false } },
+      loot: { prizePlacement: 'any', prize: { searchTimeScale: 1, searchNoiseTiles: 0 } }, carry: { prizeSpeedScale: 1 },
+      verbs: { throw: { perRun: 0 } }, outside: { roof: { hatch: { cars: 'none' } } },
+      ai: { noise: { whistleRadiusTiles: 0 }, matchPlayerSpeed: { outside: false } },
+    } });
   const map = loadMapDef(DEFAULT_MAP);
   const lines: string[] = [];
   const header: RunHeader = {

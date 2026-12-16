@@ -38,29 +38,46 @@ export interface InteriorInput {
   /** Loot within reach of E, drawn with a fainter ring. */
   inReach: number | null;
   timeSec: number;
+  /** Only the cells whose centre lies in this span along the car (from its centre toward the front): the part of a car you peek into. */
+  openAlong?: readonly [number, number];
 }
 
-/** Draws into `floor` (flat, under everything) and into sortable pieces from `piece`. */
-export function drawInterior(floor: Graphics, piece: () => Graphics, input: InteriorInput): void {
+/**
+ * Draws into `floor` (flat, under everything) and into sortable pieces from `piece`. `boxPiece`
+ * gives the piece for a cell's box already drawn (the world scene shares one cached drawing
+ * between every cell of the same shape, since a car has dozens of wall cells and redrawing them
+ * all every frame aboard was a good share of the frame); without it each box is drawn afresh.
+ */
+export function drawInterior(floor: Graphics, piece: () => Graphics, input: InteriorInput, boxPiece?: (b: Box, colour: number) => Graphics): void {
   const { car, template: t, cellTypes } = input;
   const cellBox = (c: number, r: number, half: number, z1: number): Box => {
     const at = carToWorld(car, c + 0.5, r + 0.5);
     return { x: at.x, y: at.y, ux: car.ux, uy: car.uy, halfLength: half, halfWidth: half, z0: 0, z1 };
   };
-  floor.poly(isoPoly(boxCorners({ ...car, z0: 0, z1: 0 }), 0.02)).fill(FLOOR_COLOUR);
+  const oa = input.openAlong;
+  if (!oa) floor.poly(isoPoly(boxCorners({ ...car, z0: 0, z1: 0 }), 0.02)).fill(FLOOR_COLOUR);
+  else {
+    const mid = (oa[0] + oa[1]) / 2;
+    floor.poly(isoPoly(boxCorners({ ...car, x: car.x + car.ux * mid, y: car.y + car.uy * mid, halfLength: (oa[1] - oa[0]) / 2, z0: 0, z1: 0 }), 0.02)).fill(FLOOR_COLOUR);
+  }
   for (let r = 0; r < t.size.rows; r++) {
     for (let c = 0; c < t.size.cols; c++) {
       const type = cellTypes[t.cells[r * t.size.cols + c]!]!;
       const colour = colourOf(type.colour);
       const h = cellHeight(type);
+      if (input.openAlong) {
+        const along = car.halfLength - (c + 0.5);
+        if (along < input.openAlong[0] || along > input.openAlong[1]) continue;
+      }
       if (h === 0) {
         if (type.id !== 'floor') floor.poly(isoPoly(boxCorners(cellBox(c, r, 0.5, 0)), 0.03)).fill(colour);
         continue;
       }
       // Barrels are narrower than a cell; everything else fills it.
       const b = cellBox(c, r, type.id === 'barrel' ? 0.36 : 0.5, h);
-      const g = piece();
-      drawBox(g, b, colour);
+      let g: Graphics;
+      if (boxPiece) g = boxPiece(b, colour);
+      else { g = piece(); drawBox(g, b, colour); }
       g.zIndex = depthOf(b.x, b.y);
     }
   }

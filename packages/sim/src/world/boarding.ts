@@ -9,7 +9,8 @@ import { carPlatformTargets, type BoardingTarget } from './platforms';
 import type { WorldMap } from './map';
 
 export { carPlatformTargets, type BoardingTarget } from './platforms';
-import { carPosesOf, trainSpeed } from './trains';
+import { carPosesOf, trainSpeedNow } from './trains';
+import { nearingTown } from '../rules/heat';
 
 /**
  * The boarding rule's verdict. `too far` refuses a jump; `too fast` and `too slow` allow it on
@@ -109,7 +110,7 @@ export function boardingCheck(state: GameState, map: WorldMap, config: SimConfig
     }
   }
   if (!best) return out;
-  out.speedDelta = (h.hx * best.ux + h.hy * best.uy) * h.speed - trainSpeed(config, train.type);
+  out.speedDelta = (h.hx * best.ux + h.hy * best.uy) * h.speed - trainSpeedNow(map, config, train);
   if (out.distance > b.rangeTiles) return out;
   const tol = b.speedToleranceTilesPerSec;
   out.state = out.speedDelta < -tol ? 'too slow' : out.speedDelta > tol ? 'too fast' : 'eligible';
@@ -131,6 +132,8 @@ export function commitCheck(state: GameState, map: WorldMap, config: SimConfig, 
   if (t.pinnedBy !== null) return 'train taken';
   if (doorsClosed(state, t)) return 'doors closed';
   if (distanceToTrain(state, map, config, trainId, h.x, h.y) > config.values.commit.rangeTiles) return 'out of range';
+  // A run left by an in-place cancel can always be picked up again: its clock carries on.
+  if (nearingTown(map, config, t) && !state.players.some((pl) => pl.resumeRuns.some((r) => r.trainId === trainId))) return 'nearing town';
   return null;
 }
 
@@ -165,6 +168,7 @@ export function switchCheck(state: GameState, map: WorldMap, config: SimConfig, 
   if (t.pinnedBy !== null) return 'train taken';
   if (doorsClosed(state, t)) return 'doors closed';
   if (distanceToTrain(state, map, config, trainId, h.x, h.y) > config.values.commit.switchRangeTiles) return 'out of range';
+  if (nearingTown(map, config, t)) return 'nearing town';
   return null;
 }
 

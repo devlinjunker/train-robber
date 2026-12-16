@@ -2,20 +2,22 @@
 // on an open line, trains enter and leave and a whole run plays through.
 // Shared by the hand-made maps test and the generated maps test.
 import type { MapDef } from '@train-robber/config';
-import { boardingCheck, carCatalog, routeOf, Terrain, terrainAt, trackAt, carTemplate, cellOpen, commitTarget, mountCheck, createSim, distanceToTrain, meterResult, parseCarFrame, type Command, type GameState, type Sim, type SimConfig } from '@train-robber/sim';
+import { boardingCheck, carCatalog, lineTicksTo, routeOf, Terrain, terrainAt, trackAt, carTemplate, cellOpen, commitTarget, mountCheck, createSim, distanceToTrain, meterResult, parseCarFrame, type Command, type GameState, type Sim, type SimConfig } from '@train-robber/sim';
 import { loadConfig } from '../content';
 import { checkInvariants } from '../bots';
 import { riderCommands } from '../golden';
 
 /** The map's own trains (trainMix `map`), not the default mixed trains. */
-const mapTrainsConfig = () => loadConfig({ preset: 'map-trains' });
+/** The map's own trains, with the preset's settings for that map (its mapVariants and mapValues). */
+const mapTrainsConfig = (map?: string) => loadConfig({ preset: 'map-trains', ...(map ? { map } : {}) });
 type Config = ReturnType<typeof mapTrainsConfig>;
 /** The slowest train speed in tiles per tick, so a lap at it covers every train's route. */
 const slowest = (config: Config) => Math.min(...Object.values(config.values.trains).map((t) => t.speedTilesPerTick));
-const lapTicks = (map: MapDef, config: Config) => Math.ceil(Math.max(...map.routes.map((r) => r.length)) / slowest(config));
+// On an open line, trains slow through towns with town law (yard.ts), which the lap allows for.
+const lapTicks = (map: MapDef, config: Config) => Math.ceil(Math.max(...map.routes.map((r) => map.openLine ? lineTicksTo(map, config, slowest(config), r.length) : r.length / slowest(config))));
 
 /** Spawn mounted at playerSpawn, start the map's trains, and run a full lap of the longest route. */
-export function lapProblems(map: MapDef, seed: string, config = mapTrainsConfig()): string[] {
+export function lapProblems(map: MapDef, seed: string, config = mapTrainsConfig(map.id)): string[] {
   const out: string[] = [];
   const sim = createSim({ config, map, seed, playerIds: [1] });
   const h = sim.state.world.horses[0];
@@ -31,7 +33,7 @@ export function lapProblems(map: MapDef, seed: string, config = mapTrainsConfig(
 }
 
 /** Over a lap, every car of each train stays more than 12 tiles from every car of the others. */
-export function trainGapProblems(map: MapDef, seed: string, config = mapTrainsConfig()): string[] {
+export function trainGapProblems(map: MapDef, seed: string, config = mapTrainsConfig(map.id)): string[] {
   const out: string[] = [];
   const sim = createSim({ config, map, seed, playerIds: [1] });
   for (let t = 0, n = lapTicks(map, config); t < n && out.length < 10; t += 30) {
@@ -49,7 +51,7 @@ export function trainGapProblems(map: MapDef, seed: string, config = mapTrainsCo
  * start about a headway apart and leave past the end, the number running stays within what the
  * headway and its spread allow, and no two touch.
  */
-export function lineTrafficProblems(map: MapDef, seed: string, config = mapTrainsConfig()): string[] {
+export function lineTrafficProblems(map: MapDef, seed: string, config = mapTrainsConfig(map.id)): string[] {
   const out: string[] = [];
   if (!map.openLine) return ['not an open line'];
   const sim = createSim({ config, map, seed, playerIds: [1] });
@@ -57,7 +59,8 @@ export function lineTrafficProblems(map: MapDef, seed: string, config = mapTrain
   if (start < 2) out.push(`${start} trains at the start`);
   // With a headway spread the number running drifts between the counts at the widest and narrowest gaps.
   const { headwayTiles: h, headwaySpreadTiles: spread = 0 } = map.openLine;
-  const L = map.routes[0]!.length;
+  // Slowing through towns stretches the line in time: count it as the length run at full speed in that time.
+  const L = lineTicksTo(map, config, slowest(config), map.routes[0]!.length) * slowest(config);
   const fewest = Math.min(start, Math.floor(L / (h + spread))) - 1, most = Math.max(start, Math.ceil(L / (h - spread))) + 1;
   const seen = new Set(sim.state.world.trains.map((t) => t.id));
   let left = 0;
@@ -88,7 +91,11 @@ export function lineTrafficProblems(map: MapDef, seed: string, config = mapTrain
  * other way (the script crashed into the train, or lost the horse) is retried, up to `maxRuns`.
  */
 export function lineRunProblems(map: MapDef, seed: string, seconds = 600, log?: (line: string) => void, maxRuns = 3): string[] {
-  const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map', guardCatch: 'heat-only' } });
+  // Collision damage off: the scripted rider's steering is crude, and on some lines it rides into
+  // its own train on a curve until it dies (line-0 since G6 moved the trains). 3-car trains, as
+  // before the 6-car default: the bot's simple robbing did not extract from a 6-car train on line-0
+  // in 600 s. Collisions and train length have their own tests; this one checks a whole run can be played on the line.
+  const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map', guardCatch: 'heat-only', collisionDamage: 'off' }, overrides: { trains: { 'mail-express': { carCount: 3 } } } });
   const sim = createSim({ config, map, seed, playerIds: [1] });
   const s = sim.state as GameState;
   const h = s.world.horses[0]!;

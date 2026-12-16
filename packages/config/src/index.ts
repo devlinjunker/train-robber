@@ -35,6 +35,8 @@ export interface ContentSet {
 
 export interface Selection {
   preset: string;
+  /** The map the game runs, for the preset's `mapVariants` (none: the preset's own picks only). */
+  map?: string;
   /** Per-group variant choices that replace the preset's, e.g. from `?v=group:id`. */
   variants?: Record<string, string>;
   /** Run-time values merged last, as a partial game.json tree, e.g. from `?set=countdown.scale=4`. */
@@ -48,6 +50,33 @@ export interface ResolvedConfig {
   preset: string;
   variants: Record<string, string>;
   overrides: Record<string, unknown>;
+  /** Retired keys and presets the selection named, which were dropped (RETIRED_KEYS, RETIRED_PRESETS). Not part of the hash. */
+  warnings: string[];
+}
+
+/**
+ * Config keys that no longer exist (phase 2 M6b, G55). Old logs, URLs and saved experiments that
+ * still set them load with a warning instead of failing the schema.
+ */
+export const RETIRED_KEYS: readonly string[] = ['heat.heatDrainFactor', 'heat.sources.timeAboardPerSec'];
+
+/** Deleted presets, and the preset an old log or link naming one now loads instead. */
+export const RETIRED_PRESETS: Readonly<Record<string, string>> = { 'no-time-aboard-heat': 'alpha-default' };
+
+/** Remove RETIRED_KEYS from an overrides tree (a copy), listing each one found. */
+export function dropRetiredKeys(tree: Record<string, unknown>): { tree: Record<string, unknown>; dropped: string[] } {
+  const dropped: string[] = [];
+  const copy = (v: unknown, path: string): unknown => {
+    if (!isObject(v)) return v;
+    const out: Record<string, unknown> = {};
+    for (const [k, c] of Object.entries(v)) {
+      const at = path ? `${path}.${k}` : k;
+      if (RETIRED_KEYS.includes(at)) { dropped.push(at); continue; }
+      out[k] = copy(c, at);
+    }
+    return out;
+  };
+  return { tree: copy(tree, '') as Record<string, unknown>, dropped };
 }
 
 export class ConfigError extends Error {
@@ -108,6 +137,11 @@ export function loadContent(content: ContentSet): LoadedContent {
     const p = parse(PresetSchema, f);
     if (presets.has(p.id)) throw new ConfigError(f.file, 'id', `duplicate preset ${p.id}`);
     presets.set(p.id, { ...p, file: f.file });
+    for (const [map, vs] of Object.entries(p.mapVariants ?? {})) {
+      for (const [group, id] of Object.entries(vs)) {
+        if (!variants.has(`${group}:${id}`)) throw new ConfigError(f.file, `mapVariants.${map}.${group}`, `unknown variant ${group}:${id}`);
+      }
+    }
   }
   const c = content.catalogs;
   const catalogs = {
@@ -123,7 +157,7 @@ export function loadContent(content: ContentSet): LoadedContent {
  * A preset with everything it inherits through `extends`: the variants and values of the
  * presets it builds on, oldest first, with its own replacing theirs.
  */
-function flattenPreset(loaded: LoadedContent, id: string): { preset: Preset & { file: string }; variants: Record<string, string>; values: unknown } {
+function flattenPreset(loaded: LoadedContent, id: string): { preset: Preset & { file: string }; variants: Record<string, string>; mapVariants: Record<string, Record<string, string>>; mapValues: Record<string, unknown>; values: unknown } {
   const chain: (Preset & { file: string })[] = [];
   for (let at: string | undefined = id, from = 'presets'; at !== undefined;) {
     const p = loaded.presets.get(at);
@@ -134,11 +168,17 @@ function flattenPreset(loaded: LoadedContent, id: string): { preset: Preset & { 
     at = p.extends;
   }
   let variants: Record<string, string> = {}, values: unknown = {};
+  let mapVariants: Record<string, Record<string, string>> = {};
+  const mapValues: Record<string, unknown> = {};
   for (const p of chain.reverse()) {
     variants = { ...variants, ...p.variants };
+    // A group this preset picks itself is no longer replaced by an older preset's map picks.
+    mapVariants = Object.fromEntries(Object.entries(mapVariants).map(([m, vs]) => [m, Object.fromEntries(Object.entries(vs).filter(([g]) => !(g in p.variants)))]));
+    for (const [m, vs] of Object.entries(p.mapVariants ?? {})) mapVariants[m] = { ...mapVariants[m], ...vs };
+    for (const [m, vs] of Object.entries(p.mapValues ?? {})) mapValues[m] = merge(mapValues[m] ?? {}, vs);
     if (p.values) values = merge(values, p.values);
   }
-  return { preset: chain[chain.length - 1]!, variants, values };
+  return { preset: chain[chain.length - 1]!, variants, mapVariants, mapValues, values };
 }
 
 /**
@@ -176,9 +216,16 @@ export function setEntries(overrides: Record<string, unknown>, prefix = ''): str
 
 /** Steps 2 to 5: merge, validate, derive, freeze and hash. */
 export function resolveConfig(loaded: LoadedContent, sel: Selection): ResolvedConfig {
-  const flat = flattenPreset(loaded, sel.preset);
+  const warnings: string[] = [];
+  let presetId = sel.preset;
+  const instead = RETIRED_PRESETS[presetId];
+  if (instead && !loaded.presets.has(presetId)) {
+    warnings.push(`preset ${presetId} was removed; using ${instead}`);
+    presetId = instead;
+  }
+  const flat = flattenPreset(loaded, presetId);
   const preset = flat.preset;
-  const chosen: Record<string, string> = { ...flat.variants, ...sel.variants };
+  const chosen: Record<string, string> = { ...flat.variants, ...(sel.map ? flat.mapVariants[sel.map] : undefined), ...sel.variants };
   for (const group of loaded.groups.keys()) {
     if (!(group in chosen)) throw new ConfigError(preset.file, `variants.${group}`, `no variant chosen for group ${group}`);
   }
@@ -198,7 +245,9 @@ export function resolveConfig(loaded: LoadedContent, sel: Selection): ResolvedCo
   }
   // Preset values, then run-time overrides, both after the variants (step 2).
   merged = merge(merged, flat.values);
-  const overrides = sel.overrides ?? {};
+  if (sel.map && flat.mapValues[sel.map]) merged = merge(merged, flat.mapValues[sel.map]);
+  const { tree: overrides, dropped } = dropRetiredKeys(sel.overrides ?? {});
+  for (const key of dropped) warnings.push(`${key} was removed from the config and is ignored`);
   merged = merge(merged, overrides);
 
   const file = `${loaded.base.file} merged with preset ${preset.id}`;
@@ -212,5 +261,5 @@ export function resolveConfig(loaded: LoadedContent, sel: Selection): ResolvedCo
     throw new ConfigError(loaded.base.file, '', (e as Error).message);
   }
   deepFreeze(values);
-  return { values, hash: hashState(values), preset: preset.id, variants: chosen, overrides };
+  return { values, hash: hashState(values), preset: preset.id, variants: chosen, overrides, warnings };
 }

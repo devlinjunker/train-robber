@@ -6,7 +6,7 @@ import { Container, Graphics } from 'pixi.js';
 import { trackPieces, type MapDef, type Zone } from '@train-robber/config';
 import { mapTiles, type MapTiles } from '../tiles';
 import { isoPoly, shade, oval } from './draw';
-import { addChunks, Cells, cullChunks, LazyChunks, regionUnits, type BuildBudget, type Chunk, type TileBox } from './cells';
+import { addChunks, Cells, cullChunks, LazyChunks, regionUnits, type BuildBudget, type BuildSteps, type Chunk, type TileBox } from './cells';
 import { isoX, isoY, TILE_H, TILE_W } from '../projection';
 
 export const GROUND = 0xc6a673;
@@ -69,7 +69,7 @@ export function mudPuddle(x: number, y: number): { x: number; y: number; s: numb
  * per region of `region` tiles as they come near the view (cells.ts LazyChunks); the cull returns
  * true while some near the view still wait for the frame's budget.
  */
-export function drawTerrain(map: MapDef, scenery: Container | null = null, raised?: (x: number, y: number) => boolean, region = Math.max(map.size.cols, map.size.rows), tiles: MapTiles = mapTiles(map, null)): { layer: Container; cull(view: TileBox, budget?: BuildBudget): boolean } {
+export function drawTerrain(map: MapDef, scenery: Container | null = null, raised?: (x: number, y: number) => boolean, region = Math.max(map.size.cols, map.size.rows), tiles: MapTiles = mapTiles(map, null), plain?: (x: number, y: number) => boolean): { layer: Container; underTrack: Container; cull(view: TileBox, budget?: BuildBudget): boolean } {
   const layer = new Container();
   layer.label = 'iso-terrain';
   const { cols, rows } = map.size;
@@ -78,7 +78,10 @@ export function drawTerrain(map: MapDef, scenery: Container | null = null, raise
   ground.poly(isoPoly([[0, 0], [cols, 0], [cols, rows], [0, rows]])).fill(GROUND);
   const zoneLayer = new Container(), spotLayer = new Container(), puddleLayer = new Container();
 
-  const buildRegion = (r: TileBox): Chunk[] => {
+  // `plain` tiles (under a town building, PR #92) are blocked ground drawn as open sand: the building stands there.
+  const openZone = map.zoneLegend.indexOf('open');
+  const zoneAt = plain ? (x: number, y: number) => (plain(x, y) ? openZone : tiles.zone(x, y)) : (x: number, y: number) => tiles.zone(x, y);
+  const buildRegion = function* (r: TileBox): BuildSteps {
     // Zones: one parallelogram per horizontal run of the same non-open zone, in cells so cells off
     // screen cull (runs break at cell edges), one colour at a time.
     const zones = new Cells(CELL);
@@ -86,12 +89,13 @@ export function drawTerrain(map: MapDef, scenery: Container | null = null, raise
       for (let y = r.y0; y < r.y1; y++) {
         let x = r.x0;
         while (x < r.x1) {
-          const z = tiles.zone(x, y), stop = Math.min(r.x1, (Math.floor(x / CELL) + 1) * CELL);
+          const z = zoneAt(x, y), stop = Math.min(r.x1, (Math.floor(x / CELL) + 1) * CELL);
           let end = x + 1;
-          while (end < stop && tiles.zone(end, y) === z) end++;
+          while (end < stop && zoneAt(end, y) === z) end++;
           if (ZONE_COLOURS[map.zoneLegend[z]!] === colour) zones.at(x, y).poly(isoPoly([[x, y], [end, y], [end, y + 1], [x, y + 1]]));
           x = end;
         }
+        yield;
       }
       zones.each((g) => g.fill(colour));
     }
@@ -100,11 +104,12 @@ export function drawTerrain(map: MapDef, scenery: Container | null = null, raise
     for (const [k, colour] of SPOT_COLOURS.entries()) {
       for (let y = r.y0; y < r.y1; y++) {
         for (let x = r.x0; x < r.x1; x++) {
-          if (map.zoneLegend[tiles.zone(x, y)] !== 'open' || raised?.(x, y)) continue;
+          if (map.zoneLegend[zoneAt(x, y)] !== 'open' || raised?.(x, y)) continue;
           const spot = sandSpot(x, y);
           if (!spot || spot.k !== k) continue;
           tufts.at(spot.x, spot.y).poly(spotPoly(spot));
         }
+        yield;
       }
       tufts.each((g) => g.fill(colour));
     }
@@ -120,6 +125,7 @@ export function drawTerrain(map: MapDef, scenery: Container | null = null, raise
         oval(g, isoX(p.x, p.y), isoY(p.x, p.y), p.s * TILE_W * 0.7, p.s * TILE_H * 0.7);
         if (p.glint) glints.push([g, p.x, p.y, p.s]);
       }
+      yield;
     }
     puddles.each((g) => g.fill(shade(MUD_COLOUR, 0.8)));
     for (const [g, cx, cy, s] of glints) oval(g, isoX(cx, cy) - s * 8, isoY(cx, cy) - s * 3, s * 9, s * 2.5);
@@ -200,9 +206,14 @@ export function drawTerrain(map: MapDef, scenery: Container | null = null, raise
   layer.enableRenderGroup();
   layer.addChild(ground, zoneLayer, edge, gridLines, spotLayer, puddleLayer);
   if (scenery) layer.addChild(scenery);
+  // Flat marks that lie on the ground but under the rails and every car (town roads, PR #92).
+  const underTrack = new Container();
+  underTrack.label = 'iso-under-track';
+  layer.addChild(underTrack);
   addChunks(layer, track);
   return {
     layer,
+    underTrack,
     cull: (view, budget) => {
       const waiting = regions.update(view, budget);
       cullChunks(regions.chunks, view);

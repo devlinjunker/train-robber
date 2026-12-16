@@ -2,16 +2,18 @@ import { seedRng } from './rng';
 import { hashState } from './hash';
 import type { GameState, InputFrame, PersistentState, PlayerId, SimConfig, SimEvent, TickResult } from './types';
 import { prepareMap, type SimMap, type WorldMap } from './world/map';
-import { advanceTrains, allCarPoses, trainSpeed, spawnInitialTrains } from './world/trains';
+import { advanceTrains, allCarPoses, trainSpeedNow, spawnInitialTrains } from './world/trains';
 import { ride } from './world/riding';
-import type { CarPose } from './world/cars';
+import { couplingBoxes, type CarPose } from './world/cars';
 import { createWorldModel, walkAboard, type WorldModel } from './world/separate';
 import { lootSystem } from './world/loot';
-import { autoCommitSystem, autoSwitchSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, debugHeat, quickRetry, reject, runEndSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
+import { autoCommitSystem, autoSwitchSystem, startAboardSystem, boardingSystem, boost, cancelRun, cashOut, crouch, collisionSystem, debugHeat, endDay, quickRetry, reject, runEndSystem, startRun, switchTrain, throwOff, ledgeRockSystem, type RunCtx } from './run';
 import { alertGuardsToFall, guardSystem } from './world/guards';
 import { countdownSystem } from './rules/heat';
+import { townLawSystem } from './rules/law';
 import { extractionSystem, horseIntent } from './extraction';
 import { climb, roofJump, roofSystem } from './world/roof';
+import { throwRock } from './world/distract';
 
 export interface SimOptions {
   config: SimConfig;
@@ -117,8 +119,12 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
             // On a roof, Space is the gap jump; anywhere else the boarding or mount jump.
             if (state.run && (state.run.phase === 'aboard' || state.run.phase === 'extracting') && p.placement.layer === 'roof') roofJump(ctx, p, (why) => reject(ctx, p.id, 'jump', why));
             else jumps.add(p.id);
+          } else if (c.type === 'throw') {
+            throwRock(ctx, p, (why) => reject(ctx, p.id, 'throw', why), c.x !== undefined && c.y !== undefined ? { x: c.x, y: c.y } : undefined);
           } else if (c.type === 'climb') {
             climb(ctx, p, (why) => reject(ctx, p.id, 'climb', why));
+          } else if (c.type === 'endDay') {
+            endDay(ctx, p);
           } else if (c.type === 'debugHeat') {
             debugHeat(ctx, p, c.source);
           } else if (c.type === 'whistle') {
@@ -132,19 +138,25 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
           }
         }
       }
+      // A playtest start (`playtest.startAboard`): the first run begins aboard.
+      startAboardSystem(ctx);
       // 2. Train scheduler, then 3. riding against the cars where they now are, and what the crashes cost.
       advanceTrains(state, map, config);
-      const speedOf = (id: string) => trainSpeed(config, state.world.trains.find((t) => t.id === id)!.type);
+      const speedOf = (id: string) => trainSpeedNow(map, config, state.world.trains.find((t) => t.id === id)!);
       // A horse whose rider is aboard is riderless, steered by the extraction AI.
       // The horse runs into a car's end platforms as well as its body.
       const platform = config.values.outside.platformDepthTiles;
       const bodies = allCarPoses(state, map, config);
-      const solid = platform > 0 ? bodies.map((c) => ({ ...c, halfLength: c.halfLength + platform })) : bodies;
+      const ends = platform > 0 ? bodies.map((c) => ({ ...c, halfLength: c.halfLength + platform })) : bodies;
+      // The coupling gaps between cars are closed too, so a horse cannot be caught in one on a bend (issue #60).
+      const solid = [...ends, ...couplingBoxes(ends)];
       collisionSystem(ctx, ride(state.players, state.world.horses, map, config, solid, speedOf, horseIntent(ctx)));
       // 3b. The commit prompt's timer and close range commit an idle rider with no key; with
       // `commit.autoSwitch`, a run moves to another train the rider is clearly closer to.
       autoCommitSystem(ctx);
       autoSwitchSystem(ctx);
+      // 3c. Town law: lawmen step onto the committed train in towns, and off at the far sign.
+      townLawSystem(ctx);
       // 4. Boarding, 5. movement aboard, 6-7. guards' perception and AI (an alert guard may throw
       // the player off), 8. extraction (whistles, the horse, mounting), 9. searching and drops,
       // 10. heat and countdown, 11. run end.

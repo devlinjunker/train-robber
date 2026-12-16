@@ -2,7 +2,7 @@
 // E, the two carry flags (a hard limit and a weight slowdown, flag C3), and dropping to swap.
 import type { GameState, LootState, PlayerId, PlayerRunState, PlayerState, SimConfig, SimEvent } from '../types';
 import { parseCarFrame } from './frames';
-import { raiseHeatFor } from '../rules/heat';
+import { raiseHeat } from '../rules/heat';
 
 /** What the loot system needs from the tick; `RunCtx` satisfies it. */
 export interface LootCtx {
@@ -35,6 +35,40 @@ export function carrySpeedScale(config: SimConfig, weight: number): number {
   return 1 - (1 - c.minSpeedScale) * t;
 }
 
+/** Whether an item is a prize (category `prize`: the strongbox, the registered mail sack). */
+export function isPrize(config: SimConfig, item: string): boolean {
+  return config.values.items[item]?.category === 'prize';
+}
+
+/**
+ * Walk speed scale for what is carried: the weight slowdown (`carrySpeedScale`), times
+ * `carry.prizeSpeedScale` while any prize is among it (core loop PR: a prize is heavy to get out).
+ */
+export function carriedSpeedScale(config: SimConfig, carried: readonly string[]): number {
+  const prize = carried.some((id) => isPrize(config, id)) ? config.values.carry.prizeSpeedScale : 1;
+  return carrySpeedScale(config, carriedWeight(config, carried)) * prize;
+}
+
+/**
+ * How far the search in progress carries: `ai.noise.searchRadiusTiles`, or for a prize
+ * `loot.prize.searchNoiseTiles` when that is further; 0 with no search.
+ */
+export function searchNoiseTiles(state: GameState, config: SimConfig, rp: Pick<PlayerRunState, 'search'>): number {
+  if (!rp.search) return 0;
+  const base = config.values.ai.noise.searchRadiusTiles;
+  const l = state.run?.loot.find((q) => q.id === rp.search!.loot);
+  return l && !l.hidden && isPrize(config, l.item) ? Math.max(base, config.values.loot.prize.searchNoiseTiles) : base;
+}
+
+/**
+ * How far the player's own noise beyond footsteps carries this tick: a search
+ * (`searchNoiseTiles`) or a whistle for the horse (`ai.noise.whistleRadiusTiles` while it lasts),
+ * whichever is further; 0 with neither.
+ */
+export function burstNoiseTiles(state: GameState, config: SimConfig, rp: Pick<PlayerRunState, 'search' | 'whistleTicks'>): number {
+  return Math.max(searchNoiseTiles(state, config, rp), rp.whistleTicks > 0 ? config.values.ai.noise.whistleRadiusTiles : 0);
+}
+
 /** Why picking up `item` would break a carry cap, or null when it fits (or the limit is off). */
 export function carryRefusal(config: SimConfig, carried: readonly string[], item: string): 'too heavy' | 'too many items' | null {
   const c = config.values.carry;
@@ -62,12 +96,15 @@ export function nearestLoot(state: GameState, p: PlayerState, maxDist: number): 
 
 /**
  * Ticks of holding E on loot: a hidden stash takes `verbs.search.hiddenSearchTimeSec` to reveal what
- * is in it; visible `item` takes its own search time, else the verb's. Both times `verbs.search.timeScale`; at least 1.
+ * is in it; visible `item` takes its own search time, else the verb's. Both times `verbs.search.timeScale`, and
+ * a visible prize also times `loot.prize.searchTimeScale`; at least 1.
  */
 export function searchTicksFor(config: SimConfig, item: string, hidden = false): number {
   const s = config.values.verbs.search;
   const base = hidden ? s.hiddenSearchTimeTicks : config.values.items[item]?.searchTimeTicks ?? s.searchTimeTicks;
-  return Math.max(1, Math.round(base * s.timeScale));
+  // A prize takes longer to get open (core loop PR); a hidden stash is only revealed at the plain time.
+  const prize = !hidden && isPrize(config, item) ? config.values.loot.prize.searchTimeScale : 1;
+  return Math.max(1, Math.round(base * s.timeScale * prize));
 }
 
 /** `searchTicksFor` for a loot entry (its item, and whether it is still a hidden stash). */
@@ -150,6 +187,7 @@ export function lootSystem(ctx: LootCtx, drops: ReadonlyMap<PlayerId, readonly n
     rp.carried.push(l.item);
     const def = config.values.items[l.item]!;
     ctx.emit({ type: 'LootPickedUp', tick: state.tick, player: p.id, item: l.item, value: def.value, weight: def.weight, car: l.car, loot: l.id });
-    raiseHeatFor(ctx, 'lootTaken');
+    // More valuable loot is louder (Devlin, PR #58 playtest): the item's own heat, else heat.sources.lootTaken.
+    raiseHeat(ctx, (def.heat ?? config.values.heat.sources.lootTaken) * config.values.heat.lootHeatScale, 'lootTaken');
   }
 }
