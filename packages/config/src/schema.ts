@@ -400,7 +400,7 @@ export const GameSchema = z.object({
     /**
      * Cabooses are common early on and rarer as the outlaw grows (Devlin, PR #74 playtest): with no
      * loot earned yet the share is `share`, falling in a straight line to `cabooseShare` at `untilEarned`
-     * dollars earned (`lifetimeEarned`, which a life resets when it ends).
+     * dollars earned (`lifetimeEarned`, which Reset save starts over).
      */
     cabooseEarly: z.object({
       /** The caboose share with nothing earned yet. */
