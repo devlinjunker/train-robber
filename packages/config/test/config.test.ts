@@ -24,6 +24,7 @@ const base = {
     maxSpeed: 14, accel: 8, brake: 12, dragTilesPerSec2: 4, cruiseTargetRateTilesPerSec2: 10,
     slowZoneSpeedScale: 0.5, waterSpeedScale: 0.25, turnRateDegPerSec: 120, steering: 'screen', throttleModel: 'hold', runOffSec: 3,
     boost: { enabled: true, durationSec: 1.5, topSpeedScale: 1.4, cooldownSec: 6, accelTilesPerSec2: 20 },
+    shy: { enabled: true, steer: true, turnTicks: 1, lookaheadSec: 0.25, minLookTiles: 1.5, safeSpeedTilesPerSec: 5, brakeTilesPerSec2: 25 },
   },
   ai: {
     guardCatch: 'heat-only', patrolSpeedTilesPerSec: 1.5, patrolPauseSec: 1.5, chaseSpeedTilesPerSec: 5, turnRateDegPerSec: 240,

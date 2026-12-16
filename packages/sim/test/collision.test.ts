@@ -188,3 +188,42 @@ describe('collision damage', () => {
     expect(S(sim).run).toBeNull();
   });
 });
+
+describe('the horse shies from rocks (horse.shy, Devlin 2026-12-14)', () => {
+  const shyCfg = (enabled = true, steer = true): SimConfig => {
+    const b = runScope();
+    return { ...b, values: { ...b.values, horse: { ...b.values.horse, shy: { ...b.values.horse.shy, enabled, steer } }, collision: { ...b.values.collision, obstacleDamageFraction: 0.05 } } };
+  };
+  /** Gallop at the rock from far enough off that the horse can see it coming. */
+  const farCharge = (sim: Sim) => charge(sim, 7, 40);
+
+  it('reins in before a rock, so a full-speed charge only bumps it for 1 or 2 (safe speed 4)', () => {
+    const shied = setup(shyCfg(true, false));
+    const ev = farCharge(shied);
+    const hits = ev.flatMap((e) => (e.type === 'DamageDealt' && e.cause === 'collision' ? [e] : []));
+    expect(lost(ev)).toBeLessThanOrEqual(2);
+    expect(hits.every((e) => e.against === 'obstacle' && e.impact <= 4.01)).toBe(true);
+    // Without shying the same charge hits at full speed for the whole 5.
+    const plain = setup(shyCfg(false));
+    expect(lost(farCharge(plain))).toBe(5);
+  });
+
+  it('veers toward the clearer side and slips past the rock end', () => {
+    const sim = setup(shyCfg(true, true));
+    // Near the rock's bottom end (y 2 to 12): open ground lies to the south (the map edge is just north of it).
+    Object.assign(horse(sim), { x: 50, y: 10.5, hx: 1, hy: 0, speed: 14, cruiseTarget: 14 });
+    const ev = steps(sim, 70, W);
+    expect(horse(sim).x).toBeGreaterThan(61);
+    expect(horse(sim).y).toBeGreaterThan(12.5);
+    expect(horse(sim).hy).toBeGreaterThan(0);
+    expect(lost(ev)).toBe(0);
+  });
+
+  it('does not shy at a walk, so you can still ride right up to a rock', () => {
+    const sim = setup(shyCfg());
+    Object.assign(horse(sim), { x: 57, y: 7, hx: 1, hy: 0, speed: 2.5, cruiseTarget: 2.5 });
+    step(sim);
+    expect(horse(sim).speed).toBeGreaterThan(2.4);
+  });
+});
+
