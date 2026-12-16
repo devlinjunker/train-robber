@@ -18,7 +18,7 @@ const base = {
   day: { clock: false, lengthSec: 720, duskSec: 120, nightGraceSec: 60, nightLossShare: 0.5, dawnHour: 6, nightfallHour: 20, campTimelapseSec: 4, nightSkipSec: 600, lastTrain: { enabled: true, lootMult: 1.5, extraGuards: 1, startHeat: 10 } },
   score: { cashWeight: 1, perRobbery: 0, perDay: 0 },
   poster: { show: true, nameSet: 'western' },
-  collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownSec: 1 },
+  collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownSec: 1, obstacleCanKill: true },
   playtest: { quickRetry: true, quickRetryGapTiles: 60, debugHeatStep: 10, edgeGuards: false, endDayKey: true, startAboard: false },
   horse: {
     maxSpeed: 14, accel: 8, brake: 12, dragTilesPerSec2: 4, cruiseTargetRateTilesPerSec2: 10,
