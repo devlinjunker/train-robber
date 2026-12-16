@@ -17,7 +17,7 @@ const base = {
   life: { mode: 'day', trainsPerDay: 0, days: 0, tickets: [], seedPerLife: true, resumeOnReload: true },
   score: { cashWeight: 1, perRobbery: 0, perDay: 0 },
   poster: { show: true, nameSet: 'western' },
-  collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownSec: 1 },
+  collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownSec: 1, obstacleCanKill: true },
   playtest: { quickRetry: true, quickRetryGapTiles: 60, debugHeatStep: 10, edgeGuards: false, endDayKey: true, startAboard: false },
   horse: {
     maxSpeed: 14, accel: 8, brake: 12, dragTilesPerSec2: 4, cruiseTargetRateTilesPerSec2: 10,

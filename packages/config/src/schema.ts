@@ -162,6 +162,12 @@ export const GameSchema = z.object({
     offRunMinImpactTilesPerSec: z.number().min(0),
     /** After a crash, further crashes are free for this long, so one crash costs health once. */
     cooldownSec: z.number().min(0),
+    /**
+     * Whether a crash into blocked ground (rocks, trees, mesas) can kill. Off (Devlin, PR #73
+     * playtest: "riding into rocks does not feel like a fair death"), it leaves you at 1 health at
+     * worst; train hits and guards still can.
+     */
+    obstacleCanKill: z.boolean(),
   }).strict().refine((c) => c.fullImpactTilesPerSec >= c.minImpactTilesPerSec, { message: 'full impact must not be below min impact', path: ['fullImpactTilesPerSec'] }),
   /** Playtest conveniences that later phases switch off. */
   playtest: z.object({

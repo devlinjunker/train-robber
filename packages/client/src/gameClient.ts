@@ -1259,7 +1259,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const campWhy = campHere ? campCheck(s, sim.map, config, player) : null;
       const tickets = config.values.life.tickets;
       // Tickets out (life PR): at a town's station, or at camp on a map with no towns.
-      const ticketHint = tickets.length && !isPractice(config) ? `T: a ticket out of the territory (from $${tickets[0]!.price})` : '';
+      const ticketHint = tickets.length && !isPractice(config) ? `T: a ticket out of the territory (${tickets.length > 1 ? 'from ' : ''}$${tickets[0]!.price.toLocaleString('en-US')})` : '';
       const campHint = !campHere ? '' : player.campedAt ? (campHere.town ? `${townName(campHere.town)}${ticketHint ? `  ·  ${ticketHint}` : ''}` : !towns.length && ticketHint ? `At camp  ·  ${ticketHint}` : '') : player.campHoldTicks > 0
         ? `Making camp... ${Math.round((player.campHoldTicks / Math.max(1, config.values.bank.campHoldTicks)) * 100)}%`
         : campWhy === 'too close to the line' ? `Too close to the line to camp (${Math.floor(campHere.distance)} of ${Math.ceil(campHere.need)} tiles${campHere.cover ? ', in cover' : ''})`

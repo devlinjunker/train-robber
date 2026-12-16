@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "life-permadeath",
   "title": "One outlaw's life (permadeath)",
-  "question": "From the life PR: with permadeath and a ticket out of the territory bought at a town (T, three tiers at $1,500 / $4,000 / $10,000), does a death feel fair, do you push for a bigger ticket or cash out early, and does the poster make you care? Against today's endless days.",
+  "question": "From the life PR: with permadeath and a ticket out of the territory bought at a town (T), does a death feel fair, do you push your luck or get out early, and does the poster make you care? Against endless days.",
   "pr": 73,
   "base": {
     "map": "line"
@@ -10,7 +10,10 @@
   "setups": [
     {
       "id": "today",
-      "name": "Today: death ends the day"
+      "name": "Endless days: death ends the day",
+      "set": {
+        "life.mode": "day"
+      }
     },
     {
       "id": "life",
@@ -23,5 +26,7 @@
     "banked",
     "damage",
     "wanted"
-  ]
+  ],
+  "status": "done",
+  "conclusion": "Devlin 2026-12-16: permadeath becomes the default (life.mode kept as a setting), one ticket for now, new map per life. Rock crashes no longer kill (collision.obstacleCanKill). The poster doesn't make him care yet."
 }

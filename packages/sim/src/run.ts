@@ -896,11 +896,14 @@ export function collisionSystem(ctx: RunCtx, impacts: readonly Impact[]): void {
     const full = collisionDamage(c, config.values.health.max, i.target, i.impact);
     const amount = p.hitCooldownTicks > 0 ? full - p.lastHitDamage : full;
     if (amount <= 0) continue;
-    p.health = Math.max(0, p.health - amount);
+    // Rocks, trees and mesas can't finish you off unless `obstacleCanKill` (PR #73 playtest).
+    const floor = i.target === 'obstacle' && !c.obstacleCanKill ? Math.min(1, p.health) : 0;
+    const before = p.health;
+    p.health = Math.max(floor, p.health - amount);
     p.hitCooldownTicks = c.cooldownTicks;
     p.lastHitDamage = full;
     ctx.emit({
-      type: 'DamageDealt', tick: state.tick, target: i.player, amount, health: p.health, cause: 'collision', against: i.target,
+      type: 'DamageDealt', tick: state.tick, target: i.player, amount: before - p.health, health: p.health, cause: 'collision', against: i.target,
       kind: i.impact < c.minImpactTilesPerSec ? 'scrape' : 'crash', impact: i.impact,
     });
     // A crash on the getaway spills some of the saddlebag (stakes PR); a scrape does not.
