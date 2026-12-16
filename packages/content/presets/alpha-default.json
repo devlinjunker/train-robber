@@ -2,5 +2,13 @@
   "schemaVersion": 1,
   "id": "alpha-default",
   "variants": { "boardingFailure": "time-and-damage", "steering": "heading", "throttleModel": "coast", "collisionDamage": "on", "trainSwitch": "key", "lootCarry": "limit-and-slowdown", "trainMix": "mixed", "guardCatch": "thrown-off", "handlingModel": "arcade-boost", "mountSpill": "share", "trainClock": "next-town", "guards": "on", "timer": "on" },
-  "mapVariants": { "alpha-flats": { "trainMix": "all-mail" } }
+  "mapVariants": { "alpha-flats": { "trainMix": "all-mail" } },
+  "values": {
+    "life": {
+      "mode": "permadeath",
+      "trainsPerDay": 0,
+      "days": 0,
+      "tickets": [{ "id": "ticket-out", "name": "A ticket out of the territory", "stamp": "GOT OUT", "price": 1500 }]
+    }
+  }
 }

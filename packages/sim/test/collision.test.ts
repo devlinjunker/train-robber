@@ -91,6 +91,16 @@ describe('collision damage', () => {
     expect(health(sim)).toBe(90);
   });
 
+  it('with obstacleCanKill off, a rock crash leaves you at 1 health instead of killing you', () => {
+    const b = testConfig();
+    const sim = setup({ ...b, values: { ...b.values, collision: { ...b.values.collision, obstacleCanKill: false } } }, false);
+    S(sim).players[0]!.health = 5;
+    const ev = charge(sim, 7);
+    expect(damage(ev)[0]).toMatchObject({ against: 'obstacle', kind: 'crash', health: 1 });
+    expect(health(sim)).toBe(1);
+    expect(ev.some((e) => e.type === 'DayEnded')).toBe(false);
+  });
+
   it('with health.scope day, a rock bump off a run below 6 tiles/s is free', () => {
     const sim = setup(testConfig(), false);
     Object.assign(horse(sim), { x: 56, y: 7, hx: 1, hy: 0, speed: 5, cruiseTarget: 5 });

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "roguelite",
+  "extends": "alpha-default",
+  "variants": {},
+  "values": {
+    "life": {
+      "mode": "permadeath",
+      "trainsPerDay": 0,
+      "days": 0,
+      "tickets": [
+        {
+          "id": "ticket-out",
+          "name": "A ticket out of the territory",
+          "stamp": "GOT OUT",
+          "price": 1500
+        }
+      ]
+    }
+  }
+}

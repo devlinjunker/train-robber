@@ -19,7 +19,7 @@
     "noise": { "walkRadiusTiles": 1.5, "runRadiusTiles": 5, "crouchRadiusTiles": 1, "searchRadiusTiles": 3, "stumbleRadiusTiles": 5, "whistleRadiusTiles": 3.75, "whistleSec": 1.5 },
     "matchPlayerSpeed": { "outside": true, "inside": false, "scale": 1 },
     "alertAfterSec": 1, "calmSec": 4, "alertCalmSec": 6, "loseSightSec": 3, "catchRangeTiles": 0.8,
-    "thrownOffLootShare": 1, "fellLootShare": 0.5, "roofFallLootShare": 1, "suspiciousStepOutside": true, "suspiciousApproach": true,
+    "thrownOffLootShare": 1, "thrownOffDamageFraction": 0.35, "fellLootShare": 0.5, "roofFallLootShare": 1, "suspiciousStepOutside": true, "suspiciousApproach": true,
     "heatGuards": {
       "enabled": true,
       "sightBonusTiles": [0, 2, 4], "calmBonusSec": [0, 1, 2], "searchBonusSec": [0, 1, 2],
@@ -69,7 +69,10 @@
     "doorPeek": { "enabled": true, "rangeTiles": 6, "coneHalfAngleDeg": 60, "sightTiles": 10, "windows": true, "nearOpeningTiles": 2.5, "nearFromTiles": 16 }
   },
   "health": { "max": 100, "scope": "day" },
-  "collision": { "damageFraction": 0.45, "obstacleDamageFraction": 0.05, "scrapeDamageFraction": 0.01, "minImpactTilesPerSec": 2, "fullImpactTilesPerSec": 8, "offRunMinImpactTilesPerSec": 6, "cooldownSec": 1 },
+  "life": { "mode": "day", "trainsPerDay": 0, "days": 0, "tickets": [], "seedPerLife": true, "resumeOnReload": true },
+  "score": { "cashWeight": 1, "perRobbery": 0, "perDay": 0 },
+  "poster": { "show": true, "nameSet": "western" },
+  "collision": { "damageFraction": 0.45, "obstacleDamageFraction": 0.05, "scrapeDamageFraction": 0.01, "minImpactTilesPerSec": 2, "fullImpactTilesPerSec": 8, "offRunMinImpactTilesPerSec": 6, "cooldownSec": 1, "obstacleCanKill": false },
   "playtest": { "quickRetry": true, "quickRetryGapTiles": 60, "debugHeatStep": 10, "edgeGuards": false, "endDayKey": true, "startAboard": false },
   "extraction": {
     "arrivalDelaySec": [5, 20], "paceWindowSec": 10, "rewhistleCooldownSec": 5, "laneOffsetTiles": 2, "dropBackSec": 3,
@@ -128,7 +131,7 @@
   "camera": { "scoutZoomOnlyStill": true, "ridingMinZoom": 0.45, "stillTilesPerSec": 0.5 },
   "audio": { "volume": 1, "tickVolume": 0.6, "tickEverySec": 30, "finalCountdownSec": 30, "finalTickEverySec": 1 },
   "trainApproach": { "sound": true, "volume": 0.9, "rumbleVolume": 1, "whistleVolume": 1, "triggerTiles": 60, "whistle": true, "whistleTiles": [60, 15], "edgeGlow": { "enabled": false, "startTiles": 40, "far": { "scale": 0.6, "opacity": 0.45, "pulseHz": 1.6 }, "near": { "scale": 1, "opacity": 1, "pulseHz": 1.6 } }, "holdSec": 1.5, "onScreenVolume": 0.15 },
-  "wanted": { "maxLevel": 5, "guardBonus": [0, 1, 1, 2, 2, 3], "forceLevel": null, "perThrowOff": 1, "perHeatRoll": 1, "heatRollStacks": false, "decay": "per-day", "decayPerDay": 1, "practiceMoves": false },
+  "wanted": { "maxLevel": 5, "guardBonus": [0, 1, 1, 2, 2, 3], "forceLevel": null, "perThrowOff": 1, "perHeatRoll": 1, "heatRollStacks": false, "decay": "per-day", "decayPerDay": 1, "practiceMoves": false, "lootBonusPerLevel": 0.25 },
   "outcomePolicy": {
     "died": { "bankRunLoot": false, "wantedDelta": 0, "bankLossFraction": 0, "reset": [], "heatRoll": true },
     "cancelled": { "bankRunLoot": false, "wantedDelta": 0, "heatRoll": true },
@@ -137,5 +140,6 @@
     "cashedOut": { "bankRunLoot": true, "wantedDelta": 0, "heatRoll": true },
     "caught": { "bankRunLoot": true, "wantedDelta": 0, "heatRoll": true }
   },
+  "bank": { "atCamp": true, "campHoldSec": 3, "campStopSpeedTilesPerSec": 1, "campLeaveTiles": 10, "campDistanceTiles": 60, "campDistancePerWantedTiles": 10, "coverDistanceScale": 0.5, "coverRadiusTiles": 3, "coverMinTiles": 6, "campGroundRadiusTiles": 2, "trainSightTiles": 40, "crashSpillShare": 0.25, "crashSpillMinImpactTilesPerSec": 6, "campStash": true, "campFee": 100, "campFeePerWanted": 50, "campFeeMaxShare": 0.25, "campHeals": false, "stageHome": true, "stageTownTiles": 30 },
   "cashOut": { "enabled": true, "closeDoors": true, "closeDoorsOnThrownOff": true, "shutDoorsEndRun": true, "doorsReopenSec": 0 }
 }

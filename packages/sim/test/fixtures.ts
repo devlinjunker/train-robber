@@ -119,7 +119,8 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
         doorPeek: { enabled: false, rangeTiles: 6, coneHalfAngleDeg: 45, coneCos: Math.cos(Math.PI / 4), sightTiles: 10, windows: false, nearOpeningTiles: 0, nearFromTiles: 16 },
       },
       health: { max: 100, scope: 'day' },
-      collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownTicks: 60 },
+      life: { mode: 'day', trainsPerDay: 0, days: 0, tickets: [] },
+      collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownTicks: 60, obstacleCanKill: true },
       playtest: { quickRetry: true, quickRetryGapTiles: 60, debugHeatStep: 10, edgeGuards: false, endDayKey: true, startAboard: false },
       extraction: {
         arrivalDelaySec: [5, 20], paceWindowTicks: 600, rewhistleCooldownTicks: 300, laneOffsetTiles: 2, dropBackTicks: 180,
@@ -130,7 +131,9 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
       countdown: { enabled: true, startsAt: 'commit', scale: 1, graceTicks: 180, trainClock: 'fixed-countdown' },
       heat: { maxHeat: 100, bandEdgeShares: [0.3333, 0.6667], sources: { shotFired: 2, alarmRaised: 15, playerSpotted: 5, actorKilled: 8, lootTaken: 1 }, lootHeatScale: 1, boardingResistanceAt: null },
       // Heat rolls and decay are off here so earlier tests keep their wanted levels; the M6b tests turn them on.
-      wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'none', decayPerDay: 1, practiceMoves: false },
+      wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'none', decayPerDay: 1, practiceMoves: false, lootBonusPerLevel: 0 },
+      // Banking at run end, as before the stakes PR; bank tests turn `atCamp` on.
+      bank: { atCamp: false, campHoldTicks: 180, campStopSpeedTilesPerSec: 1, campLeaveTiles: 10, campDistanceTiles: 40, campDistancePerWantedTiles: 10, coverDistanceScale: 0.5, coverRadiusTiles: 3, coverMinTiles: 6, campGroundRadiusTiles: 2, trainSightTiles: 40, crashSpillShare: 0.25, crashSpillMinImpactTilesPerSec: 6, campStash: false, campFee: 0, campFeePerWanted: 0, campFeeMaxShare: 1, campHeals: true, stageHome: false, stageTownTiles: 30 },
       outcomePolicy: {
         died: { bankRunLoot: false, wantedDelta: 0, heatRoll: false, bankLossFraction: 0, reset: [] },
         cancelled: { bankRunLoot: false, wantedDelta: 0, heatRoll: false },
@@ -152,7 +155,7 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
         turnRateCosPerTick: Math.cos(guardRad), turnRateSinPerTick: Math.sin(guardRad),
         sight: { rangeTiles: 7, ledgeRangeTiles: 7, coneCos: Math.cos((40 * Math.PI) / 180), crouchCoverMin: 0.4 }, noise: { walkRadiusTiles: 1.5, runRadiusTiles: 5, crouchRadiusTiles: 0.3, searchRadiusTiles: 3, stumbleRadiusTiles: 5, whistleRadiusTiles: 0, whistleTicks: 0 },
         matchPlayerSpeed: { outside: false, inside: false, scale: 1 },
-        alertAfterTicks: 60, calmTicks: 240, alertCalmTicks: 360, loseSightTicks: 180, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, fellLootShare: 0.5, roofFallLootShare: 0.5, suspiciousStepOutside: false, suspiciousApproach: false,
+        alertAfterTicks: 60, calmTicks: 240, alertCalmTicks: 360, loseSightTicks: 180, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, thrownOffDamageFraction: 0.25, fellLootShare: 0.5, roofFallLootShare: 0.5, suspiciousStepOutside: false, suspiciousApproach: false,
         // Off here so earlier guard tests keep their numbers; the M6b tests turn them on.
         heatGuards: {
           enabled: false, sightBonusTiles: [0, 2, 4], calmBonusTicks: [0, 60, 120], searchBonusTicks: [0, 60, 120],

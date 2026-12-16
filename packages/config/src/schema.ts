@@ -133,6 +133,54 @@ export const GameSchema = z.object({
      */
     scope: z.enum(['day', 'run']),
   }).strict(),
+  /**
+   * One outlaw's life (roguelite, 2026-11-12): train < day < life. A life is the save's current
+   * outlaw from their first dawn until it ends; then their wanted poster goes on the wall and a new
+   * outlaw starts with bank 0 and wanted 0. Practice runs (`wanted.forceLevel`) never touch the life.
+   */
+  life: z.object({
+    /** `day` (as before): dying only ends the day. `permadeath`: dying ends the outlaw's life (preset `roguelite`). */
+    mode: z.enum(['day', 'permadeath']),
+    /** A stand-in day end before the day clock: once this many runs have ended (not cancelled, retried or practice), dusk ends the day and the next starts at full health. 0 (default): days end by making camp or dying. */
+    trainsPerDay: z.number().int().min(0),
+    /** Days a life lasts: when the last one ends alive (making camp, or dusk), the outlaw rides off with a poster of their own. 0: no end but death. */
+    days: z.number().int().min(0),
+    /**
+     * Tickets out of the territory (Devlin, 2026-11-12), cheapest first (a list: set it in a preset).
+     * At camp, T buys one with banked cash and the outlaw rides off alive: each is an ending of its
+     * own, with its name stamped on the poster. Empty: no way out but death (or `days`).
+     */
+    tickets: z.array(z.object({
+      /** Recorded on the poster and in the endings a save has reached. */
+      id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'lowercase id with dashes'),
+      /** Shown when buying, e.g. "Slip away quietly". */
+      name: z.string().min(1),
+      /** Stamped across the poster, e.g. "SLIPPED AWAY". */
+      stamp: z.string().min(1),
+      /** Dollars off the bank. */
+      price: z.number().min(0),
+    }).strict()),
+    /** Each new outlaw gets a new map seed (host). False keeps the same seed for every life, for A/B testing. */
+    seedPerLife: z.boolean(),
+    /** With `permadeath`, the day number, health and trains this day survive a page reload (host), so a reload is not a free heal. */
+    resumeOnReload: z.boolean(),
+  }).strict(),
+  /** The life score on the poster and the top lives (host): banked cash x `cashWeight`, plus `perRobbery` per robbery that took loot, plus `perDay` per day begun. */
+  score: z.object({
+    /** Points per dollar banked during the life. */
+    cashWeight: z.number().min(0),
+    /** Points per robbery that got loot off the train. */
+    perRobbery: z.number().min(0),
+    /** Points per day the outlaw saw. */
+    perDay: z.number().min(0),
+  }).strict(),
+  /** The wanted poster when a life ends (client). */
+  poster: z.object({
+    /** Show the poster when a life ends; the wall of past posters is always there. */
+    show: z.boolean(),
+    /** Which list of names and nicknames the outlaw's seeded name comes from. */
+    nameSet: z.enum(['western']),
+  }).strict(),
   /** Running into a train or blocked ground (water and the map edge never hurt). */
   collision: z.object({
     /** Health lost by a crash into a train car at fullImpactTilesPerSec or harder, as a fraction of max (collisionDamage variant group: 0 turns it off). */
@@ -152,6 +200,12 @@ export const GameSchema = z.object({
     offRunMinImpactTilesPerSec: z.number().min(0),
     /** After a crash, further crashes are free for this long, so one crash costs health once. */
     cooldownSec: z.number().min(0),
+    /**
+     * Whether a crash into blocked ground (rocks, trees, mesas) can kill. Off (Devlin, PR #73
+     * playtest: "riding into rocks does not feel like a fair death"), it leaves you at 1 health at
+     * worst; train hits and guards still can.
+     */
+    obstacleCanKill: z.boolean(),
   }).strict().refine((c) => c.fullImpactTilesPerSec >= c.minImpactTilesPerSec, { message: 'full impact must not be below min impact', path: ['fullImpactTilesPerSec'] }),
   /** Playtest conveniences that later phases switch off. */
   playtest: z.object({
@@ -400,8 +454,8 @@ export const GameSchema = z.object({
     /**
      * Cabooses are common early on and rarer as the outlaw grows (Devlin, PR #74 playtest): with no
      * loot earned yet the share is `share`, falling in a straight line to `cabooseShare` at `untilEarned`
-     * dollars earned this life (lifetime earned since `lifeEarnedAtStart`, which the host sets when a life
-     * begins; the whole save until lives land, Devlin 2026-12-16).
+     * dollars earned this life (lifetime earned since `lifeEarnedAtStart`: the host sets it from the
+     * life record and the sim resets it when a life ends; Devlin 2026-12-16).
      */
     cabooseEarly: z.object({
       /** The caboose share with nothing earned yet. */
@@ -679,6 +733,8 @@ export const GameSchema = z.object({
     forceLevel: z.number().int().min(0).nullable().optional(),
     /** Wanted levels each guard throw-off adds at the end of the run, whatever the outcome (Devlin, PR #46 playtest). */
     perThrowOff: z.number().int().min(0),
+    /** Each wanted level the run was robbed at raises its loot by this share: 0.25 is x1.5 at two stars (stakes PR). */
+    lootBonusPerLevel: z.number().min(0),
     /** Wanted levels a heat roll that hits adds: at a run's end, heat as a share of maxHeat is the chance (G35, outcomePolicy.<outcome>.heatRoll). */
     perHeatRoll: z.number().int().min(0),
     /**
@@ -767,6 +823,67 @@ export const GameSchema = z.object({
    * cannot board it again: cash out or Tab to another train. A shut train cannot be boarded,
    * committed or switched to for `doorsReopenSec` (0: for the rest of the session).
    */
+  /**
+   * Making camp (stakes PR, Devlin 2026-11-12). With `atCamp`, a run that would bank its loot
+   * (extracted, cashed out, caught) puts it in your saddlebag instead. Hold C on a stopped horse with
+   * no run on for `campHoldSec` to make camp where you are: it ends the day and (with `campStash`)
+   * moves the saddlebag into the stash for a supplies fee, or else banks it. At a town the same hold
+   * takes the stage home (`stageHome`), which banks the saddlebag and the stash.
+   * You must be `campDistanceTiles` plus `campDistancePerWantedTiles` per wanted level off the line
+   * (times `coverDistanceScale` in cover), and the train you robbed must not see you. Until you camp,
+   * dying loses the saddlebag and each hard crash spills `crashSpillShare` of it. Off: loot banks at the run's end.
+   */
+  bank: z.object({
+    /** Loot banks only when you make camp; off, it banks the moment the run ends. */
+    atCamp: z.boolean(),
+    /** How long C is held on a stopped horse to make camp. */
+    campHoldSec: z.number().min(0),
+    /** The horse counts as stopped for camping at this speed or slower. */
+    campStopSpeedTilesPerSec: z.number().min(0),
+    /** Riding this far from where you made camp breaks camp. */
+    campLeaveTiles: positive,
+    /** How far off the line (any track) you must be to make camp at wanted level 0. */
+    campDistanceTiles: z.number().min(0),
+    /** Extra distance off the line per wanted level (a bounty will replace this later). */
+    campDistancePerWantedTiles: z.number().min(0),
+    /** In cover the distance needed is scaled by this. */
+    coverDistanceScale: fraction,
+    /** Cover: blocked tiles (timber, rocks, canyon walls, mesas) counted within this radius... */
+    coverRadiusTiles: z.number().int().min(1),
+    /** ...at least this many of them. */
+    coverMinTiles: z.number().int().min(1),
+    /** Camp needs firm ground: no water, deep water or mud within this radius (0 checks only the tile you stand on). */
+    campGroundRadiusTiles: z.number().int().min(0),
+    /** The train you robbed sees you within this distance (not in cover), and you cannot make camp. */
+    trainSightTiles: z.number().min(0),
+    /** Share of the saddlebag's value (and items, rounded up) each hard riding crash spills. */
+    crashSpillShare: fraction,
+    /** Only a crash this hard or harder (speed lost, tiles/s) spills the saddlebag; softer knocks keep it. */
+    crashSpillMinImpactTilesPerSec: z.number().min(0),
+    /**
+     * Making camp moves the saddlebag into the stash instead of banking it (Devlin, 2026-12-13,
+     * camping doc rule 1): the stash is safe from crashes and throw-offs but lost if you die, and
+     * banks only when you take the stage home from a town. Off: making camp banks, as before. On a
+     * map with no towns there is no stage, so making camp banks the stash too.
+     */
+    campStash: z.boolean(),
+    /** Supplies for a night at camp, paid out of the stash (all of it, if the stash is short). */
+    campFee: z.number().min(0),
+    /** Extra supplies fee per wanted level (a bounty will replace this later). */
+    campFeePerWanted: z.number().min(0),
+    /** The supplies fee is at most this share of the saddlebag you camp with (Devlin, #72 playtest: up to 25%). An empty saddlebag camps free. 1: no cap below the whole bag. */
+    campFeeMaxShare: z.number().min(0).max(1),
+    /** Making camp refills health (the old rule). Off (camping doc rule 2): health carries into the next day. */
+    campHeals: z.boolean(),
+    /**
+     * Hold C on a stopped horse at a town to take the stage home (camping doc rule 3; a stand-in
+     * until towns get a station building): banks the saddlebag and the stash, refills health and
+     * ends the day there.
+     */
+    stageHome: z.boolean(),
+    /** A rider this close to a town (its spot on the line) can take the stage home. */
+    stageTownTiles: positive,
+  }).strict(),
   cashOut: z.object({
     /** F on the horse during a run cashes out. */
     enabled: z.boolean(),
@@ -1048,6 +1165,8 @@ export const GameSchema = z.object({
     catchRangeTiles: positive,
     /** Share of carried items lost when a guard throws the player off, rounded up, picked at random (0 keeps everything). */
     thrownOffLootShare: z.number().min(0).max(1),
+    /** Share of max health a guard throw-off costs (stakes PR); falls and failed jumps use `boarding.failure.damageFraction`. */
+    thrownOffDamageFraction: fraction,
     /** The share of carried loot lost when a trackside rock knocks the player off a ledge. */
     fellLootShare: z.number().min(0).max(1),
     /** The share of carried loot lost in a fall off the roof: a bad gap jump or a slip (all of it by default, Devlin's issue #85 answer). */

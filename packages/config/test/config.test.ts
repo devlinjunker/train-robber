@@ -17,7 +17,10 @@ const base = {
     doorPeek: { enabled: true, rangeTiles: 6, coneHalfAngleDeg: 45, sightTiles: 10, windows: true, nearOpeningTiles: 2.5, nearFromTiles: 16 },
   },
   health: { max: 100, scope: 'day' },
-  collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownSec: 1 },
+  life: { mode: 'day', trainsPerDay: 0, days: 0, tickets: [], seedPerLife: true, resumeOnReload: true },
+  score: { cashWeight: 1, perRobbery: 0, perDay: 0 },
+  poster: { show: true, nameSet: 'western' },
+  collision: { damageFraction: 0.1, obstacleDamageFraction: 0.1, scrapeDamageFraction: 0.01, minImpactTilesPerSec: 2, fullImpactTilesPerSec: 8, offRunMinImpactTilesPerSec: 6, cooldownSec: 1, obstacleCanKill: true },
   playtest: { quickRetry: true, quickRetryGapTiles: 60, debugHeatStep: 10, edgeGuards: false, endDayKey: true, startAboard: false },
   horse: {
     maxSpeed: 14, accel: 8, brake: 12, dragTilesPerSec2: 4, cruiseTargetRateTilesPerSec2: 10,
@@ -29,7 +32,7 @@ const base = {
     guardCatch: 'heat-only', patrolSpeedTilesPerSec: 1.5, patrolPauseSec: 1.5, chaseSpeedTilesPerSec: 5, turnRateDegPerSec: 240,
     sight: { rangeTiles: 7, ledgeRangeTiles: 30, coneHalfAngleDeg: 40, crouchCoverMin: 0.4 }, noise: { walkRadiusTiles: 1.5, runRadiusTiles: 5, crouchRadiusTiles: 0.3, searchRadiusTiles: 3, stumbleRadiusTiles: 5, whistleRadiusTiles: 3.75, whistleSec: 1.5 },
     matchPlayerSpeed: { outside: true, inside: false, scale: 1 },
-    alertAfterSec: 1, calmSec: 4, alertCalmSec: 6, loseSightSec: 3, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, fellLootShare: 0.5, roofFallLootShare: 0.5, suspiciousStepOutside: true, suspiciousApproach: true,
+    alertAfterSec: 1, calmSec: 4, alertCalmSec: 6, loseSightSec: 3, catchRangeTiles: 0.8, thrownOffLootShare: 0.5, thrownOffDamageFraction: 0.35, fellLootShare: 0.5, roofFallLootShare: 0.5, suspiciousStepOutside: true, suspiciousApproach: true,
     heatGuards: { enabled: true, sightBonusTiles: [0, 2, 4], calmBonusSec: [0, 1, 2], searchBonusSec: [0, 1, 2], hearingScale: [1, 1.15, 1.3], chaseBonusTilesPerSec: [0, 0.5, 1], roundsBonusShare: [0, 0.25, 0.5] },
     guardMemory: { enabled: true, sightBonusTiles: 5, hearingScale: 1.25 },
     search: { enabled: true, whenSuspicious: true, distractions: true, lookAroundSec: 5, reachTimeoutSec: 10, radiusTiles: 12, maxSpots: 5, peekSec: 0.75, afterSearch: 'sweep', sweepTurnRateDegPerSec: 30, sweepSec: 2.5, speedTilesPerSec: 2.5, places: { doors: true, gaps: true, cover: true } },
@@ -62,7 +65,7 @@ const base = {
   camera: { scoutZoomOnlyStill: false, ridingMinZoom: 0.5, stillTilesPerSec: 0.5 },
   audio: { volume: 1, tickVolume: 1, tickEverySec: 30, finalCountdownSec: 30, finalTickEverySec: 1 },
   trainApproach: { sound: true, volume: 0.9, rumbleVolume: 1, whistleVolume: 1, triggerTiles: 60, whistle: true, whistleTiles: [60, 15], edgeGlow: { enabled: false, startTiles: 40, far: { scale: 0.6, opacity: 0.45, pulseHz: 1.6 }, near: { scale: 1, opacity: 1, pulseHz: 1.6 } }, holdSec: 1.5, onScreenVolume: 0.15 },
-  wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'per-day', decayPerDay: 1, practiceMoves: false },
+  wanted: { maxLevel: 5, guardBonus: [0, 1, 1, 2, 2, 3], forceLevel: null, perThrowOff: 1, perHeatRoll: 1, heatRollStacks: false, decay: 'per-day', decayPerDay: 1, practiceMoves: false, lootBonusPerLevel: 0.25 },
   outcomePolicy: {
     died: { bankRunLoot: false, wantedDelta: 0, heatRoll: true, bankLossFraction: 0, reset: [] },
     cancelled: { bankRunLoot: false, wantedDelta: 0, heatRoll: true },
@@ -71,6 +74,7 @@ const base = {
     cashedOut: { bankRunLoot: true, wantedDelta: 0, heatRoll: true },
     caught: { bankRunLoot: true, wantedDelta: 0, heatRoll: true },
   },
+  bank: { atCamp: true, campHoldSec: 3, campStopSpeedTilesPerSec: 1, campLeaveTiles: 10, campDistanceTiles: 60, campDistancePerWantedTiles: 10, coverDistanceScale: 0.5, coverRadiusTiles: 3, coverMinTiles: 6, campGroundRadiusTiles: 2, trainSightTiles: 40, crashSpillShare: 0.25, crashSpillMinImpactTilesPerSec: 6, campStash: true, campFee: 100, campFeePerWanted: 50, campFeeMaxShare: 0.25, campHeals: false, stageHome: true, stageTownTiles: 30 },
   cashOut: { enabled: true, closeDoors: true, closeDoorsOnThrownOff: true, shutDoorsEndRun: true, doorsReopenSec: 0 },
 };
 

@@ -5,7 +5,7 @@ import { Application, Container, Text } from 'pixi.js';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
   HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, trainOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
-  isPractice, runWantedLevel, lawmenWaitingFor,
+  isPractice, runWantedLevel, lawmenWaitingFor, campCheck, campView,
   type CarOpening, type CarPose, type Command, type Sim, type SimEvent, type TrainState,
 } from '@train-robber/sim';
 import type { MapDef, ResolvedConfig, SceneryDef } from '@train-robber/config';
@@ -19,7 +19,7 @@ import { LowResPass } from './lowResPass';
 import { nearestOnCar } from './iso/occlusion';
 import { createScreenOverlay, type DistanceCue, type MeterView, type TownPointer, type TrainPointer } from './screenOverlay';
 import { createHud, type NoticeKind } from './hud';
-import { collisionNotice, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
+import { collisionNotice, dayLabel, deathCause, mapTitle, flashOn, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, LANDING_CUE_SEC, SCRAPE_FLASH_SEC, SWITCH_FLASH_SEC, type TrainFocus } from './cues';
 import { createWorldView } from './topdown/worldView';
 import { createAudioBus } from './audio';
 import { ApproachTracker, type ApproachCue, type ApproachTrain } from './approach';
@@ -33,6 +33,7 @@ import { CAR_HEIGHT } from './iso/worldScene';
 import { createSummaryPanel, createSummaryTracker, type BestRun, type RunSummaryView } from './summary';
 import { createStretchTracker, createTownLimitsTracker, stretchAt, type TownZone } from './stretches';
 import { SIGN_TOP_Z, townLimitSigns } from './iso/towns';
+import { createTicketPanel } from './poster';
 
 /** Pixels per tile in the top-down debug view at zoom 1 (as before M4, so zoom values mean the same there). */
 export type ViewMode = 'iso' | 'topdown';
@@ -106,6 +107,13 @@ export interface GameClient {
   reset(): void;
   /** Show a notice from the host (a save that could not be read, a reset save). */
   notify(text: string, kind: NoticeKind, ms: number): void;
+  /**
+   * How and where the player died, for the wanted poster: the last hit in `events` (this tick's,
+   * read before `afterTick`) or else the last one seen, and the nearest town or the map's name.
+   */
+  describeDeath(events: readonly SimEvent[]): { cause: string; place: string };
+  /** Where the rider is, in poster words ("near Town 2", "on Alpha Flats"). */
+  describePlace(): string;
 }
 
 export interface GameClientOptions {
@@ -218,6 +226,21 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   /** A town's name on screen (G6); `end` is the end of a line without an end town. */
   const townName = (id: string) => towns.find((t) => t.id === id)?.name ?? id;
   const placeName = (id: string) => id === 'end' ? 'END OF LINE' : townName(id).toUpperCase();
+  // The last hit, for the poster's cause of death.
+  let lastHit: Extract<SimEvent, { type: 'DamageDealt' }> | null = null;
+  /** The rider's place in poster words: near the closest town on an open line, else on the map. */
+  const describePlace = (): string => {
+    const h = sim.state.world.horses[0]!;
+    const p = sim.state.players[0]!, car = carOf(p.placement.frame);
+    const at = car ? carToWorld(car, p.placement.x, p.placement.y) : { x: h.x, y: h.y };
+    if (towns.length && lineRoute) {
+      const d = alongLine(at.x, at.y);
+      let best = 0;
+      towns.forEach((t, i) => { if (Math.abs(t.d - d) < Math.abs(towns[best]!.d - d)) best = i; });
+      return `near ${townName(towns[best]!.id)}`;
+    }
+    return `on ${opts.map.openLine ? 'the open line' : mapTitle(opts.map.id)}`;
+  };
   // What the line clock counted down to, kept past the run's end for the expiry message.
   let lastClockTo: string | undefined;
   const edgeArrows: 'town' | 'trains' | 'both' = arrowsParam === 'town' || arrowsParam === 'trains' || arrowsParam === 'both' ? arrowsParam : towns.length ? 'town' : 'trains';
@@ -342,6 +365,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     else if (a === 'toggleMinimap') minimap.root.visible = !minimap.root.visible;
     else if (a === 'toggleInventory') inventoryOpen = !inventoryOpen;
     else if (a === 'toggleMute') audio.muted = !audio.muted;
+    else if (a === 'tickets') openTickets();
     else if (a === 'cycleGraphics') {
       graphics = nextGraphicsLevel(graphics);
       saveGraphicsLevel(graphics);
@@ -440,6 +464,18 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const townLimits = createTownLimitsTracker(townZones, hudCfg.stretchBannerSec);
   const placeOf = () => { const h = sim.state.world.horses[0]; return h ? stretchAt(stretchList, h.x)?.name ?? null : null; };
   let runFrom: string | null = null;
+  // T at a town (camp on a map with no towns): the tickets out of the territory (roguelite life).
+  const ticketPanel = createTicketPanel();
+  const openTickets = () => {
+    if (ticketPanel.open) return ticketPanel.hide();
+    const tickets = config.values.life.tickets, p = sim.state.players[0]!;
+    if (replay || tickets.length === 0) return;
+    if (isPractice(config)) return show('Practice: no tickets out', 'warn', 2000);
+    if (sim.state.run) return show(`Finish this robbery first: tickets are bought ${towns.length ? 'at a town' : 'at camp'}`, 'warn', 2000);
+    if (towns.length ? !campView(sim.state, sim.map, config, p).town : !p.campedAt) return show(towns.length ? 'Ride into a town to buy a ticket out at its station' : 'Make camp first (hold C well off the line) to buy a ticket out', 'warn', 2500);
+    keyboard.release();
+    ticketPanel.show(tickets, sim.state.persistent.bank, (id) => { queued.push({ type: 'buyTicket', ticket: id }); });
+  };
   // The end-of-run summary (phase 2 M5); not while watching a log, and ?summary=off hides it.
   const summaryTracker = createSummaryTracker((id) => items[id]?.name ?? id);
   // A finished summary waits `hud.summaryDelaySec` so the mount, LOST LOOT and banked notices can be read first (issue #79).
@@ -473,8 +509,15 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Where the last distraction rock landed (car frame) and when, for its ring.
   let thrownAt: { car: number; x: number; y: number; at: number } | null = null;
   // The loot total in the top right after getting off the train with loot (`hud.lootTotalSec`), and the item count it shows.
-  let lootTotal: { title: string; detail: string; at: number } | null = null, carriedCount = 0, caughtBanked = 0;
+  let lootTotal: { title: string; detail: string; at: number } | null = null, carriedCount = 0;
+  let caughtTook: Extract<SimEvent, { type: 'RunEnded' }> | null = null;
+  // Stakes PR: a bank place's name on screen, and what a run's end did with the loot.
+  const bonusText = (m: number) => m > 1 ? ` (x${Math.round(m * 100) / 100} wanted bonus)` : '';
+  const tookText = (e: Extract<SimEvent, { type: 'RunEnded' }>) => e.stashed > 0
+    ? `$${e.stashed} in your saddlebag${bonusText(e.lootMultiplier)}: get well off the line and hold C to make camp and stash it`
+    : `$${e.cashOut} ${e.practice ? '(practice: not banked)' : 'banked'}${bonusText(e.lootMultiplier)}`;
   const lootTotalSec = config.values.hud.lootTotalSec;
+  const bankAtCamp = config.values.bank.atCamp;
   // What the player just hit: blocked ground beside the horse, or (on a ledge) beside the player on the car.
   const obstacleHit = () => {
     const p = sim.state.players[0]!, car = carOf(p.placement.frame);
@@ -482,9 +525,21 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     const h = sim.state.world.horses[0]!;
     return isoWorld.obstacleAt(h.x, h.y, HORSE_RADIUS + 0.25);
   };
-  let dayEndCause: 'died' | 'endDay' = 'died';
+  let dayEndCause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay' | 'life' = 'died';
+  let campNight: Extract<SimEvent, { type: 'LootStashed' }> | null = null;
+  // What dying took (saddlebag, stash), folded into the death notice so the day-start notice doesn't hide it.
+  let lostOnDeath: string[] = [];
   const noticeFor = (e: SimEvent) => {
-    if (e.type === 'CommandRejected') show(`${e.command}: ${e.reason}`, 'bad', 1500);
+    if (e.type === 'CommandRejected' && e.command === 'camp') {
+      const v = campView(sim.state, sim.map, config, sim.state.players[0]!);
+      show(e.reason === 'too close to the line' ? `Too close to the line to camp: ${Math.floor(v.distance)} of ${Math.ceil(v.need)} tiles${v.cover ? '' : ' (cover lets you camp closer)'}`
+        : e.reason === 'bad ground' ? 'Too wet to camp here: find dry ground away from water and mud'
+        : e.reason === 'train sees you' ? 'The train you robbed can see you: get out of its sight or into cover'
+          : e.reason === 'moving' ? 'Stop the horse to make camp' : e.reason === 'already camped' ? 'You are already camped here: ride off to break camp'
+            : e.reason === 'run active' ? 'Not with a train committed: Esc first' : e.reason === 'not mounted' ? 'Make camp from the horse' : 'Making camp is turned off', 'warn', 2500);
+    }
+    else if (e.type === 'CommandRejected' && e.command === 'buyTicket') show(e.reason === 'not at camp' ? 'Make camp first to buy a ticket out' : e.reason === 'cannot afford' ? 'Not enough in the bank for that ticket' : `Ticket: ${e.reason}`, 'warn', 2000);
+    else if (e.type === 'CommandRejected') show(`${e.command}: ${e.reason}`, 'bad', 1500);
     else if (e.type === 'BoardingAttempt' && e.result !== 'fail') {
       landing = { result: e.result, at: performance.now() };
       show(`jump ${e.attempt}: ${landingCue(e.result).notice}`, e.result === 'perfect' ? 'good' : 'warn', 2500);
@@ -519,27 +574,55 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     } else if (e.type === 'RunEnded' && e.outcome === 'extracted') {
       // A good mount's spill comes in the same tick: keep it in the notice and under LOST LOOT, so the loss is readable (issue #79).
       const justSpilled = spilled && spilled.what && performance.now() - spilled.at < 100 ? spilled : null;
-      const banked = `$${e.cashOut} ${e.practice ? '(practice: not banked)' : 'banked'}`;
-      show(justSpilled ? `Extracted: ${banked}. Lost ${justSpilled.what} on the landing` : `Extracted! ${banked}`, justSpilled ? 'warn' : 'good', justSpilled ? 4500 : 3500);
-      if (justSpilled) spilled = { ...justSpilled, detail: `${justSpilled.detail}\nkept $${e.cashOut}` };
-      if (e.cashOut > 0) lootTotal = { title: `LOOT: $${e.cashOut}`, detail: `extracted with ${carriedCount} item${carriedCount === 1 ? '' : 's'}`, at: performance.now() };
+      const got = e.cashOut + e.stashed;
+      show(justSpilled ? `Extracted: ${tookText(e)}. Lost ${justSpilled.what} on the landing` : `Extracted! ${tookText(e)}`, justSpilled ? 'warn' : 'good', justSpilled ? 4500 : 4000);
+      if (justSpilled) spilled = { ...justSpilled, detail: `${justSpilled.detail}\nkept $${got}` };
+      if (got > 0) lootTotal = { title: `LOOT: $${got}`, detail: `extracted with ${carriedCount} item${carriedCount === 1 ? '' : 's'}${bonusText(e.lootMultiplier)}`, at: performance.now() };
     }
     else if (e.type === 'RunEnded' && e.outcome === 'cashedOut') {
-      if (e.cashOut > 0) lootTotal = { title: `LOOT: $${e.cashOut}`, detail: `got away with ${carriedCount} item${carriedCount === 1 ? '' : 's'}`, at: performance.now() };
+      const got = e.cashOut + e.stashed;
+      if (got > 0) lootTotal = { title: `LOOT: $${got}`, detail: `got away with ${carriedCount} item${carriedCount === 1 ? '' : 's'}${bonusText(e.lootMultiplier)}`, at: performance.now() };
       const c = config.values.cashOut;
-      show(`Got away: $${e.cashOut} ${e.practice ? '(practice: not banked)' : 'banked'}${!c.closeDoors ? '' : c.doorsReopenSec > 0 ? `. That train has shut its doors for ${c.doorsReopenSec} s` : '. That train has shut its doors for good'}`, 'good', 3500);
+      show(`Got away: ${tookText(e)}${!c.closeDoors ? '' : c.doorsReopenSec > 0 ? `. That train has shut its doors for ${c.doorsReopenSec} s` : '. That train has shut its doors for good'}`, 'good', 4000);
     }
     // The caught notice waits for PersistentChanged (right after), which has the wanted change.
-    else if (e.type === 'RunEnded' && e.outcome === 'caught') caughtBanked = e.cashOut;
+    else if (e.type === 'RunEnded' && e.outcome === 'caught') caughtTook = e;
     else if (e.type === 'PersistentChanged' && e.outcome === 'caught') {
       const d = e.after.wantedLevel - e.before.wantedLevel;
-      const kept = caughtBanked > 0 ? `, $${caughtBanked} ${e.practice ? 'kept (practice: not banked)' : 'banked'}` : ', loot lost';
+      const kept = caughtTook && caughtTook.cashOut + caughtTook.stashed > 0 ? `, ${tookText(caughtTook)}` : ', loot lost';
       show(`Caught: thrown off and the doors shut. Run over${kept}${e.practice ? ' (practice: nothing saved)' : d ? `, wanted level ${d > 0 ? '+' : ''}${d}` : ''}`, 'bad', 3500);
     }
+    // Stakes PR: the saddlebag stashes at camp and banks on the stage home, spills in crashes and is lost if you die.
+    else if (e.type === 'LootBanked') {
+      show(`Banked $${e.value} ${e.place === 'camp' ? 'at camp' : `taking the stage home from ${townName(e.place)}`}${e.practice ? ' (practice: not saved)' : ''}`, 'good', 3500);
+      lootTotal = { title: `BANKED: $${e.value}`, detail: `${e.items} item${e.items === 1 ? '' : 's'} from ${e.runs} robber${e.runs === 1 ? 'y' : 'ies'}`, at: performance.now() };
+    }
+    else if (e.type === 'SaddlebagLost') {
+      if (e.cause === 'crash') show(`Crash! $${e.value} spilled from your saddlebag`, 'bad', 2500);
+      else lostOnDeath.push(`your saddlebag ($${e.value})`);
+    }
+    else if (e.type === 'LootStashed') campNight = e;
+    else if (e.type === 'StashLost') lostOnDeath.push(`your stash ($${e.value})`);
     else if (e.type === 'DayEnded') dayEndCause = e.cause;
+    // A life that ended gets the host's poster or notice instead.
+    else if (e.type === 'LifeEnded') dayEndCause = 'life';
     else if (e.type === 'DayStarted') {
-      if (dayEndCause === 'endDay') show(`Day ended (K): day ${e.day} starts, health refilled`, 'info', 3000);
-      else show(`You died: day ${e.day} starts back at the spawn, health refilled`, 'bad', 3500);
+      const day = `Day ${e.day}${config.values.life.days > 0 ? ` of ${config.values.life.days}` : ''}`;
+      if (dayEndCause === 'camp') {
+        const n = campNight;
+        campNight = null;
+        const heal = config.values.bank.campHeals ? 'health refilled' : `camps don't heal (health ${Math.round(e.health)})`;
+        const night = !n ? '' : `${n.value > 0 ? `$${n.value} into your stash, ` : ''}supplies -$${n.paid}${n.paid < n.fee ? ' (all you had)' : ''}, stash $${n.stash} (lost if you die). `;
+        show(`Made camp: ${night}${heal}. ${day} starts`, n && n.paid < n.fee ? 'warn' : 'good', 5000);
+      }
+      else if (dayEndCause === 'home') show(`Took the stage home: everything banked, health refilled. ${day} starts`, 'good', 4500);
+      else if (dayEndCause === 'dusk') show(`Dusk: that was the day's last train. Health refilled, ${day.toLowerCase()} starts`, 'good', 4000);
+      else if (dayEndCause === 'endDay') show(`Day ended (K): day ${e.day} starts, health refilled`, 'info', 3000);
+      else if (dayEndCause === 'died') {
+        const lost = lostOnDeath.length ? `. Lost with you: ${lostOnDeath.join(' and ')}` : '';
+        show(`You died${lost}. Day ${e.day} starts back at the spawn, health refilled`, 'bad', lostOnDeath.length ? 5000 : 3500);
+      }
+      lostOnDeath = [];
     }
     else if (e.type === 'WantedDecayed') show(`New day: wanted level ${e.from} → ${e.to} (${e.rule === 'per-quiet-day' ? 'a quiet day' : 'a day passed'})${e.practice ? ' (practice: not saved)' : ''}`, 'good', 3500);
     else if (e.type === 'RunEnded') show(e.outcome === 'died' ? 'You died - back to the spawn' : e.retry ? 'Quick retry: catch the train' : 'Run cancelled', e.outcome === 'died' ? 'bad' : 'info', 2500);
@@ -618,7 +701,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const controls = replay ? `replay  ·  ${opts.replayControls}  ·  Q/Z zoom  ·  V view  ·  O map  ·  M minimap  ·  B zones  ·  \` debug` : [
     horseCfg.steering === 'screen' ? 'arrows steer, W/S throttle' : 'A/D steer, W/S throttle',
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
-    'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.verbs.throw.perRun > 0 ? ['Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
+    'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.verbs.throw.perRun > 0 ? ['Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), ...(config.values.bank.atCamp ? ['C hold on horse: make camp'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),
     ...(config.values.playtest.endDayKey ? ['K end day (debug, off a run)'] : []),
     'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics', 'J frame cap',
@@ -644,6 +727,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       return out;
     },
     notify: (text, kind, ms) => show(text, kind, ms),
+    describeDeath(events) {
+      let hit: Extract<SimEvent, { type: 'DamageDealt' }> | null = lastHit;
+      for (const e of events) if (e.type === 'DamageDealt') hit = e;
+      return { cause: hit ? deathCause(hit, hit.cause === 'collision' && hit.against === 'obstacle' ? obstacleHit() : undefined) : 'died on the line', place: describePlace() };
+    },
+    describePlace: () => describePlace(),
     reset() {
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
@@ -654,6 +743,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
     afterTick(events) {
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       for (const e of events) {
+        if (e.type === 'DamageDealt') lastHit = e;
         noticeFor(e);
         const done = summaryTracker.event(e);
         if (done && summary) {
@@ -1196,9 +1286,29 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       const carried = run?.carried ?? [];
       if (run) carriedCount = carried.length;
       // Thrown off with loot: F gets away with it (cashOut).
-      const cashHint = (phase === 'approach' || phase === 'boarding') && carried.length > 0 && config.values.cashOut.enabled ? `F: get away with $${carriedValue(config, carried)}` : '';
+      const cashHint = (phase === 'approach' || phase === 'boarding') && carried.length > 0 && config.values.cashOut.enabled
+        ? bankAtCamp ? `F: ride off with $${carriedValue(config, carried)} (stash it when you make camp)` : `F: get away with $${carriedValue(config, carried)}` : '';
+      // Making camp (stakes PR): off a run on the horse, whether you can camp here, and the hold's progress.
+      const campHere = bankAtCamp && !s.run && physical ? campView(s, sim.map, config, player) : null;
+      const campWhy = campHere ? campCheck(s, sim.map, config, player) : null;
+      const tickets = config.values.life.tickets;
+      // Tickets out (life PR): at a town's station, or at camp on a map with no towns.
+      const ticketHint = tickets.length && !isPractice(config) ? `T: a ticket out of the territory (${tickets.length > 1 ? 'from ' : ''}$${tickets[0]!.price.toLocaleString('en-US')})` : '';
+      const campHint = !campHere ? '' : player.campedAt ? (campHere.town ? `${townName(campHere.town)}${ticketHint ? `  ·  ${ticketHint}` : ''}` : !towns.length && ticketHint ? `At camp  ·  ${ticketHint}` : '') : player.campHoldTicks > 0
+        ? `Making camp... ${Math.round((player.campHoldTicks / Math.max(1, config.values.bank.campHoldTicks)) * 100)}%`
+        : campWhy === 'too close to the line' ? `Too close to the line to camp (${Math.floor(campHere.distance)} of ${Math.ceil(campHere.need)} tiles${campHere.cover ? ', in cover' : ''})`
+          : campWhy === 'train sees you' ? 'The train you robbed can see you'
+            : campWhy === 'bad ground' ? 'Too wet to camp here: find dry ground'
+            : campHere.town ? (campWhy === 'moving' ? `${townName(campHere.town)}: stop and hold C to take the stage home` : campWhy ? '' : `${townName(campHere.town)}: hold C to take the stage home (bank everything, heal)${ticketHint ? `  ·  ${ticketHint}` : ''}`)
+            : campWhy === 'moving' ? `Safe to camp here: stop and hold C${campHere.fee ? ` (supplies $${campHere.fee})` : ''}` : campWhy ? '' : `Safe to camp: hold C${campHere.fee ? ` (supplies $${campHere.fee})` : ''}`;
       const switchPrompt = candidate && phase !== 'idle' && !commitAsk ? `${basePrompt}  ·  Tab: switch to the outlined train` : basePrompt;
-      const prompt = [switchPrompt, cashHint].filter(Boolean).join('  ·  ');
+      const prompt = [switchPrompt, cashHint, phase === 'idle' ? campHint : ''].filter(Boolean).join('  ·  ');
+      const bag = player.saddlebag, stashed = player.stash.value;
+      const bagWhere = !campHere ? 'make camp to stash it' : campHere.town ? 'stage home here' : campWhy === 'too close to the line' ? `too close to the line (${Math.floor(campHere.distance)}/${Math.ceil(campHere.need)})` : campWhy === 'train sees you' ? 'the train can see you' : campWhy === 'bad ground' ? 'too wet to camp' : campWhy === 'already camped' ? 'camped here' : !campWhy || campWhy === 'moving' ? 'safe to camp' : 'make camp to stash it';
+      // Two numbers (camping doc rule 1): what rides with you, and what waits at camp to bank in town.
+      const saddlebag = bankAtCamp && (bag.value > 0 || stashed > 0)
+        ? { text: [bag.value > 0 ? `SADDLEBAG $${bag.value}  ·  ${bagWhere}` : '', stashed > 0 ? `STASH $${stashed}  ·  ${campHere?.town ? 'stage home here' : 'bank it: stage home from a town'}` : ''].filter(Boolean).join('\n') }
+        : null;
       const weight = carriedWeight(config, carried);
       const carry = run ? {
         value: carriedValue(config, carried), weight, items: carried.length, maxWeight: config.values.carry.maxWeight, maxItems: config.values.carry.maxItems,
@@ -1221,7 +1331,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         phase,
         boost: boostView,
         // A day's health bar is always up; a run's only during the run.
-        health: run || config.values.health.scope === 'day' ? { now: player.health, max: config.values.health.max, ...(config.values.health.scope === 'day' ? { day: player.day } : {}) } : null,
+        health: run || config.values.health.scope === 'day' ? { now: player.health, max: config.values.health.max, ...(config.values.health.scope === 'day' ? { day: player.day, label: dayLabel(config.values.life, player) } : {}) } : null,
         carry,
         inventory: !inventoryOpen ? null : carried.length === 0 ? { title: 'Inventory: empty  (I closes)', items: [] }
           : { title: 'Inventory: 1-9 drops that item  (I closes)', items: [...carried.slice(0, 9).map((id, i) => `${i + 1}  ${itemName(id)}  $${config.values.items[id]?.value ?? 0}  wt ${config.values.items[id]?.weight ?? 0}`),
@@ -1241,6 +1351,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
         wanted: { level: runWantedLevel(s, config), max: wantedCfg.maxLevel, practice: isPractice(config) },
         // The saved bank (a replay shows the bank its log started from, as it changed).
         bank: s.persistent.bank,
+        saddlebag,
         heatNotices: heatNotices.map((n) => n.text),
         alarm: now - alarmAt < ALARM_EDGE_MS,
         horse: horseLine,
