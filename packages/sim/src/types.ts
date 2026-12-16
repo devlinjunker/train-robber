@@ -352,7 +352,17 @@ export interface GuardSearch {
   done: boolean;
 }
 
-export interface PersistentState { wantedLevel: number; bank: number; lifetimeEarned: number }
+export interface PersistentState {
+  wantedLevel: number;
+  bank: number;
+  lifetimeEarned: number;
+  /**
+   * `lifetimeEarned` when the current outlaw's life began, set by the host when lives are on (#73);
+   * absent, the whole save counts as one life. Cash earned this life is the difference (Devlin,
+   * 2026-12-16: cabooses get rarer with it).
+   */
+  lifeEarnedAtStart?: number;
+}
 
 /** The boarding meter: a marker sweeping back and forth over a track from 0 to 1. */
 export interface MeterState {

@@ -2,7 +2,7 @@
 // about 1 in 5 trains, a guard sometimes stands in it, and you can mount your horse from its platform.
 import { describe, it, expect } from 'vitest';
 import {
-  cabooseShareFor, carBoardingTargets, carFrame, createSim, generateGuards, mountDoor, pickTrainCars, seedRng,
+  cabooseShareFor, earnedThisLife, carBoardingTargets, carFrame, createSim, generateGuards, mountDoor, pickTrainCars, seedRng,
   type CarPose, type GameState, type SimConfig, type TrainState,
 } from '../src';
 import { asciiCar, OUTSIDE, TEST_CARS, TEST_MAIL_TRAIN, testConfig, testMap } from './fixtures';
@@ -77,6 +77,16 @@ describe('the caboose', () => {
       return n;
     };
     expect(trains(0)).toBeGreaterThan(trains(5000) + 15);
+    // A new life (lifeEarnedAtStart, set by the host) gets the early cabooses back, however much the save has earned.
+    expect(earnedThisLife({ lifetimeEarned: 5000, lifeEarnedAtStart: 4800 })).toBe(200);
+    expect(earnedThisLife({ lifetimeEarned: 5000 })).toBe(5000);
+    let fresh = 0;
+    for (let i = 0; i < 60; i++) {
+      const sim = createSim({ config: c, map: testMap(undefined, { x: 116, y: 22 }), seed: `s-${i}`, playerIds: [1], persistent: { wantedLevel: 0, bank: 0, lifetimeEarned: 5000, lifeEarnedAtStart: 5000 } });
+      const t = (sim.state as GameState).world.trains[0]!;
+      if (t.cars[t.cars.length - 1] === 'test-caboose') fresh++;
+    }
+    expect(fresh).toBe(trains(0));
   });
 
   it('has the only platform target with `caboose`; a train without one has none', () => {

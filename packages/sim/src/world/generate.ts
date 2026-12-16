@@ -2,7 +2,7 @@
 // Both depend only on the seed and the run number (flag: "Run seeds"), never on how earlier
 // runs went, so the same seed and run number give the same cars and loot on any machine.
 import { nextInt, nextU32, runSeed, seedRng, type RngState, type StreamName } from '../rng';
-import type { GameState, GuardState, LootState, SimConfig, TrainState } from '../types';
+import type { GameState, GuardState, LootState, PersistentState, SimConfig, TrainState } from '../types';
 import { carCatalog, carTemplate, type CarCatalog, type Side } from './cars';
 
 const next01 = (rng: RngState, s: StreamName) => nextU32(rng, s) / 4294967296;
@@ -79,6 +79,11 @@ export function pickTrainCars(config: SimConfig, type: string, seed: string, ear
   return [def.engine, ...picks, ...(caboose ? [def.caboose!] : [])];
 }
 
+/** Cash earned by the current outlaw's life: lifetime earned since `lifeEarnedAtStart` (the whole save without it). */
+export function earnedThisLife(p: Pick<PersistentState, 'lifetimeEarned' | 'lifeEarnedAtStart'>): number {
+  return Math.max(0, p.lifetimeEarned - (p.lifeEarnedAtStart ?? 0));
+}
+
 /**
  * The chance a train of `type` has its caboose, for an outlaw who has earned `earned` dollars:
  * `cabooseShare` (always when absent), or with `cabooseEarly` its `share` at nothing earned falling in
@@ -101,7 +106,7 @@ export function trainCarsSeed(state: Pick<GameState, 'seed' | 'runCount'>, train
 
 /** Re-pick the layouts of every train no run has committed to, for the next run. */
 export function repickFreeTrains(state: GameState, config: SimConfig): void {
-  for (const t of state.world.trains) if (t.pinnedBy === null) t.cars = pickTrainCars(config, t.type, trainCarsSeed(state, t.id), state.persistent.lifetimeEarned);
+  for (const t of state.world.trains) if (t.pinnedBy === null) t.cars = pickTrainCars(config, t.type, trainCarsSeed(state, t.id), earnedThisLife(state.persistent));
 }
 
 interface Slot { car: number; x: number; y: number; tags: readonly string[]; hidden: boolean }
