@@ -254,6 +254,7 @@ export const GameSchema = z.object({
     quickRetryGapTiles: positive,
     /** H raises heat by this much (cause `debug`), so the heat meter and drain can be playtested before loot and guards; 0 turns it off. */
     debugHeatStep: z.number().min(0),
+    // dev-only: Dev flag. Playtest knob for the early-caboose odds (PR #65); drop from release presets.
     /** Initial lifetime earned for playtests; non-null runs are practice and do not save. */
     initialLifetimeEarned: z.number().int().min(0).nullable(),
     /**

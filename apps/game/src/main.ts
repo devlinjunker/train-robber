@@ -82,6 +82,7 @@ async function boot() {
   // Practice (wanted.forceLevel) never touches the life. With permadeath the outlaw's life is played
   // on its own seed (a ?seed= in the URL still wins), and a reload resumes their day (life.resumeOnReload).
   const lifeCfg = config.values.life;
+  // dev-only: Dev flag. ?set=playtest.initialLifetimeEarned starts a practice life with that much earned (PR #65).
   const initialLifetimeEarned = config.values.playtest.initialLifetimeEarned;
   const practice = config.values.wanted.forceLevel != null || initialLifetimeEarned !== null;
   const lifeMatters = lifeCfg.mode === 'permadeath' && !practice;
