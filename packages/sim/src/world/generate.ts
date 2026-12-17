@@ -73,7 +73,7 @@ export function pickTrainCars(config: SimConfig, type: string, seed: string, ear
       picks[free[nextInt(rng, 'gen', free.length)]!] = doorless[nextInt(rng, 'gen', doorless.length)]!;
     }
   }
-  // With `cabooseShare`, the caboose comes on only that share of runs (Devlin PR #65), rolled last so the layouts stay the same.
+  // With `cabooseShare`, only that share of newly spawned trains have a caboose; roll last so layouts stay the same.
   const share = cabooseShareFor(config, type, earned);
   const caboose = def.caboose && (share >= 1 || nextInt(rng, 'gen', 1_000_000) < share * 1_000_000);
   return [def.engine, ...picks, ...(caboose ? [def.caboose!] : [])];
@@ -104,9 +104,17 @@ export function trainCarsSeed(state: Pick<GameState, 'seed' | 'runCount'>, train
   return `${runSeed(state.seed, state.runCount + 1)}/${trainId}`;
 }
 
-/** Re-pick the layouts of every train no run has committed to, for the next run. */
+/** Re-pick free trains' layouts for the next run, keeping each train's caboose. */
 export function repickFreeTrains(state: GameState, config: SimConfig): void {
-  for (const t of state.world.trains) if (t.pinnedBy === null) t.cars = pickTrainCars(config, t.type, trainCarsSeed(state, t.id), earnedThisLife(state.persistent));
+  for (const t of state.world.trains) {
+    if (t.pinnedBy !== null) continue;
+    const caboose = config.values.trains[t.type]?.caboose;
+    const hadCaboose = caboose !== undefined && t.cars[t.cars.length - 1] === caboose;
+    const cars = pickTrainCars(config, t.type, trainCarsSeed(state, t.id), earnedThisLife(state.persistent));
+    if (caboose && cars[cars.length - 1] === caboose) cars.pop();
+    if (caboose && hadCaboose) cars.push(caboose);
+    t.cars = cars;
+  }
 }
 
 interface Slot { car: number; x: number; y: number; tags: readonly string[]; hidden: boolean }

@@ -678,7 +678,7 @@ export interface TrainState {
   /**
    * Car template ids, engine first. Picked from the train type's layouts by the seed and the next
    * run number, so the train a run commits to has the layouts of that run's seed; re-picked for
-   * every free train when a run ends.
+   * every free train when a run ends, except that caboose presence stays fixed for the train.
    */
   cars: string[];
   /** Set by a cash-out: no commit or switch to this train until `untilTick` (null: never). */
@@ -977,7 +977,7 @@ export interface TrainDef {
   carCount: number;
   layouts?: readonly string[];
   caboose?: string;
-  /** The share of runs the train has its caboose; always when absent. */
+  /** The share of newly spawned trains with a caboose; always when absent. */
   cabooseShare?: number;
   /** The caboose share with nothing earned, falling to `cabooseShare` at `untilEarned` dollars earned. */
   cabooseEarly?: { share: number; untilEarned: number };

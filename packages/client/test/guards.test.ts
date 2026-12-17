@@ -1,12 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { Space, spaceAt, toTrain, trainGrid } from '@train-robber/sim';
+import { carToWorld, Space, spaceAt, toTrain, trainGrid, type CarPose } from '@train-robber/sim';
 import { OUTSIDE, testConfig } from '@train-robber/sim/test/fixtures';
-import { nearbyPlatformGuardIds, platformGuardIds, type GuardView } from '../src/guards';
+import { cabooseRearPeek, nearbyPlatformGuardIds, platformGuardIds, type GuardView } from '../src/guards';
 import type { GuardPose } from '../src/interp';
 
 const view = (id: number, x: number, y: number): GuardView => ({
   id, car: 0, x, y, fx: 1, fy: 0, state: 'unaware', heard: false, searching: false,
   roof: false, climb: null, remembers: false,
+});
+
+describe('caboose rear peek', () => {
+  it('only shows guards near the rear door when the rider is behind and nearby', () => {
+    const base = testConfig();
+    const config = testConfig({}, 'rear-peek', {
+      outside: OUTSIDE,
+      boarding: { ...base.values.boarding, doorPeek: { ...base.values.boarding.doorPeek, rangeTiles: 6, nearOpeningTiles: 2.5 } },
+    });
+    const templates = ['engine', 'blank-car'];
+    const grid = trainGrid(config, templates);
+    const car: CarPose = { trainId: 't', index: 1, template: 'blank-car', x: 0, y: 0, ux: 1, uy: 0, halfLength: 8, halfWidth: 3 };
+    const guards = [{ id: 1, lx: toTrain(grid, 1, 14.5), y: 2.5 }, { id: 2, lx: toTrain(grid, 1, 8.5), y: 2.5 }];
+    const peek = (x: number, y: number, caboose = 'blank-car') => cabooseRearPeek(config, templates, caboose, car, carToWorld(car, x, y), guards);
+    expect(peek(16.5, 2.5)).toEqual([1]);
+    expect(peek(10, -1)).toEqual([]);
+    expect(peek(24, 2.5)).toEqual([]);
+    expect(peek(16.5, 2.5, 'other')).toEqual([]);
+  });
 });
 
 describe('platform guard visibility', () => {

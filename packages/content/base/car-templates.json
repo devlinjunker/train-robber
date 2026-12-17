@@ -74,13 +74,16 @@
       "guardSpawns": [
         {
           "cell": [5,3],
-          "facing": "right"
+          "facing": "right",
+          "patrol": "rear-watch"
         }
       ],
-      "patrols": {},
+      "patrols": {
+        "rear-watch": [[5,3],[6,3],[7,3],[8,3],[9,3],[10,3]]
+      },
       "roofAccess": [],
       "corridor": false,
-      "source": {"file":"caboose.tmj","hash":"98e29ae2"}
+      "source": {"file":"caboose.tmj","hash":"30bbdba7"}
     },
     "engine": {
       "carType": "engine",
@@ -528,13 +531,16 @@
       "guardSpawns": [
         {
           "cell": [5,2],
-          "facing": "right"
+          "facing": "right",
+          "patrol": "rear-watch"
         }
       ],
-      "patrols": {},
+      "patrols": {
+        "rear-watch": [[5,2],[6,2],[7,2],[8,2],[9,2],[10,2]]
+      },
       "roofAccess": [],
       "corridor": false,
-      "source": {"file":"small-caboose.tmj","hash":"d62f1a11"}
+      "source": {"file":"small-caboose.tmj","hash":"8e4ecabe"}
     },
     "small-engine": {
       "carType": "engine",

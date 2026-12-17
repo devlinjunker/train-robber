@@ -11,7 +11,7 @@
  "infinite": false,
  "compressionlevel": -1,
  "nextlayerid": 6,
- "nextobjectid": 9,
+ "nextobjectid": 10,
  "properties": [
   {
    "name": "carType",
@@ -275,6 +275,11 @@
        "name": "facing",
        "type": "string",
        "value": "right"
+      },
+      {
+       "name": "patrol",
+       "type": "string",
+       "value": "rear-watch"
       }
      ]
     }
@@ -289,7 +294,20 @@
    "visible": true,
    "x": 0,
    "y": 0,
-   "objects": []
+   "objects": [
+    {
+     "id": 9,
+     "name": "rear-watch",
+     "type": "",
+     "x": 176.0,
+     "y": 80.0,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "polyline": [{"x": 0, "y": 0}, {"x": 160, "y": 0}]
+    }
+   ]
   }
  ]
 }

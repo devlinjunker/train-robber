@@ -18,7 +18,8 @@ const GUARDED = asciiCar('mail', ['#######DD#######', '#..............#', 'D....
 /** A 12 x 6 caboose with end doors and one guard spawn, like the shipped one. */
 const CABOOSE = asciiCar('caboose', ['############', '#..........#', 'D..........D', 'D..........D', '#..........#', '############'], {
   entryPoints: [{ id: 'front', side: 'front', cell: [0, 2] }, { id: 'rear', side: 'rear', cell: [11, 2] }],
-  guardSpawns: [{ cell: [5, 2], facing: 'right' }],
+  guardSpawns: [{ cell: [5, 2], facing: 'right', patrol: 'rear-watch' }],
+  patrols: { 'rear-watch': [[5, 2], [6, 2], [7, 2], [8, 2], [9, 2], [10, 2]] },
 });
 
 function cfg(train: Partial<Train> = {}, platforms: Values['boarding']['targets']['platforms'] = 'caboose'): SimConfig {
@@ -36,7 +37,7 @@ const WITH = ['engine', 'guarded', 'guarded', 'guarded', 'test-caboose'];
 const WITHOUT = WITH.slice(0, 4);
 
 describe('the caboose', () => {
-  it('a perfect landing on its rear platform is hidden from the caboose guard', () => {
+  it.each([5.5, 10.5])('a perfect landing on its rear platform is hidden from a caboose guard at x=%s', (guardX) => {
     const c = cfg({ guards: { base: 0, perCar: 0.67, cabooseChance: 1 } });
     const sim = createSim({ config: c, map: testMap(undefined, { x: 116, y: 22 }), seed: 'cab', playerIds: [1] });
     const s = sim.state as GameState;
@@ -50,7 +51,7 @@ describe('the caboose', () => {
     Object.assign(horse, { x: target.x + car.uy, y: target.y - car.ux, hx: car.ux, hy: car.uy, speed: 9, cruiseTarget: 9 });
     step();
     const guard = s.run!.guards.find((g) => g.car === train.cars.length - 1)!;
-    Object.assign(guard, { x: 5.5, y: 2.5, fx: 1, fy: 0, state: 'unaware', patrol: null });
+    Object.assign(guard, { x: guardX, y: 2.5, fx: 1, fy: 0, state: 'unaware', patrol: null });
     const rider = s.run!.players[1]!;
     rider.meter.zoneCentre = 0.5;
     rider.meter.phase = 0.25;
@@ -72,6 +73,48 @@ describe('the caboose', () => {
     expect(n / N).toBeLessThan(0.25);
     expect(pickTrainCars(cfg(), 'mail', 'x')).toEqual(WITH);
     expect(pickTrainCars(cfg({ cabooseShare: 0 }), 'mail', 'x')).toEqual(WITHOUT);
+  });
+
+  it('keeps each train\'s caboose presence after runs, even as earnings change', () => {
+    const c = cfg({ cabooseShare: 0.2, cabooseEarly: { share: 0.8, untilEarned: 2000 } });
+    const seen = new Set<boolean>();
+    for (let i = 0; i < 30; i++) {
+      const sim = createSim({ config: c, map: testMap(undefined, { x: 116, y: 22 }), seed: `fixed-${i}`, playerIds: [1] });
+      const s = sim.state as GameState;
+      const train = s.world.trains[0]!;
+      const hadCaboose = train.cars[train.cars.length - 1] === 'test-caboose';
+      seen.add(hadCaboose);
+      for (let run = 0; run < 3; run++) {
+        const car = sim.cars()[0]!;
+        Object.assign(s.world.horses[0]!, { x: car.x + car.uy * (car.halfWidth + 1), y: car.y - car.ux * (car.halfWidth + 1), speed: 0 });
+        sim.step([{ player: 1, commands: [{ type: 'startRun', trainId: train.id }] }]);
+        expect(s.run).not.toBeNull();
+        s.persistent.lifetimeEarned = 5000;
+        sim.step([{ player: 1, commands: [{ type: 'cancelRun' }] }]);
+        expect(train.cars[train.cars.length - 1] === 'test-caboose').toBe(hadCaboose);
+      }
+    }
+    expect(seen).toEqual(new Set([true, false]));
+  });
+
+  it('patrols near the rear for several seconds without being assigned inter-car rounds', () => {
+    const base = cfg({ guards: { base: 0, perCar: 0.67, cabooseChance: 1 } });
+    const c = { ...base, values: { ...base.values, ai: { ...base.values.ai, rounds: { ...base.values.ai.rounds, share: 1, walkerChance: 1 } } } };
+    const sim = createSim({ config: c, map: testMap(undefined, { x: 116, y: 22 }), seed: 'rear-watch', playerIds: [1] });
+    const s = sim.state as GameState;
+    s.world.trains[0]!.d = 100;
+    sim.step([{ player: 1, commands: [{ type: 'interact', held: true }] }]);
+    const guard = s.run!.guards.find((g) => g.car === s.world.trains[0]!.cars.length - 1)!;
+    expect(guard.patrol).toBe('rear-watch');
+    expect(guard.rounds).toBeNull();
+    let nearRear = 0, away = 0;
+    for (let i = 0; i < 600; i++) {
+      sim.step([{ player: 1, commands: [] }]);
+      if (guard.x >= 9) nearRear++; else away++;
+    }
+    expect(nearRear).toBeGreaterThanOrEqual(120);
+    expect(away).toBeGreaterThan(0);
+    expect(guard.car).toBe(s.world.trains[0]!.cars.length - 1);
   });
 
   it('is common early on and rarer as the outlaw earns more, with cabooseEarly', () => {

@@ -29,7 +29,7 @@ import { heatBand, heatNotice, tickBucket } from './clock';
 import { createStreamedOverlayGround, drawMapOverlay } from './topdown/mapOverlay';
 import { createMinimap } from './minimap';
 import { timetableText, townEta } from './townEta';
-import { guardsInWorld, nearbyPlatformGuardIds, platformGuardIds, sightCones } from './guards';
+import { cabooseRearPeek, guardsInWorld, nearbyPlatformGuardIds, platformGuardIds, sightCones } from './guards';
 import { climbPose, jumpLanding } from './roof';
 import { CAR_HEIGHT } from './iso/worldScene';
 import { createSummaryPanel, createSummaryTracker, type BestRun, type RunSummaryView } from './summary';
@@ -971,6 +971,10 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
             }
           }
           for (const id of guardsNearOpenings(near, peek.nearOpeningTiles, inside)) seenIds.add(id);
+          const caboose = cars.find((c) => c.trainId === runTrain.id && c.index === runTrain.cars.length - 1);
+          if (!shutNow && caboose) {
+            for (const id of cabooseRearPeek(config, runTrain.cars, config.values.trains[runTrain.type]?.caboose, caboose, horse, inside)) seenIds.add(id);
+          }
         }
       } else if (runGrid && frame && runTrain && frame.trainId === runTrain.id) {
         const plx = toTrain(runGrid, frame.car, placement.x), ply = placement.y;

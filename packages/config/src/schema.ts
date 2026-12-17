@@ -491,7 +491,7 @@ export const GameSchema = z.object({
     layouts: z.array(z.string()).min(1).optional(),
     /** Template of the last car, if any. */
     caboose: z.string().optional(),
-    /** The share of runs the train has its caboose, rolled from the train's layout seed (Devlin PR #65: about 1 in 5); always when absent. */
+    /** The share of newly spawned trains with a caboose; fixed for each train. Always when absent. */
     cabooseShare: fraction.optional(),
     /**
      * Cabooses are common early on and rarer as the outlaw grows (Devlin, PR #74 playtest): with no

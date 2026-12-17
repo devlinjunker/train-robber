@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "caboose-guard",
   "title": "A guard in the caboose",
-  "question": "From PR #65 (question 3): one of the guards stands in the caboose, facing its rear door, 3 times in 10 (guards.cabooseChance). Does a guard there make the caboose platform a gamble rather than a sure way on, without making it pointless?",
+  "question": "One of the guards patrols the caboose 3 times in 10 (guards.cabooseChance). Riding near its rear, can you see the guard when it approaches the rear door, and does that make the platform a fair gamble?",
   "pr": 65,
   "base": {
     "set": {

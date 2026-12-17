@@ -611,7 +611,8 @@ export function generateGuards(state: GameState, config: SimConfig, train: Train
 function assignRounds(state: GameState, config: SimConfig, train: TrainState, guards: GuardState[]): void {
   const r = { ...config.values.ai.rounds, ...config.values.trains[train.type]?.guards?.rounds };
   const chance = (p: number) => p >= 1 || (p > 0 && nextInt(state.rng, GEN, 1000) < p * 1000);
-  const patrolling = guards.filter((g) => g.patrol);
+  const caboose = config.values.trains[train.type]?.caboose;
+  const patrolling = guards.filter((g) => g.patrol && !(caboose && train.cars[g.post.car] === caboose && g.post.car === train.cars.length - 1));
   if (patrolling.length === 0 || (r.share <= 0 && r.walkerChance <= 0)) return;
   const grid = trainGrid(config, train.cars);
   const give = (g: GuardState, reach: number) => giveRounds(config, grid, train, g, reach);
@@ -652,7 +653,8 @@ export function heatRoundsSystem(config: SimConfig, train: TrainState, grid: Ret
   if (bonus <= 0) return;
   const r = { ...config.values.ai.rounds, ...config.values.trains[train.type]?.guards?.rounds };
   if (r.reachCars <= 0) return;
-  const patrolling = guards.filter((g) => g.patrol && !g.walker);
+  const caboose = config.values.trains[train.type]?.caboose;
+  const patrolling = guards.filter((g) => g.patrol && !g.walker && !(caboose && train.cars[g.post.car] === caboose && g.post.car === train.cars.length - 1));
   const want = Math.round(patrolling.length * Math.min(1, r.share + bonus));
   let on = patrolling.filter((g) => g.rounds).length;
   for (const g of patrolling) {
