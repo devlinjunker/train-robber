@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { actionFor, clockStep, clockText, heatBand, heatNotice, InputMapper, tickBucket, type MapContext } from '../src';
+import { clockStep, clockText, heatBand, heatNotice, tickBucket } from '../src/clock';
+import { actionFor, InputMapper, type MapContext } from '../src/input';
 
 describe('countdown and heat readouts', () => {
   it('colour steps at 50% and 20% of the countdown', () => {

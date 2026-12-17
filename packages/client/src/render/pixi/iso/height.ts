@@ -7,9 +7,9 @@ import { facesViewer, isoPoly, mix, shade, oval } from './draw';
 import { GROUND, hash, mudPuddle, MUD_COLOUR, sandSpot, SPOT_COLOURS, spotPoly, ZONE_COLOURS } from './terrain';
 import { cullSorted, LazyChunks, regionUnits, SortedCells, sortedAcross, type BuildBudget, type BuildSteps, type Chunk, type TileBox } from './cells';
 import { FOREST_FLOOR } from './scenery';
-import { mapTiles, type MapTiles } from '../present/tiles';
-import { isoX, isoY } from '../projection';
-import { LEVEL_TILES, type HeightField } from '../present/heightField';
+import { mapTiles, type MapTiles } from '../../../present/tiles';
+import { isoX, isoY } from '../../../projection';
+import { LEVEL_TILES, type HeightField } from '../../../present/heightField';
 const CLIFF_COLOUR = 0x8c7a62;
 const SCREE_COLOUR = 0x9c8462, SCREE_TILES = 3;
 // Water keeps its colour on a hill too, so a lake or river doesn't vanish under raised ground (Devlin, PR #25).

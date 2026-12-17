@@ -5,15 +5,15 @@
 // (press again to step through the entries), 5 loot slots, guard spawns and patrols. Nothing here
 // runs the sim.
 import { Container, Graphics, Text } from 'pixi.js';
-import type { RenderView } from './render/types';
-import { pixiApp } from './render/pixi/view';
+import type { RenderView } from '../types';
+import { pixiApp } from './view';
 import type { ResolvedConfig } from '@train-robber/config';
 import { carCatalog, carToWorld, trainWalkerFits, WALKER_RADIUS, type CarPose } from '@train-robber/sim';
 import { drawInterior } from './iso/interior';
-import { colourOf, reachableFrom } from './present/carLayout';
+import { colourOf, reachableFrom } from '../../present/carLayout';
 import { drawCarOutside } from './iso/outside';
 import { boxCorners, drawBox, isoPoly } from './iso/draw';
-import { clampZoom, depthOf, isoX, isoY, keyDirToWorld, stepZoom } from './projection';
+import { clampZoom, depthOf, isoX, isoY, keyDirToWorld, stepZoom } from '../../projection';
 
 const WALK_TILES_PER_SEC = 4;
 const LABEL_STYLE = { fill: '#ffffff', fontSize: 11, fontFamily: 'monospace', stroke: { color: '#000000', width: 3 } } as const;

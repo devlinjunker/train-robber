@@ -1,4 +1,4 @@
-import { createCarScene, createGameClient, createPixiView, createPosterPanel, fullName } from '@train-robber/client';
+import { createCarScene, createGameClient, createPixiRenderer, createPixiView, createPosterPanel, fullName } from '@train-robber/client';
 import { commandLogWriter, createSim, eventLogWriter, mapHash, type LogKind, type RunHeader, type SimEvent } from '@train-robber/sim';
 import pkg from '../package.json';
 import { download, IndexedDbLogSink } from './logSink';
@@ -194,6 +194,7 @@ async function boot() {
     void store.reset().then(() => location.reload());
   };
   const client = createGameClient(view, {
+    rendererFactory: createPixiRenderer,
     sim, map, scenery, config, onExportLogs: exportLogs, onAddNote: addNote,
     bestRuns: () => save.leaderboard, debugActions: [{ label: 'Reset save', run: resetSave }],
   });
@@ -311,7 +312,7 @@ async function boot() {
     }
     if (steps === MAX_CATCHUP) acc = 0;
     fps = fps * 0.9 + frame.fps * 0.1;
-    client.render(acc / STEP_MS, { fps, tickMs, seed, recentEvents: recent.toArray() });
+    client.render(acc / STEP_MS, { fps, tickMs, deltaMs: frame.deltaMs, elapsedMs: frame.elapsedMs, seed, recentEvents: recent.toArray() });
   });
 }
 /**

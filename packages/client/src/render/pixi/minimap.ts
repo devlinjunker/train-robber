@@ -4,10 +4,10 @@
 // of the line around the rider instead, with a bar under it for where that is along the map.
 import { Container, Graphics, Matrix, Sprite, Texture } from 'pixi.js';
 import { decodeZones, SOLID_SCENERY, type MapChunk, type MapDef, type SceneryDef, type SceneryKind } from '@train-robber/config';
-import type { CarPose } from '@train-robber/sim';
 import { forestTiles } from './iso/scenery';
-import { TILE_H, TILE_W } from './projection';
-import type { MapTiles } from './present/tiles';
+import { TILE_H, TILE_W } from '../../projection';
+import type { MapTiles } from '../../present/tiles';
+import type { MinimapInput, MinimapMode } from '../types';
 
 /** Width of the minimap in screen pixels; its height follows the map. */
 export const MINIMAP_W = 280;
@@ -29,19 +29,6 @@ const spanOf = (cols: number, rows: number) => cols > rows * WINDOW_ASPECT * 2 ?
 const trackWidth = (cols: number, rows: number) => Math.max(2, Math.min(cols, spanOf(cols, rows) * 4) / 160);
 /** The bar under a windowed minimap: the whole line, with towns, the window and the rider on it (taller after Devlin missed it, PR #34). */
 const BAR_H = 12;
-
-export type MinimapMode = 'iso' | 'topdown';
-
-export interface MinimapInput {
-  mode: MinimapMode;
-  screenWidth: number;
-  cars: readonly CarPose[];
-  committedTrain: string | null;
-  /** The rider: the horse, or the player's place aboard. */
-  rider: { x: number; y: number; hx: number; hy: number } | null;
-  /** The ground under the screen's corners, in world tiles, clockwise from the top left. */
-  view: readonly { x: number; y: number }[];
-}
 
 /** One pixel per tile: zones, forest floor, bridges and track. */
 function paint(map: MapDef, scenery: SceneryDef | null): HTMLCanvasElement {

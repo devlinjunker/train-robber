@@ -48,7 +48,7 @@ module.exports = {
       comment: 'present/ holds what every renderer builds from (world facts, later layouts and frames). It imports only present/, sim and config: never pixi.js, three, a renderer folder or the orchestrator (renderer-decoupling-audit.md step 2).',
       severity: 'error',
       from: { path: '^packages/client/src/present/' },
-      to: { path: '^packages/client/src/(?!present/)|(^|node_modules/)(pixi\\.js|three)(/|$)' },
+      to: { path: '^packages/client/src/(?!present/|render/types\\.ts$)|(^|node_modules/)(pixi\\.js|three)(/|$)' },
     },
     {
       name: 'input-and-projection-renderer-free',
@@ -59,11 +59,11 @@ module.exports = {
     },
     {
       name: 'pixi-only-in-renderer-files',
-      comment: 'A ratchet: only these client files may import pixi.js. Later steps move them under render/pixi/ and shrink the list; never add a file outside render/pixi/ to it (renderer-decoupling-audit.md).',
+      comment: 'Only render/pixi/ may import pixi.js (renderer-decoupling-audit.md).',
       severity: 'error',
       from: {
         path: '^packages/client/src/',
-        pathNot: '^packages/client/src/(render/pixi/|iso/|topdown/|(gameClient|camp|carScene|screenOverlay|minimap|lowResPass)\\.ts$)',
+        pathNot: '^packages/client/src/render/pixi/',
       },
       to: { path: '(^|node_modules/)pixi\\.js(/|$)' },
     },

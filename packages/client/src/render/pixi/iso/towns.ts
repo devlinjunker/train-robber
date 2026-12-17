@@ -4,9 +4,10 @@
 // with the horse, the player and the cars in `land`, so you can ride behind a saloon.
 import { Graphics } from 'pixi.js';
 import type { MapDef, TownBuilding } from '@train-robber/config';
-import { trackAt } from '@train-robber/sim';
-import { depthOf, isoX, isoY } from '../projection';
+import { depthOf, isoX, isoY } from '../../../projection';
 import { drawBox, isoPoly, shade, type Box } from './draw';
+import { SIGN_TOP_Z } from '../../../present/dimensions';
+import { townLimitSigns } from '../../../present/towns';
 
 type Town = NonNullable<MapDef['towns']>[number];
 
@@ -18,8 +19,6 @@ const DIRT = 0xb89a68, PLATFORM = 0x8a6a48, ROOF = 0x5d4636, SIGN = 0xe8d9a8;
 /** The corral fence's two rails, bottom and top heights in tiles. */
 const RAILS: readonly (readonly [number, number])[] = [[0.45, 0.6], [0.9, 1.05]];
 const POST = 0x5a4026, BOARD = 0xc9a46a, LIMITS_BOARD = 0xf0ecd8, LIMITS_BAND = 0xa33a2a;
-/** Height of a stretch sign's post, in tiles; the name label sits just above it. */
-export const SIGN_TOP_Z = 2;
 const WALLS: Record<TownBuilding['kind'], number> = {
   station: 0xa4572f, platform: PLATFORM, 'water-tower': 0x7a5a3a, house: 0xc9a46a, store: 0xb08850,
   saloon: 0x9c6b3e, church: 0xe6e0d0, stable: 0x8c5a32, shack: 0x8f7a5e, corral: 0x7a5a38,
@@ -134,25 +133,6 @@ export function drawBuilding(g: Graphics, b: TownBuilding, town: Town, z: number
     const p = (a: number): [number, number] => [b.x + b.ux * a + nx * s * w, b.y + b.uy * a + ny * s * w];
     if (nx * s + ny * s > 0) g.poly([...isoPoly([p(-2), p(2)], z + h - 0.9), ...isoPoly([p(2), p(-2)], z + h - 0.3)]).fill(SIGN);
   }
-}
-
-/** A town-limits sign: which town, near (before the platform) or far, where it stands, and the track there. */
-export interface TownLimitSign { town: string; name: string; which: 'near' | 'far'; d: number; x: number; y: number; at: { x: number; y: number; tx: number; ty: number } }
-
-/** Where the town-limits signs stand: on the town's side of the track, 4.5 tiles out, at each end of its limits. */
-export function townLimitSigns(map: MapDef, limits: { before: number; after: number }): TownLimitSign[] {
-  const out: TownLimitSign[] = [];
-  for (const t of map.towns ?? []) {
-    if (t.end || !t.layout.length) continue;
-    const route = map.routes.find((r) => r.id === t.route);
-    if (!route) continue;
-    for (const [which, d] of [['near', t.d - limits.before], ['far', t.d + limits.after]] as const) {
-      if (d < 0 || d > route.length) continue;
-      const at = trackAt(route, d);
-      out.push({ town: t.id, name: t.name, which, d, x: at.x - at.ty * 4.5 * t.side, y: at.y + at.tx * 4.5 * t.side, at });
-    }
-  }
-  return out;
 }
 
 /**

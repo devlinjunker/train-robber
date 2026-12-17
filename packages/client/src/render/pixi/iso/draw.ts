@@ -1,7 +1,7 @@
 // Drawing helpers for the isometric view, in unzoomed iso pixels (the scene container applies
 // the camera). Placeholder art: flat-shaded boxes, ellipses on the ground, simple polygons.
 import type { Graphics } from 'pixi.js';
-import { isoX, isoY, TILE_H, TILE_W } from '../projection';
+import { isoX, isoY, TILE_H, TILE_W } from '../../../projection';
 
 /** Scale a colour's channels by `k` (above 1 lightens, clamped). */
 export function shade(color: number, k: number): number {

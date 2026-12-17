@@ -6,8 +6,8 @@
 import type { Graphics } from 'pixi.js';
 import { carToWorld, type CarPose, type CellTypeDef, type PreparedCar } from '@train-robber/sim';
 import { drawBox, groundEllipse, isoPoly, boxCorners, shade, type Box } from './draw';
-import { depthOf } from '../projection';
-import { carLayout, colourOf } from '../present/carLayout';
+import { depthOf } from '../../../projection';
+import { carLayout, colourOf } from '../../../present/carLayout';
 
 export const FLOOR_COLOUR = 0x846446;
 const STASH_COLOUR = 0x5a4a3a;

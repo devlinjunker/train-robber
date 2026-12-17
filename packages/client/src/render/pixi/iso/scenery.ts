@@ -4,8 +4,8 @@ import { Container, Graphics } from 'pixi.js';
 import { decodeZones, SOLID_SCENERY, type MapDef, type SceneryDef, type SceneryKind } from '@train-robber/config';
 import { drawBox, groundEllipse, isoPoly, shade, oval } from './draw';
 import { addChunks, Cells, inRegion, LazyChunks, regionUnits, type BuildBudget, type BuildSteps, type Chunk, type TileBox } from './cells';
-import { depthOf, isoX, isoY, TILE_H } from '../projection';
-import type { MapTiles } from '../present/tiles';
+import { depthOf, isoX, isoY, TILE_H } from '../../../projection';
+import type { MapTiles } from '../../../present/tiles';
 
 /** Height of the ground under a world point, in tiles of z (present/heightField.ts); flat maps use 0. */
 export type GroundAt = (x: number, y: number) => number;

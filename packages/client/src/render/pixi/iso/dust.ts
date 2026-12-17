@@ -3,8 +3,8 @@
 // swell, drift and fade. View only: the sim already applies the boost.
 import { Graphics } from 'pixi.js';
 import { oval } from './draw';
-import { depthOf, isoX, isoY, TILE_H } from '../projection';
-import type { ActorPose } from '../interp';
+import { depthOf, isoX, isoY, TILE_H } from '../../../projection';
+import type { ActorPose } from '../../../interp';
 
 const DUST_COLOUR = 0xf6eedc;
 const MAX_PUFFS = 100, PUFF_SEC = 1.1, PUFFS_PER_SEC = 34;

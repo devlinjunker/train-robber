@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CarPose } from '@train-robber/sim';
-import { carHides, hiddenByCars, insideConvex, nearestOnCar, screenHull, sliceSpans } from '../src/iso/occlusion';
+import { carHides, hiddenByCars, insideConvex, screenHull, sliceSpans } from '../src/render/pixi/iso/occlusion';
+import { nearestOnCar } from '../src/present/occlusion';
 import { isoX, isoY } from '../src/projection';
 
 // A car running along +x; the far side from the viewer is -y (smaller depth x + y).

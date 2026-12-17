@@ -1,7 +1,7 @@
 // Replay mode (?replay=<session> or a dropped .commands.log): rebuilds the run from the log header
 // and feeds the logged commands to the sim, drawn by the normal game client. Nothing is logged
 // or recorded while watching.
-import { createGameClient, type RenderView } from '@train-robber/client';
+import { createGameClient, createPixiRenderer, type RenderView } from '@train-robber/client';
 import { headerWarnings } from '@train-robber/config';
 import { createReplay, eventLogWriter, indexCommandLog, mapHash, parseLog, type CommandLogLine, type HeaderLine, type Replay } from '@train-robber/sim';
 import pkg from '../package.json';
@@ -74,6 +74,7 @@ function run(view: RenderView, c: Ctx): void {
   const here = new URLSearchParams(location.search);
   for (const k of ['view', 'runZoom', 'runZoomRange', 'distanceCue']) { const v = here.get(k); if (v !== null) search.set(k, v); }
   const client = createGameClient(view, {
+    rendererFactory: createPixiRenderer,
     sim: replay.sim, map: c.map, scenery: c.scenery, config, search: `?${search}`,
     replayControls: 'Space play/pause  ·  ←/→ 5 s  ·  ,/. one tick  ·  ↑/↓ speed  ·  [/] notes',
   });
@@ -224,7 +225,7 @@ function run(view: RenderView, c: Ctx): void {
     }
     client.poll();
     fps = fps * 0.9 + frame.fps * 0.1;
-    client.render(playing ? acc / STEP_MS : 1, { fps, tickMs, seed: header.seed, recentEvents: recent.toArray() });
+    client.render(playing ? acc / STEP_MS : 1, { fps, tickMs, deltaMs: frame.deltaMs, elapsedMs: frame.elapsedMs, seed: header.seed, recentEvents: recent.toArray() });
     updatePanel();
   });
 }

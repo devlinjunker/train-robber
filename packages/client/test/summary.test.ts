@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { SimEvent } from '@train-robber/sim';
-import { createSummaryTracker } from '../src';
+import { createSummaryTracker } from '../src/summary';
 
 const ev = (e: Record<string, unknown>) => e as unknown as SimEvent;
 const state = { wantedLevel: 0, bank: 0, lifetimeEarned: 0 };

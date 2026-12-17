@@ -10,7 +10,12 @@ export const WORLD_BACKGROUND = 0x1e2a1c;
 
 export class PixiView implements RenderView {
   private disposed = false;
+  private readonly disposers = new Set<() => void>();
   constructor(readonly app: Application) {}
+
+  get canvas(): HTMLCanvasElement {
+    return this.app.canvas;
+  }
 
   onFrame(onFrame: (timing: FrameTiming) => void): () => void {
     const ticker = this.app.ticker;
@@ -23,9 +28,20 @@ export class PixiView implements RenderView {
     this.app.stage.addChild(new Text({ text: message, style: { fill: '#ff8080', fontSize: 14, fontFamily: 'monospace' } })).position.set(8, 8);
   }
 
+  onDispose(dispose: () => void): () => void {
+    if (this.disposed) {
+      dispose();
+      return () => {};
+    }
+    this.disposers.add(dispose);
+    return () => this.disposers.delete(dispose);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const dispose of this.disposers) dispose();
+    this.disposers.clear();
     this.app.destroy({ removeView: true }, { children: true });
   }
 }

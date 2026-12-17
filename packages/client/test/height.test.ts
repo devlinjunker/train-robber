@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MapDef } from '@train-robber/config';
 import { createHeightField, LEVEL_TILES } from '../src/present/heightField';
-import { plateauOutlines } from '../src/iso/mesa';
+import { plateauOutlines } from '../src/render/pixi/iso/mesa';
 
 /** A 6 × 6 map: a level-1 rise (x 0-2) beside a level-4 block (x 4-5). */
 const levels = (x: number) => (x <= 2 ? 1 : x >= 4 ? 4 : 0);

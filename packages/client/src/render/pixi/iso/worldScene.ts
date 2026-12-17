@@ -2,31 +2,32 @@
 // against the horse (cars in two-tile slices, boulders in strips), the mud cue, entry markers and
 // the debug overlays.
 import { Container, Graphics, GraphicsContext } from 'pixi.js';
-import { carEntryPoints, carTemplate, carToWorld, HORSE_RADIUS, WALKER_RADIUS, type BoardingCheck, type BoardingState, type CarCatalog, type CarPose, type CellTypeDef, type SimConfig } from '@train-robber/sim';
+import { carEntryPoints, carTemplate, carToWorld, HORSE_RADIUS, WALKER_RADIUS, type BoardingState, type CarPose } from '@train-robber/sim';
 import { townBuildingTiles, type MapDef, type SceneryDef } from '@train-robber/config';
 import { boxCorners, drawBox, groundEllipse, isoPoly, mix, shade, sidePanel, type Box } from './draw';
 import { drawIsoMapOverlay, drawTerrain } from './terrain';
 import { carHides, sliceSpans } from './occlusion';
 import { createMesas } from './mesa';
 import { createSceneryLayers } from './scenery';
-import type { MapTiles } from '../present/tiles';
+import type { MapTiles } from '../../../present/tiles';
 import { createGroundCover } from './groundCover';
 import { createRocks } from './rocks';
 import { BuildPacer, DepthBands, regionSize, setWarmUp, type Chunk, type TileBox } from './cells';
 import { Overdraw, type Mover } from './overdraw';
 import { createHeightLayer } from './height';
-import { createWorldFacts, type WorldFacts } from '../present/worldFacts';
+import { createWorldFacts, type WorldFacts } from '../../../present/worldFacts';
 import { createMud } from './mud';
 import { createDust } from './dust';
 import { drawTowns } from './towns';
-import { depthOf, isoX, isoY, TILE_H, TILE_W } from '../projection';
-import type { ActorPose } from '../interp';
-import { COMMITTED_COLOUR, flashOn, GOOD_COLOUR, HIT_COLOUR, PERFECT_COLOUR, SWITCH_CANDIDATE_COLOUR, SWITCH_FLASH_SEC, type TrainFocus } from '../cues';
-import { drawInterior, type InteriorLoot } from './interior';
-import { carLayout, type DoorSpan } from '../present/carLayout';
-import { drawCarOutside, drawLadder, drawSideLadder, type OutsideDims } from './outside';
-import { GUARD_STATE_COLOURS, type ConeView, type GuardView } from '../guards';
-import type { ObstacleKind } from '../present/obstacle';
+import { depthOf, isoX, isoY, TILE_H, TILE_W } from '../../../projection';
+import type { ActorPose } from '../../../interp';
+import { COMMITTED_COLOUR, flashOn, GOOD_COLOUR, HIT_COLOUR, PERFECT_COLOUR, SWITCH_CANDIDATE_COLOUR, SWITCH_FLASH_SEC } from '../../../cues';
+import { drawInterior } from './interior';
+import { carLayout, type DoorSpan } from '../../../present/carLayout';
+import { drawCarOutside, drawLadder, drawSideLadder } from './outside';
+import { GUARD_STATE_COLOURS, type ConeView, type GuardView } from '../../../guards';
+import type { ObstacleKind } from '../../../present/obstacle';
+import type { SceneContent, WorldSceneInput } from '../../types';
 
 const PERFECT_RING_SEC = 0.8;
 
@@ -35,37 +36,12 @@ const PERFECT_RING_SEC = 0.8;
  * enough that a decoy train is a guess from a distance, different enough to read up close (G17,
  * Devlin's M2 playtest).
  */
-/** A positive number from the page URL, or `fallback` (also outside a browser, as in tests). */
-function urlNumber(name: string, fallback: number, min: number): number {
-  const raw = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(name);
-  const v = raw === null ? NaN : Number(raw);
-  return Number.isFinite(v) && v >= min ? v : fallback;
-}
-/**
- * `?farDetail=off` hides grass, scrub, bushes and flowers at zoom 0.35 and below (the farthest Q
- * step, and the wheel past it); `?farDetail=<zoom>` hides them at that zoom and below. Given in the
- * URL it wins over the graphics level's `farDetailZoom` (graphics.ts); null when not given.
- */
-const urlFlag = (name: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(name));
-const FAR_DETAIL_ZOOM = (() => {
-  // dev-only: options menu ?farDetail= (or dev flag).
-  const raw = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('farDetail');
-  if (raw === 'off') return 0.35;
-  if (raw === null) return null;
-  const v = Number(raw);
-  return Number.isFinite(v) && v > 0 ? v : 0;
-})();
 export const CAR_COLOURS: Record<string, number> = { engine: 0x4a4a58, caboose: 0xa83a2a, 'mail-car': 0x9a5534, 'blank-car': 0x86604a, 'small-mail-car': 0x9a5534, 'small-blank-car': 0x86604a };
 const DOOR_COLOUR = 0xe8c872;
 /** A shut door (a cash-out closed the train's doors): dark planks the body's colour, barred across. */
 const SHUT_DOOR_SHADE = 0.62, DOOR_BAR_COLOUR = 0x2a1d12;
 /** Slice length along a car, in tiles; each slice sorts on its own. */
 export const SLICE_TILES = 2;
-/** Car height in tiles, visual only: about 5 (Devlin, 2026-10-20), `?carHeight=` to try others. */
-// dev-only: dev flag ?carHeight=; bake the decided height.
-export const CAR_HEIGHT = urlNumber('carHeight', 5, 1);
-/** Side doors stay person-sized however tall the car is. */
-const DOOR_TOP = Math.min(CAR_HEIGHT - 0.4, 2.6);
 const PLAYER_COLOUR = 0x6bd3ff;
 const GUARD_COLOUR = 0x2c3e66, GUARD_HAT_COLOUR = 0x1a1a22;
 /** Lawmen (town law): a long tan coat, a pale wide hat and a gold star, so they read apart from the train's guards. */
@@ -110,111 +86,6 @@ const GAP_HOLE_END_RADIUS = 1.4, GAP_GLOW_COLOUR = 0xffe9a8, GAP_DANGER_COLOUR =
 
 const MARKER_COLOURS: Record<BoardingState, number> = { 'too far': 0xc8c8c8, 'too slow': 0xff9f43, 'too fast': 0xff9f43, eligible: 0x6bff8a };
 
-export interface WorldSceneInput {
-  cars: readonly CarPose[];
-  /** The horse, unless it is abstract (its rider is aboard). */
-  horse: ActorPose | null;
-  /** The horse has no rider: its player is aboard and it runs off or comes when whistled. */
-  riderless?: boolean;
-  stunned: boolean;
-  /** Seconds since a crash cost health, while its red flash lasts, else null. */
-  hitAge: number | null;
-  /** Aboard: the good-landing stumble is on (amber flash and a wobble), and seconds since a perfect landing for its ring burst. */
-  stumbling: boolean;
-  /** Crouching aboard: the player is drawn low. */
-  crouched?: boolean;
-  perfectAge: number | null;
-  /** The boarding rule against the committed train, or the nearest one while idle. */
-  check: BoardingCheck | null;
-  /** The train the check is against: only its markers show. */
-  trainId: string | null;
-  rangeTiles: number;
-  timeSec: number;
-  /** How long the last frame took, in milliseconds (the ticker's elapsedMS): paces building ahead of the view. */
-  frameMs?: number;
-  /**
-   * The car the player is aboard, drawn open, and the player's world position in it. Up on its roof
-   * (`roof`) or on a ladder (`climb`, 0 at the foot to 1 at the top) the car stays closed and the
-   * player is drawn on it (sneaking PR 3).
-   */
-  /** `sideClimb`: on a side ladder (issue #60), sorted against the ladder by depth alone, so it is behind you on the near wall and in front of you on the far one. */
-  aboard: { trainId: string; index: number; x: number; y: number; roof?: boolean; climb?: number | null; sideClimb?: boolean; lift?: number } | null;
-  /** Slipping on a roof: the player leans and flashes. */
-  slipping?: boolean;
-  /** Running on a roof: where a jump now would come down (`roof` on a roof, `drop` short onto the platform or coupling, `fall` off the train). */
-  jumpCue?: { x: number; y: number; z: number; kind: 'roof' | 'drop' | 'fall' } | null;
-  /** Roof outlines on the committed train and the one Tab would switch to. */
-  focus: TrainFocus;
-  /** The horse's speed in tiles per second, and whether it is in mud, for the mud cue. */
-  horseSpeed: number;
-  inMud: boolean;
-  /** The horse is boosting: dust flies up behind it. */
-  boosting?: boolean;
-  /** How far the player's footsteps carry aboard (a ring on the floor, or on the roof with `roof`), or null when silent. */
-  noise?: { x: number; y: number; r: number; running: boolean; roof?: boolean } | null;
-  /** Roof hatches on the run's train (core loop PR), in world space with their car's axis; `open` when that car is drawn open (seen from inside). */
-  hatches?: readonly { x: number; y: number; ux: number; uy: number; open: boolean }[];
-  /** Aiming a rock: where it would land; `atMouse` false when the mouse is past its range. */
-  aim?: { x: number; y: number; atMouse: boolean } | null;
-  /** Where the last distraction rock landed, and seconds since, while its ring lasts. */
-  rock?: { x: number; y: number; age: number } | null;
-  /** The nearest point on the run's train to the horse, for the stretched hole and the edge glow; null hides both. */
-  gap?: { trainId: string; index: number; x: number; y: number; distance: number } | null;
-  /** The box of world tiles on screen: scenery outside it is not drawn. */
-  view: { x0: number; y0: number; x1: number; y1: number };
-  /** While zooming out, the box on screen once the zoom settles: culled for at once, built within the frame budget. */
-  cullView?: { x0: number; y0: number; x1: number; y1: number };
-  /** The zoom is still easing: the culled box is not shrunk to fit until it settles. */
-  zooming?: boolean;
-  /** The zoom on screen, for hiding small ground detail far out (?farDetail=). */
-  zoom?: number;
-  /** Trains whose doors a cash-out shut: their side doors are drawn closed and barred. */
-  closedTrains?: ReadonlySet<string>;
-  /** Loot lying in the car the player is aboard (its frame), the loot being searched and the one in reach. */
-  loot: readonly InteriorLoot[];
-  searching: number | null;
-  inReach: number | null;
-  /** Guards in the car the player is aboard (the open one), in the world. */
-  guards?: readonly GuardView[];
-  /** Sight cones to draw on the floor (faint by default, full with the debug overlay or ?cones=on), or null. */
-  cones?: readonly ConeView[] | null;
-  /** Guards in a closed car you can see through its doorways, and their cones: drawn over the roof. */
-  throughGuards?: readonly GuardView[];
-  throughCones?: readonly ConeView[] | null;
-  /** Lawmen waiting on town platforms (town law, PR #92): where they stand and the way they face. */
-  platformLawmen?: readonly { x: number; y: number; fx: number; fy: number }[];
-  /**
-   * Cars you peek into through the end doors (`hud.peekNextCar`, Devlin's PR #68 playtest): the
-   * part from `along0` to `along1` (along the car from its centre toward the front) is drawn open,
-   * without its loot; the rest keeps its roof.
-   */
-  peeks?: readonly { trainId: string; index: number; along0: number; along1: number }[];
-}
-
-/** What the scene needs from the config once: car layouts, the cell catalog and items. */
-export interface SceneContent {
-  catalog: CarCatalog;
-  cellTypes: readonly CellTypeDef[];
-  items: Readonly<Record<string, { weight: number; category: string }>>;
-  /** Boost dust opacity scale (?boostDust=), 1 by default. */
-  boostDust?: number;
-  /** Stretch signs on an open line (hud.stretchSigns); drawn unless false. */
-  stretchSigns?: boolean;
-  /** Town limits signs (town law): tiles before and after each town's platform; none when absent. */
-  townLimits?: { before: number; after: number } | null;
-  /** Platforms, coupling and ledges round each car (outside.*); none when absent. */
-  outside?: OutsideDims;
-  /** Where a jump from the horse can land on a car (doors, platforms, side ladders: issue #60); its side doors when absent. */
-  boardingTargets?(car: CarPose): readonly { id: string; side: 'left' | 'right'; x: number; y: number }[];
-  /** Ladders up to the roofs (outside.roof.*); none when absent or off. */
-  roof?: Pick<SimConfig['values']['outside']['roof'], 'enabled' | 'ladderEnds' | 'ladderRow'> & {
-    /** Whether a train's car has a ladder at that end (only some cars do, `ladderCarShare`); absent, every car. */
-    hasLadder?(trainId: string, index: number, end: 'front' | 'rear'): boolean;
-    /** A train car's ladders up its long sides (issue #60, boarded from the horse); none when absent. */
-    sideLadders?(trainId: string, index: number): readonly { side: 'left' | 'right'; x: number }[];
-  };
-}
-
 export interface WorldScene {
   root: Container;
   mapOverlay: Container;
@@ -237,9 +108,9 @@ export interface WorldScene {
 }
 
 /** Whether a slice's screen box (roughly) can overlap the hole, so it needs the hole cut in it. */
-function sliceNearHole(b: Box, hole: { x: number; y: number; to: { x: number; y: number } | null }): boolean {
-  const cx = isoX(b.x, b.y), cy = isoY(b.x, b.y, CAR_HEIGHT / 2);
-  const reach = (b.halfLength + b.halfWidth) * (TILE_W / 2) + CAR_HEIGHT * TILE_H + CUTOUT_RADIUS * TILE_H;
+function sliceNearHole(b: Box, hole: { x: number; y: number; to: { x: number; y: number } | null }, carHeight: number): boolean {
+  const cx = isoX(b.x, b.y), cy = isoY(b.x, b.y, carHeight / 2);
+  const reach = (b.halfLength + b.halfWidth) * (TILE_W / 2) + carHeight * TILE_H + CUTOUT_RADIUS * TILE_H;
   const near = (x: number, y: number) => Math.abs(x - cx) < reach && Math.abs(y - cy) < reach;
   if (near(hole.x, hole.y)) return true;
   if (!hole.to) return false;
@@ -283,8 +154,9 @@ const SLICE_ANGLE_STEP = Math.PI / 360;
 const SLICE_CACHE_MAX = 3000;
 
 /** A slice's box, doors and (at the front) roof chevron, drawn as `box` (the slice's own box, or one round the origin for the cache). */
-function drawSliceBody(g: Graphics | GraphicsContext, s: CarSlice, box: Box, colour: number, doors: readonly DoorSpan[], shut: boolean): void {
+function drawSliceBody(g: Graphics | GraphicsContext, s: CarSlice, box: Box, colour: number, doors: readonly DoorSpan[], shut: boolean, carHeight: number): void {
   const gg = g as Graphics;
+  const doorTop = Math.min(carHeight - 0.4, 2.6);
   // Inner slice ends are hidden by their neighbours; only the car's real ends are drawn.
   drawBox(gg, box, colour, [!s.first, false, !s.last, false]);
   const mid = (s.along0 + s.along1) / 2;
@@ -292,9 +164,9 @@ function drawSliceBody(g: Graphics | GraphicsContext, s: CarSlice, box: Box, col
     const a0 = Math.max(d.a0, s.along0), a1 = Math.min(d.a1, s.along1);
     if (a1 <= a0) continue;
     // sidePanel measures along the slice from its own centre.
-    if (!shut) { sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 0.15, DOOR_TOP, DOOR_COLOUR); continue; }
+    if (!shut) { sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 0.15, doorTop, DOOR_COLOUR); continue; }
     // Shut: a dark plank door with two bars across it.
-    sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 0.15, DOOR_TOP, shade(colour, SHUT_DOOR_SHADE));
+    sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 0.15, doorTop, shade(colour, SHUT_DOOR_SHADE));
     sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 0.55, 0.75, DOOR_BAR_COLOUR);
     sidePanel(gg, box, d.side, a0 - mid, a1 - mid, 1.35, 1.55, DOOR_BAR_COLOUR);
   }
@@ -305,17 +177,17 @@ function drawSliceBody(g: Graphics | GraphicsContext, s: CarSlice, box: Box, col
       [b.x + b.ux * tip, b.y + b.uy * tip],
       [b.x + b.ux * back + lx * 1.4, b.y + b.uy * back + ly * 1.4],
       [b.x + b.ux * back - lx * 1.4, b.y + b.uy * back - ly * 1.4],
-    ], CAR_HEIGHT + 0.01)).fill({ color: 0xffffff, alpha: 0.55 });
+    ], carHeight + 0.01)).fill({ color: 0xffffff, alpha: 0.55 });
   }
 }
 
 /** A car in slices along its length. */
-function carSlices(car: CarPose): CarSlice[] {
+function carSlices(car: CarPose, carHeight: number): CarSlice[] {
   const spans = sliceSpans(car.halfLength, SLICE_TILES);
   return spans.map(([a0, a1], i) => {
     const mid = (a0 + a1) / 2;
     return {
-      box: { x: car.x + car.ux * mid, y: car.y + car.uy * mid, ux: car.ux, uy: car.uy, halfLength: (a1 - a0) / 2, halfWidth: car.halfWidth, z0: 0, z1: CAR_HEIGHT },
+      box: { x: car.x + car.ux * mid, y: car.y + car.uy * mid, ux: car.ux, uy: car.uy, halfLength: (a1 - a0) / 2, halfWidth: car.halfWidth, z0: 0, z1: carHeight },
       along0: a0, along1: a1, first: i === 0, last: i === spans.length - 1,
     };
   });
@@ -340,7 +212,7 @@ function drawPlayer(g: Graphics, p: { x: number; y: number }, colour = PLAYER_CO
  */
 const ROOF_DEPTH_BIAS = 40;
 /** Height of a figure's feet: on a roof, or a share of the way up a ladder. */
-const figureZ = (roof: boolean | undefined, climb: number | null | undefined) => (climb != null ? climb * CAR_HEIGHT : roof ? CAR_HEIGHT : 0);
+const figureZ = (carHeight: number, roof: boolean | undefined, climb: number | null | undefined) => (climb != null ? climb * carHeight : roof ? carHeight : 0);
 
 /** A question mark in a round badge, in screen pixels centred on (x, y): an alert guard lost you and is searching. */
 export function drawQuestion(g: Graphics, x: number, y: number, colour: number, s = 1): void {
@@ -380,8 +252,8 @@ export function drawEye(g: Graphics, x: number, y: number, s = 1): void {
 }
 
 /** A guard: a dark uniform turned the way it faces, a hat with a brim toward its face, and its shadow. */
-function drawGuard(g: Graphics, v: GuardView): void {
-  const z = v.standZ ?? figureZ(v.roof, v.climb);
+function drawGuard(g: Graphics, v: GuardView, carHeight: number): void {
+  const z = v.standZ ?? figureZ(carHeight, v.roof, v.climb);
   if (v.climb == null) groundEllipse(g, v.x, v.y, WALKER_RADIUS, z).fill({ color: 0x000000, alpha: 0.3 });
   drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, v.law ? LAWMAN_COLOUR : GUARD_COLOUR);
   if (v.law) {
@@ -410,6 +282,7 @@ function drawHorse(g: Graphics, h: ActorPose, flash: number | null, muddiness: n
 
 /** `groundCover`: scatter grass and scrub over open ground from this seed, or none when null. */
 export function createWorldScene(map: MapDef, content: SceneContent, scenery: SceneryDef | null = null, groundCover: number | null = null, warmUp: ((ctx: GraphicsContext) => void) | null = null, facts: WorldFacts = createWorldFacts(map, scenery)): WorldScene {
+  const carHeight = content.carHeight;
   const root = new Container();
   root.label = 'iso-world';
   // Regions built ahead of the view are triangulated before they join it (cells.ts setWarmUp).
@@ -419,9 +292,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   // the movers where they cover them (see overdraw.ts).
   const objects = new Container();
   objects.sortableChildren = true;
-  // dev-only: dev flag ?landBands=off.
-  // ?landBands=off keeps the land in one band (one render group), as before PR #42 round 2, to compare.
-  const land = new DepthBands(urlFlag('landBands') === 'off' ? Infinity : LAND_BAND_DEPTH);
+  const land = new DepthBands(content.landBandsOff ? Infinity : LAND_BAND_DEPTH);
   land.label = 'iso-land';
   land.enableRenderGroup();
   // The map's tiles and heights come from the world facts, which the game client shares.
@@ -551,7 +422,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
     const k = angleStep(s.box.ux, s.box.uy);
     return cached(`${template}|${s.along0}|${s.along1}|${s.box.halfWidth}|${colour}|${shut ? 1 : 0}|${k}`, (ctx) => {
       const box: Box = { ...s.box, x: 0, y: 0, ux: Math.cos(k * SLICE_ANGLE_STEP), uy: Math.sin(k * SLICE_ANGLE_STEP) };
-      drawSliceBody(ctx, s, box, colour, doors, shut);
+      drawSliceBody(ctx, s, box, colour, doors, shut, carHeight);
     });
   };
   /** A car at the origin, turned to its angle step: what the cached drawings are drawn against. */
@@ -605,7 +476,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       }
       land.flush(LAND_BANDS_PER_FRAME);
       // Far out, grass, scrub, bushes and flowers can go (?farDetail=).
-      const detail = !(input.zoom !== undefined && input.zoom <= (FAR_DETAIL_ZOOM ?? scene.farDetailZoom));
+      const detail = !(input.zoom !== undefined && input.zoom <= (content.farDetailOverride ?? scene.farDetailZoom));
       // Far out they are drawn plainly instead: a triangle per tuft, an oval per scrub, bush or clump of flowers.
       if (cover) { cover.layer.visible = detail; cover.simpleLayer.visible = !detail; }
       if (sceneryLayers) { sceneryLayers.cover.visible = detail; sceneryLayers.coverSimple.visible = !detail; }
@@ -633,13 +504,13 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       // Hidden behind any car, they get a hole through every closed slice: a slice whose centre is
       // behind them can still cover the ground around them, so the hole is cut through all of them.
       // Up on a roof or a ladder, the heights to keep in sight are lifted with the player.
-      const playerZ = input.aboard ? figureZ(input.aboard.roof, input.aboard.climb) + (input.aboard.lift ?? 0) : 0;
+      const playerZ = input.aboard ? figureZ(carHeight, input.aboard.roof, input.aboard.climb) + (input.aboard.lift ?? 0) : 0;
       // Riding on raised ground, they are lifted with the ground under the horse.
       const liftZ = input.aboard ? playerZ : horseZ;
       const keepHeights = liftZ > 0 ? HIDDEN_HEIGHTS.map((h) => h + liftZ) : HIDDEN_HEIGHTS;
       // On a roof, your own train's cars are no taller than you stand, so only other trains can hide you.
       const roofTrain = input.aboard?.roof ? input.aboard.trainId : null;
-      const hidden = keep.some(([x, y]) => input.cars.some((car) => car.trainId !== roofTrain && carHides(car, CAR_HEIGHT, x, y, keepHeights, SLICE_TILES)));
+      const hidden = keep.some(([x, y]) => input.cars.some((car) => car.trainId !== roofTrain && carHides(car, carHeight, x, y, keepHeights, SLICE_TILES)));
       // Behind a mesa, the same round hole goes through the mesa (Devlin, PR #25 playtest).
       const behindMesa = actor !== null && mesas.hides(keep.flatMap(([x, y]) => HIDDEN_HEIGHTS.map((z) => [isoX(x, y), isoY(x, y, liftZ + z)] as const)), depthOf(actor.x, actor.y));
       mesas.cut(behindMesa && actor ? { x: isoX(actor.x, actor.y), y: isoY(actor.x, actor.y, liftZ + 1), r: CUTOUT_RADIUS * TILE_H } : null, actor ? depthOf(actor.x, actor.y) : 0);
@@ -654,7 +525,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       const glow = gap && gapCar && gap.distance <= GAP_GLOW_TILES ? 1 - gap.distance / GAP_GLOW_TILES : 0;
       const glowColour = gap && gap.distance <= GAP_DANGER_TILES ? GAP_DANGER_COLOUR : GAP_GLOW_COLOUR;
       if (gap && gapCar && glow > 0) drawGapGlow(glowG, gapCar, gap, glow, glowColour);
-      const v = input.view, margin = (car: CarPose) => car.halfLength + CAR_HEIGHT + 2;
+      const v = input.view, margin = (car: CarPose) => car.halfLength + carHeight + 2;
       input.cars.forEach((car, i) => {
         // Cars off screen are not drawn at all: a map can have several trains.
         const m = margin(car);
@@ -683,7 +554,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
             if (rc.ladderEnds !== 'both' && rc.ladderEnds !== end) continue;
             if (rc.hasLadder && !rc.hasLadder(car.trainId, car.index, end)) continue;
             const g = piece(false, false);
-            g.context = cached(`ladder|${car.halfLength}|${car.halfWidth}|${end}|${rc.ladderRow}|${turn}`, (ctx) => drawLadder(ctx as unknown as Graphics, atOrigin(car, turn), end, rc.ladderRow, CAR_HEIGHT));
+            g.context = cached(`ladder|${car.halfLength}|${car.halfWidth}|${end}|${rc.ladderRow}|${turn}`, (ctx) => drawLadder(ctx as unknown as Graphics, atOrigin(car, turn), end, rc.ladderRow, carHeight));
             g.position.set(carX, carY);
             const a = end === 'front' ? car.halfLength + 0.1 : -car.halfLength - 0.1;
             g.zIndex = depthOf(car.x + car.ux * a, car.y + car.uy * a);
@@ -691,7 +562,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
           // Ladders up the long sides, boarded from the horse (issue #60).
           for (const l of rc.sideLadders?.(car.trainId, car.index) ?? []) {
             const g = piece();
-            drawSideLadder(g, car, l.side, l.x, CAR_HEIGHT);
+            drawSideLadder(g, car, l.side, l.x, carHeight);
             // Sorted at the wall's plane: a climber hangs further out, in front of it on the near side and behind it on the far side.
             const c = carToWorld(car, l.x, l.side === 'left' ? -0.06 : car.halfWidth * 2 + 0.06);
             g.zIndex = depthOf(c.x, c.y);
@@ -728,12 +599,12 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
               g.position.set(isoX(b.x, b.y), isoY(b.x, b.y));
               return g;
             });
-            for (const s of carSlices(car)) {
+            for (const s of carSlices(car, carHeight)) {
               const a0 = Math.max(s.along0, c0), a1 = Math.min(s.along1, c1);
               if (a1 - a0 < 1e-3) continue;
               if (a0 === s.along0 && a1 === s.along1 && !(openFront ? a1 === c1 : a0 === c0)) {
                 // A whole closed slice away from the edge: its cached drawing.
-                const g = piece(hole !== null && sliceNearHole(s.box, hole), false);
+                const g = piece(hole !== null && sliceNearHole(s.box, hole, carHeight), false);
                 g.context = sliceContext(car.template, s, colour, doors, shut);
                 g.position.set(isoX(s.box.x, s.box.y), isoY(s.box.x, s.box.y));
                 g.zIndex = depthOf(s.box.x, s.box.y);
@@ -742,17 +613,17 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
               // The slice at the edge, trimmed to the closed part, with a wall where it was cut.
               const mid = (a0 + a1) / 2;
               const box = { ...s.box, x: car.x + car.ux * mid, y: car.y + car.uy * mid, halfLength: (a1 - a0) / 2 };
-              const g = piece(hole !== null && sliceNearHole(box, hole));
-              drawSliceBody(g, { box, along0: a0, along1: a1, first: openFront ? true : s.first, last: openFront ? s.last : true, chevron: s.first && a1 === s.along1 }, box, colour, doors, shut);
+              const g = piece(hole !== null && sliceNearHole(box, hole, carHeight));
+              drawSliceBody(g, { box, along0: a0, along1: a1, first: openFront ? true : s.first, last: openFront ? s.last : true, chevron: s.first && a1 === s.along1 }, box, colour, doors, shut, carHeight);
               g.zIndex = depthOf(box.x, box.y);
             }
             return;
           }
         }
-        for (const s of carSlices(car)) {
+        for (const s of carSlices(car, carHeight)) {
           // Only slices that reach the hole get it: each masked slice is an extra stencil pass.
           const glowing = gap !== null && gapCar === car && glow > 0;
-          const g = piece(hole !== null && sliceNearHole(s.box, hole), glowing);
+          const g = piece(hole !== null && sliceNearHole(s.box, hole, carHeight), glowing);
           if (!glowing) {
             // The usual case: the slice's drawing comes from a cache by its shape and angle, so
             // nothing is triangulated or uploaded again; only its position moves.
@@ -762,7 +633,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
             continue;
           }
           ownContext(g);
-          drawSliceBody(g, s, s.box, colour, doors, shut);
+          drawSliceBody(g, s, s.box, colour, doors, shut, carHeight);
           if (gap && gapCar === car && glow > 0) {
             // The glow on the near wall's bottom edge, where that face is in view.
             const along = (gap.x - car.x) * car.ux + (gap.y - car.y) * car.uy, half = 1 + 3 * glow;
@@ -797,7 +668,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         const wobble = shaky ? Math.sin(input.timeSec * (input.slipping ? 30 : 22)) * (input.slipping ? 0.2 : 0.12) : 0;
         const colour = input.slipping && flashOn(input.timeSec) ? HIT_COLOUR : input.stumbling && flashOn(input.timeSec) ? GOOD_COLOUR : PLAYER_COLOUR;
         drawPlayer(playerG, { x: p.x + wobble, y: p.y - wobble }, colour, input.crouched ?? false, playerZ);
-        playerG.zIndex = depthOf(p.x, p.y) + (playerZ > CAR_HEIGHT / 2 && !input.aboard.sideClimb ? ROOF_DEPTH_BIAS : 0);
+        playerG.zIndex = depthOf(p.x, p.y) + (playerZ > carHeight / 2 && !input.aboard.sideClimb ? ROOF_DEPTH_BIAS : 0);
       }
 
       // Guards in the open car, and their sight cones on the floor: faint so you can read where they look, stronger for debug.
@@ -805,7 +676,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       const drawCone = (g: Graphics, cone: ConeView) => {
         const col = GUARD_STATE_COLOURS[cone.state];
         const fill = (cone.state === 'unaware' ? 0.14 : 0.26) * (cone.faint ? 0.5 : 1);
-        g.poly(isoPoly(cone.points, cone.roof ? CAR_HEIGHT + 0.06 : 0.06)).fill({ color: col, alpha: fill }).stroke({ width: 1, color: col, alpha: cone.faint ? 0.25 : 0.5 });
+        g.poly(isoPoly(cone.points, cone.roof ? carHeight + 0.06 : 0.06)).fill({ color: col, alpha: fill }).stroke({ width: 1, color: col, alpha: cone.faint ? 0.25 : 0.5 });
       };
       for (const cone of input.cones ?? []) if (!cone.roof) drawCone(floors, cone);
       // How far your footsteps carry: a guard inside the ring hears you (on the roof, drawn on it further down).
@@ -816,7 +687,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         const sq = (half: number) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [h.x + (a! * h.ux - b! * h.uy) * half, h.y + (a! * h.uy + b! * h.ux) * half] as const);
         if (h.open) { floors.poly(isoPoly(sq(0.5), 0.04)).fill({ color: 0xfff1c0, alpha: 0.35 }).stroke({ width: 1, color: 0xfff1c0, alpha: 0.6 }); continue; }
         const g = piece();
-        g.poly(isoPoly(sq(0.45), CAR_HEIGHT + 0.02)).fill(0x2a1c12).stroke({ width: 1.5, color: 0xd8c39a, alpha: 0.9 });
+        g.poly(isoPoly(sq(0.45), carHeight + 0.02)).fill(0x2a1c12).stroke({ width: 1.5, color: 0xd8c39a, alpha: 0.9 });
         g.zIndex = depthOf(h.x, h.y) + ROOF_DEPTH_BIAS - 1;
       }
       // Aiming: a crosshair ring where a click would land the rock (dimmer when capped at its range).
@@ -835,12 +706,12 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       const guardsShown = input.guards ?? [];
       for (const v of guardsShown) {
         const g = piece();
-        drawGuard(g, v);
-        g.zIndex = depthOf(v.x, v.y) + (figureZ(v.roof, v.climb) > CAR_HEIGHT / 2 ? ROOF_DEPTH_BIAS : 0);
+        drawGuard(g, v, carHeight);
+        g.zIndex = depthOf(v.x, v.y) + (figureZ(carHeight, v.roof, v.climb) > carHeight / 2 ? ROOF_DEPTH_BIAS : 0);
       }
       for (const l of input.platformLawmen ?? []) {
         const g = piece();
-        drawGuard(g, { id: -1, car: -1, x: l.x, y: l.y, fx: l.fx, fy: l.fy, state: 'unaware', heard: false, searching: false, roof: false, climb: null, remembers: false, law: true, standZ: PLATFORM_TOP });
+        drawGuard(g, { id: -1, car: -1, x: l.x, y: l.y, fx: l.fx, fy: l.fy, state: 'unaware', heard: false, searching: false, roof: false, climb: null, remembers: false, law: true, standZ: PLATFORM_TOP }, carHeight);
         g.zIndex = depthOf(l.x, l.y);
       }
 
@@ -865,11 +736,11 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         const m = margin(car);
         if (car.x < v.x0 - m || car.x > v.x1 + m || car.y < v.y0 - m || car.y > v.y1 + m) continue;
         // One mover per slice: a long car's screen box is mostly empty ground, and each slice sorts on its own.
-        for (const s of carSlices(car)) {
+        for (const s of carSlices(car, carHeight)) {
           const mv: Mover = { zIndex: depthOf(s.box.x, s.box.y), front: -Infinity, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
           for (const [x, y] of boxCorners({ ...s.box, z0: 0, z1: 0 })) {
             mv.front = Math.max(mv.front!, depthOf(x, y));
-            const sx = isoX(x, y), top = isoY(x, y, CAR_HEIGHT), bottom = isoY(x, y);
+            const sx = isoX(x, y), top = isoY(x, y, carHeight), bottom = isoY(x, y);
             mv.minX = Math.min(mv.minX, sx - pad); mv.maxX = Math.max(mv.maxX, sx + pad);
             mv.minY = Math.min(mv.minY, top - pad); mv.maxY = Math.max(mv.maxY, bottom + pad);
           }
@@ -903,14 +774,14 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
       const f = input.focus;
       const flashing = f.switchAge !== null && f.switchAge < SWITCH_FLASH_SEC && flashOn(f.switchAge, 6);
       for (const car of input.cars) {
-        const roof = () => isoPoly(boxCorners({ ...car, z0: 0, z1: 0 }), CAR_HEIGHT + 0.02);
+        const roof = () => isoPoly(boxCorners({ ...car, z0: 0, z1: 0 }), carHeight + 0.02);
         if (car.trainId === f.committed && flashing) markers.poly(roof()).fill({ color: COMMITTED_COLOUR, alpha: 0.55 }).stroke({ width: 4, color: COMMITTED_COLOUR });
         else if (car.trainId === f.candidate) markers.poly(roof()).stroke({ width: 3, color: SWITCH_CANDIDATE_COLOUR, alpha: 0.8 });
       }
 
       // Up on the roofs: roof guards' cones, your footstep ring, and where a jump would come down.
       for (const cone of input.cones ?? []) if (cone.roof) drawCone(markers, cone);
-      if (n?.roof) groundEllipse(markers, n.x, n.y, n.r, CAR_HEIGHT + 0.07).stroke({ width: 1.5, color: 0xffffff, alpha: n.running ? 0.45 : 0.2 });
+      if (n?.roof) groundEllipse(markers, n.x, n.y, n.r, carHeight + 0.07).stroke({ width: 1.5, color: 0xffffff, alpha: n.running ? 0.45 : 0.2 });
       const jc = input.jumpCue;
       if (jc) {
         const col = jc.kind === 'roof' ? PERFECT_COLOUR : jc.kind === 'drop' ? GOOD_COLOUR : HIT_COLOUR;
@@ -923,12 +794,12 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         const fill = (cone.state === 'unaware' ? 0.14 : 0.26) * (cone.faint ? 0.5 : 1);
         markers.poly(isoPoly(cone.points, 0.06)).fill({ color: col, alpha: fill }).stroke({ width: 1, color: col, alpha: cone.faint ? 0.25 : 0.5 });
       }
-      for (const v of input.throughGuards ?? []) drawGuard(markers, v);
+      for (const v of input.throughGuards ?? []) drawGuard(markers, v, carHeight);
 
       // Above each guard in view: an ear when it just heard you, an amber ● when suspicious, a red ! when alert, a red ? when it lost you;
       // beside it, a lasting red eye on a guard that remembers you (M6b).
       for (const v of [...guardsShown, ...(input.throughGuards ?? [])]) {
-        const x = isoX(v.x, v.y), y = isoY(v.x, v.y, 2.3 + figureZ(v.roof, v.climb));
+        const x = isoX(v.x, v.y), y = isoY(v.x, v.y, 2.3 + figureZ(carHeight, v.roof, v.climb));
         if (v.remembers) drawEye(markers, v.state === 'unaware' && !v.heard ? x : x + 18, y);
         if (v.state === 'unaware' && !v.heard) { if (v.talking) drawTalk(markers, v.remembers ? x - 30 : x, y); continue; }
         const col = GUARD_STATE_COLOURS[v.state];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Container, Graphics } from 'pixi.js';
-import { clipPolygon, Overdraw } from '../src/iso/overdraw';
+import { clipPolygon, Overdraw } from '../src/render/pixi/iso/overdraw';
 
 describe('clipPolygon', () => {
   it('keeps a polygon inside the box as it is', () => {
