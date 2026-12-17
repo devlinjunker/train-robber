@@ -34,9 +34,9 @@ Fates:
 | L | Export logs | **Dev flag** |
 | N | Add a playtest note | **Dev flag** |
 | M | Minimap (hidden by default) | **Remove** from release |
-| G | Graphics level | **Options menu** |
-| J | 30 fps frame cap when zoomed out | **Options menu** |
-| U | Mute | **Options menu** |
+| G | Graphics level | **Options menu**; remove the shortcut in release |
+| J | 30 fps frame cap when zoomed out | **Options menu**; remove the shortcut in release |
+| U | Mute | **Options menu**; remove the shortcut in release |
 | Q / Z, - / = | Zoom | Keep, check range limits |
 | E, Space, Tab, Shift, C, F, I, X, T, 1-9 | Commit/search, jump, switch train, boost/run, crouch/camp, whistle/cash out, inventory, drop, tickets | Keep |
 | Replay: Space, arrows, comma/period, brackets | Play, seek, change speed, step ticks and jump between notes | **Dev flag** with the replay viewer |
