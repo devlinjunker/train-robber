@@ -154,6 +154,7 @@ function run(app: Application, c: Ctx): void {
   speedSel.addEventListener('change', () => { setSpeed(Number(speedSel.value)); speedSel.blur(); });
   seekBar.addEventListener('input', () => seek(Number(seekBar.value)));
   seekBar.addEventListener('change', () => seekBar.blur());
+  // dev-only: dev flag replay playback, seek, speed and note shortcuts with the viewer.
   addEventListener('keydown', (e) => {
     if (e.repeat && e.code === 'Space') return;
     if (e.code === 'Space') togglePlay();

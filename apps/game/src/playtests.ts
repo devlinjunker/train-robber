@@ -1,3 +1,4 @@
+// dev-only: remove the Playtests page and its URL controls from release.
 // The Playtests page (phase 2 M6a): experiment cards that compare a few setups on one question,
 // and every run recorded in this browser (plus imported ones) in a list with Robbery, Boarding and
 // All views. Rule: a milestone adds its numbers to a view and to the expanded run, never as a new

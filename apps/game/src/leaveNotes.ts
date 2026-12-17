@@ -17,6 +17,7 @@ export function shouldAskOnLeave(s: LeaveNotesState): boolean {
 }
 
 /** `?leaveNotes=off` turns the close prompt off. */
+// dev-only: dev flag notes prompt on closing the tab (?leaveNotes=off).
 export function leaveNotesEnabled(search: string): boolean {
   return new URLSearchParams(search).get('leaveNotes') !== 'off';
 }

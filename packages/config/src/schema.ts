@@ -137,6 +137,7 @@ export const GameSchema = z.object({
   life: z.object({
     /** `day` (as before): dying only ends the day. `permadeath`: dying ends the outlaw's life (preset `roguelite`). */
     mode: z.enum(['day', 'permadeath']),
+    // dev-only: dev flag the trainsPerDay and days test choices; bake release behavior.
     /** A stand-in day end before the day clock: once this many runs have ended (not cancelled, retried or practice), dusk ends the day and the next starts at full health. 0 (default): days end by making camp or dying. */
     trainsPerDay: z.number().int().min(0),
     /** Days a life lasts: when the last one ends alive (making camp, or dusk), the outlaw rides off with a poster of their own. 0: no end but death. */
@@ -156,6 +157,7 @@ export const GameSchema = z.object({
       /** Dollars off the bank. */
       price: z.number().min(0),
     }).strict()),
+    // dev-only: dev flag seedPerLife and resumeOnReload A/B choices; bake release behavior.
     /** Each new outlaw gets a new map seed (host). False keeps the same seed for every life, for A/B testing. */
     seedPerLife: z.boolean(),
     /** With `permadeath`, the day number, health and trains this day survive a page reload (host), so a reload is not a free heal. */

@@ -46,6 +46,7 @@ function urlNumber(name: string, fallback: number, min: number): number {
  */
 const urlFlag = (name: string) => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(name));
 const FAR_DETAIL_ZOOM = (() => {
+  // dev-only: options menu ?farDetail= (or dev flag).
   const raw = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('farDetail');
   if (raw === 'off') return 0.35;
   if (raw === null) return null;
@@ -59,6 +60,7 @@ const SHUT_DOOR_SHADE = 0.62, DOOR_BAR_COLOUR = 0x2a1d12;
 /** Slice length along a car, in tiles; each slice sorts on its own. */
 export const SLICE_TILES = 2;
 /** Car height in tiles, visual only: about 5 (Devlin, 2026-10-20), `?carHeight=` to try others. */
+// dev-only: dev flag ?carHeight=; bake the decided height.
 export const CAR_HEIGHT = urlNumber('carHeight', 5, 1);
 /** Side doors stay person-sized however tall the car is. */
 const DOOR_TOP = Math.min(CAR_HEIGHT - 0.4, 2.6);
@@ -420,6 +422,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   // the movers where they cover them (see overdraw.ts).
   const objects = new Container();
   objects.sortableChildren = true;
+  // dev-only: dev flag ?landBands=off.
   // ?landBands=off keeps the land in one band (one render group), as before PR #42 round 2, to compare.
   const land = new DepthBands(urlFlag('landBands') === 'off' ? Infinity : LAND_BAND_DEPTH);
   land.label = 'iso-land';

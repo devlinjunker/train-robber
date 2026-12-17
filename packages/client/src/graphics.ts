@@ -56,6 +56,7 @@ export const FRAME_CAP_STORAGE_KEY = 'train-robber-frame-cap';
 export const FRAME_CAP_FPS = 30;
 /** The frame cap for this visit, 0 for none: `?farFps=` first, then the setting picked last time (off by default). */
 export function frameCap(search = typeof location === 'undefined' ? '' : location.search): number {
+  // dev-only: options menu ?farFps= (frame cap).
   const url = new URLSearchParams(search).get('farFps');
   if (url !== null) return Math.max(0, Number(url) || 0);
   try { return localStorage.getItem(FRAME_CAP_STORAGE_KEY) === 'on' ? FRAME_CAP_FPS : 0; } catch { return 0; }
@@ -66,6 +67,7 @@ export function saveFrameCap(on: boolean): void {
 
 /** The level for this visit: `?graphics=` first, then the one picked last time, then auto. */
 export function graphicsLevel(search = typeof location === 'undefined' ? '' : location.search): GraphicsLevel {
+  // dev-only: options menu ?graphics= (graphics level).
   const url = new URLSearchParams(search).get('graphics');
   if (isLevel(url)) return url;
   const s = stored();
@@ -83,6 +85,7 @@ export function nextGraphicsLevel(level: GraphicsLevel): GraphicsLevel {
 
 /** `?renderScale=`, when given: a fixed resolution that overrides the level's. */
 export function urlRenderScale(search = typeof location === 'undefined' ? '' : location.search): number | null {
+  // dev-only: options menu ?renderScale=.
   const v = Number(new URLSearchParams(search).get('renderScale'));
   return v > 0 ? Math.min(2, Math.max(0.1, v)) : null;
 }

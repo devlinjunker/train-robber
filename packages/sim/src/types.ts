@@ -40,6 +40,7 @@ export type Command =
    * guards exist. H raises heat by that step (cause `debug`); with `source` (Shift+H sends
    * `alarmRaised`) it raises what that source would, with its cause, as if the event happened.
    */
+  // dev-only: remove debugHeat from the release command set.
   | { type: 'debugHeat'; source?: HeatSource }
   /**
    * F, aboard: whistle for the horse (U4). The first whistle starts `extracting` and places the horse
@@ -85,6 +86,7 @@ export type Command =
    * K, off a run, while `playtest.endDayKey` is on (phase 2 M6b, G56): end the day as death does,
    * without the death: full health, day + 1, and the `wanted.decay` rule runs.
    */
+  // dev-only: remove endDay from the release command set.
   | { type: 'endDay' };
 
 export interface InputFrame { player: PlayerId; commands: Command[] }
@@ -748,6 +750,7 @@ export interface SimConfig {
      * scope only), only from `offRunMinImpactTilesPerSec`, with no scrapes.
      */
     collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number; obstacleCanKill: boolean };
+    // dev-only: dev flag the `playtest` block, including initialLifetimeEarned.
     playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; initialLifetimeEarned: number | null; edgeGuards: boolean; endDayKey: boolean; startAboard: boolean };
     /** The whistle, the riderless horse and the mount jump (U4, G3, G11, G12, G14, G15, G24). */
     extraction: {

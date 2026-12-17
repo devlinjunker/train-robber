@@ -42,6 +42,7 @@ function saveStorage(): KeyValueStorage {
  * `?resetSave=1` (G28): confirm, then wipe the save. The parameter is taken off the URL either way,
  * so a reload does not ask again.
  */
+// dev-only: remove ?resetSave=1 (options menu "New save" instead).
 async function resetSaveFromUrl(store: LocalStorageStore): Promise<boolean> {
   const q = new URLSearchParams(location.search);
   if (q.get('resetSave') !== '1') return false;
@@ -56,10 +57,12 @@ async function boot() {
   const app = await createApp();
   // Dropping a .commands.log anywhere on the page opens it in the replay viewer.
   installLogDrop();
+  // dev-only: dev flag replay viewer (?replay=, dropped .commands.log).
   const replay = replaySourceFromUrl();
   if (replay) return bootReplay(app, replay);
 
   // ?car=<id>: one car template on its own, for checking a layout made in Tiled.
+  // dev-only: remove ?car= car template viewer.
   const carId = new URLSearchParams(location.search).get('car');
   if (carId !== null) return createCarScene(app, setupFromUrl().config, carId);
 
@@ -130,7 +133,7 @@ async function boot() {
 
   const sim = createSim({ config, map, seed, playerIds: header.playerIds, persistent: header.persistentAtStart, ...(dayAtStart ? { dayAtStart } : {}) });
   let simTick = 0;
-  // Dev server only: the sim on window for poking at state from the console.
+  // dev-only: dev flag the console's sim and config (already dev-server-only).
   if (import.meta.env.DEV) (window as unknown as { trainRobber: unknown }).trainRobber = { sim, config };
   const endLogs = () => {
     saveDay();
@@ -159,6 +162,7 @@ async function boot() {
     void sink.read('commands').then((t) => download(`${stamp}.commands.log`, t + end));
     void sink.read('events').then((t) => download(`${stamp}.events.log`, t + end));
   };
+  // dev-only: dev flag the Export logs button.
   const button = document.createElement('button');
   button.textContent = 'Export logs';
   button.style.cssText = 'position:fixed;top:8px;right:8px;font:12px monospace;padding:4px 8px;z-index:1';
@@ -170,6 +174,7 @@ async function boot() {
   postersButton.style.cssText = 'position:fixed;top:8px;right:196px;font:12px monospace;padding:4px 8px;z-index:1';
   postersButton.addEventListener('click', (e) => { (e.currentTarget as HTMLButtonElement).blur(); client.releaseKeys(); openWall(); });
   document.body.appendChild(postersButton);
+  // dev-only: remove the Playtests page link from release.
   const history = document.createElement('a');
   history.textContent = 'Playtests';
   history.href = 'playtests.html';
@@ -313,6 +318,7 @@ async function boot() {
  * saves it to this browser's own experiments first, asking when one with the same id differs, and
  * is then dropped from the address bar. Own experiments ride along on each run record.
  */
+// dev-only: dev flag experiment tagging and sharing via ?exp=, ?setup=, ?pr= and ?xp=.
 function experimentTag(): { exp?: string; setup?: string; experiment?: Experiment; pr?: number } {
   const q = new URLSearchParams(location.search);
   const pr = linkedPr(q.get('pr'));

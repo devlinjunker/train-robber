@@ -1,3 +1,4 @@
+// dev-only: dev flag the playtest log and run-record sink.
 // IndexedDB sink for the command and event logs, so a session survives a reload.
 // Lines are buffered and written in batches off the tick; the sim never waits on it.
 // It also keeps one summary row per run for the Playtests page; those are never pruned.

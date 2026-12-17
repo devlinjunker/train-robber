@@ -1,3 +1,4 @@
+// dev-only: dev flag the Playtests run tracker.
 // Turns the sim's event stream into one summary record per run, for the Playtests page.
 // Pure: the host supplies wall-clock times and decides where records are stored.
 import type { Experiment } from '@train-robber/config';

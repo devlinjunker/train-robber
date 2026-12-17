@@ -19,6 +19,7 @@ export const LEGACY_MAP = 'alpha-flats';
 const files = (mods: Record<string, unknown>): ContentFile[] =>
   Object.entries(mods).sort(([a], [b]) => a.localeCompare(b)).map(([file, data]) => ({ file, data: (data as { default: unknown }).default }));
 
+// dev-only: dev flag preset and variant selection; release loads one baked config.
 const content = loadContent({
   base: { file: 'base/game.json', data: base },
   catalogs: {
@@ -33,6 +34,7 @@ const content = loadContent({
 
 export interface Setup { config: ResolvedConfig; seed: string }
 
+// dev-only: dev flag ?preset=, ?v=, ?set=, ?wanted=, ?seed= (release loads one baked config).
 export function setupFromUrl(search = location.search): Setup {
   const q = new URLSearchParams(search);
   const variants: Record<string, string> = {};
@@ -96,6 +98,7 @@ export function settingChoices(path: string): string[] {
 }
 export const variantGroups = (): [string, string[]][] => [...content.groups].sort(([a], [b]) => a.localeCompare(b)).map(([g, ids]) => [g, [...ids].sort()]);
 
+// dev-only: remove bundled playtest experiments from release.
 /** The experiments shipped in packages/content/playtests (checked by `tools validate`); a bad one is skipped with a warning. */
 export const repoExperiments: Experiment[] = Object.entries(import.meta.glob('../../../packages/content/playtests/*.json', { eager: true, import: 'default' }))
   .flatMap(([file, data]) => {

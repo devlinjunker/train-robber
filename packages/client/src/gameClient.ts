@@ -187,12 +187,14 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const { sim, map, config } = opts;
   const frameTimes = new FrameTimes();
   const params = new URLSearchParams(opts.search ?? location.search);
+  // dev-only: dev flag ?runZoom=, ?runZoomRange=, ?distanceCue= (bake the decided defaults).
   const runZoomParam = Number(params.get('runZoom'));
   const runZoom = (mode: ViewMode) => clampZoom(runZoomParam > 0 ? runZoomParam : RUN_ZOOM[mode]);
   const runZoomRangeParam = params.get('runZoomRange');
   const runZoomRange = runZoomRangeParam !== null && Number(runZoomRangeParam) >= 0 ? Number(runZoomRangeParam) : RUN_ZOOM_RANGE;
   // Guards' sight cones: faint by default so you can read where they look, full with the debug
   // panel (`) or ?cones=on, hidden with ?cones=off.
+  // dev-only: dev flag one-cue toggles ?cones= ?noiseRing= ?remembers= ?jumpCue= ?roofPeek= ?lostLootText= ?rideHoofbeats= ?edgeArrows= ?boostDust= ?trainNames= ?townEta= ?summary= (bake defaults).
   const conesParam = params.get('cones');
   const conesMode: 'faint' | 'on' | 'off' = conesParam === 'on' || conesParam === 'off' ? conesParam : 'faint';
   // The footstep ring aboard; ?noiseRing=off hides it.
@@ -204,6 +206,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const jumpCueOn = params.get('jumpCue') === 'on';
   const roofPeekOn = params.get('roofPeek') === 'on';
   // C aboard: toggle crouch on each press (default), or ?crouch=hold to crouch only while C is held.
+  // dev-only: options menu ?crouch=toggle|hold.
   const crouchMode: 'toggle' | 'hold' = params.get('crouch') === 'hold' ? 'hold' : 'toggle';
   // "LOST LOOT" over your head when a good mount spills loot; ?lostLootText=off hides it.
   const lostLootTextOn = params.get('lostLootText') !== 'off';
@@ -257,12 +260,14 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   const tickRateHz = config.values.sim.tickRateHz;
 
   // Toggles; the view can start top-down with ?view=topdown.
+  // dev-only: dev flag ?view=topdown.
   let mode: ViewMode = params.get('view') === 'topdown' ? 'topdown' : 'iso';
   let zoom = DEFAULT_ZOOM;
   /** hud.stretchZoom `auto`: the zoom the view is easing to after riding into a stretch; a zoom key or the wheel drops it. */
   let autoZoomTo: number | null = null;
   // The debug panel and the minimap are alpha and debugging aids, so they start hidden
   // (Devlin, 2026-10-13): ` and M toggle them, and ?debug=on / ?minimap=on start them shown.
+  // dev-only: dev flag ?debug=on and the debug readout (`).
   let showDebug = params.get('debug') === 'on';
   let zoomLocked = false, ridingZoom = zoom;
   // camera.scoutZoomOnlyStill: while riding, the view goes no farther out than this (0: no limit).
@@ -314,6 +319,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   // Isometric scenes.
   const scenery = opts.scenery ?? null;
   // Grass and scrub land differently on every load; ?groundSeed= repeats a layout, ?groundCover=off drops it.
+  // dev-only: dev flag ?groundCover=off, ?groundSeed=.
   const groundSeed = params.get('groundCover') === 'off' ? null : Number(params.get('groundSeed')) || Math.floor(Math.random() * 2 ** 32);
   const isoWorld = createWorldScene(map, sceneContent, scenery, groundSeed, (ctx) => app.renderer.graphicsContext.updateGpuContext(ctx));
   isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
@@ -334,10 +340,12 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   topdown.addChild(topdownOverlay, topdownView.layer);
   const overlay = createScreenOverlay();
   const minimap = createMinimap(map, scenery, isoWorld.tiles);
+  // dev-only: remove ?minimap=on and the minimap from release.
   minimap.root.visible = params.get('minimap') === 'on';
   app.stage.addChild(isoWorld.root, topdown, overlay.root, minimap.root);
   const hud = createHud();
   // Placeholder sounds: countdown ticks, heat gains, the alarm sting and expiry. U or ?mute=1 mutes.
+  // dev-only: options menu ?mute=1.
   const audio = createAudioBus(window, params.get('mute') === '1');
   let lastTick: number | null = null;
   let lastClosed = new Set<string>();

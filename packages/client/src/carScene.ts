@@ -169,6 +169,7 @@ export function createCarScene(app: Application, config: ResolvedConfig, carId: 
 
   const held = new Set<string>();
   let zoom = clampZoom(Math.min(app.screen.width / ((cols + rows) * 40), 2));
+  // dev-only: remove the car viewer's movement, overlay and zoom keys with the viewer.
   addEventListener('keydown', (e) => {
     held.add(e.code);
     const digit = /^Digit([0-5])$/.exec(e.code);
