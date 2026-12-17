@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guardCount } from '@train-robber/sim';
+import { guardCount, isPractice } from '@train-robber/sim';
 import { setupFromUrl } from '../src/setup';
 
 describe('setup from the URL', () => {
@@ -16,6 +16,12 @@ describe('setup from the URL', () => {
     const { trains } = setupFromUrl('?seed=a').config.values;
     expect(trains['mail-express']!.carCount).toBe(5);
     expect(trains.blank!.carCount).toBe(5);
+  });
+  it('sets initial lifetime earned through the normal ?set= override and makes the run practice', () => {
+    const config = setupFromUrl('?set=playtest.initialLifetimeEarned=2000').config;
+    expect(config.values.playtest.initialLifetimeEarned).toBe(2000);
+    expect(isPractice(config)).toBe(true);
+    expect(isPractice(setupFromUrl('?seed=a').config)).toBe(false);
   });
 });
 

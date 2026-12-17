@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "caboose-guard",
+  "title": "A guard in the caboose",
+  "question": "One of the guards patrols the caboose 3 times in 10 (guards.cabooseChance). Riding near its rear, can you see the guard when it approaches the rear door, and does that make the platform a fair gamble?",
+  "pr": 65,
+  "base": {
+    "set": {
+      "trains.mail-express.cabooseShare": 1
+    }
+  },
+  "setups": [
+    {
+      "id": "empty",
+      "name": "Never a guard",
+      "set": {
+        "trains.mail-express.guards.cabooseChance": 0
+      }
+    },
+    {
+      "id": "some",
+      "name": "3 in 10 (default)"
+    },
+    {
+      "id": "always",
+      "name": "Always a guard",
+      "set": {
+        "trains.mail-express.guards.cabooseChance": 1
+      }
+    }
+  ],
+  "numbers": [
+    "aboard",
+    "heat",
+    "outcomes",
+    "damage",
+    "lootCarried"
+  ],
+  "status": "open"
+}

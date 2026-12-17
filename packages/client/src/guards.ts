@@ -1,7 +1,7 @@
 // Guards for the views: where each one stands in the world, which way it looks, and its sight
 // cone clipped by cells that block sight (faint by default; full with the debug overlay or ?cones=on). The sim decides what a
 // guard sees; the cone is only a picture of the same rule.
-import { carToWorld, fromTrain, guardTuning, sightRange, sightReach, toTrain, trainGrid, type CarPose, type GuardAwareness, type SimConfig } from '@train-robber/sim';
+import { carToWorld, fromTrain, guardsNearOpenings, guardTuning, lineOfSight, sightRange, sightReach, Space, spaceAt, toTrain, trainGrid, trainOpenings, worldToCar, type CarPose, type GuardAwareness, type SimConfig } from '@train-robber/sim';
 import type { GuardPose } from './interp';
 
 /** A guard placed in the world: position, unit facing and awareness. */
@@ -33,6 +33,35 @@ export function guardsInWorld(guards: readonly GuardPose[], cars: readonly CarPo
     out.push({ id: g.id, car: g.car, x: at.x, y: at.y, fx, fy, state: g.state, heard: heard(g.id), searching: searching(g.id), roof: g.roof, climb: g.climb, remembers: showMemory && g.remembers, talking: !!g.talking, ...(g.law ? { law: true } : {}) });
   }
   return out;
+}
+
+/** Guards on platforms between cars or the coupling are visible only nearby. */
+export function platformGuardIds(grid: ReturnType<typeof trainGrid>, guards: readonly GuardPose[]): Set<number> {
+  return new Set(guards.filter((g) => {
+    if (g.roof || g.climb !== null) return false;
+    const space = spaceAt(grid, toTrain(grid, g.car, g.x), g.y);
+    return space === Space.Coupling || (space === Space.Platform && ((g.x < 0 && g.car > 0) || (g.x >= (grid.carCols[g.car] ?? 0) && g.car < grid.carCols.length - 1)));
+  }).map((g) => g.id));
+}
+
+/** Platform guards are visible within `range` world tiles of the viewer. */
+export function nearbyPlatformGuardIds(platformIds: ReadonlySet<number>, guards: readonly GuardView[], viewer: { x: number; y: number } | null, range: number): Set<number> {
+  if (!viewer) return new Set();
+  const rangeSquared = range * range;
+  return new Set(guards.filter((g) => platformIds.has(g.id) && (g.x - viewer.x) ** 2 + (g.y - viewer.y) ** 2 <= rangeSquared).map((g) => g.id));
+}
+
+/** A nearby rider behind the caboose can see guards close to its rear door. */
+export function cabooseRearPeek(config: SimConfig, templates: readonly string[], caboose: string | undefined, car: CarPose, horse: { x: number; y: number }, guards: readonly { id: number; lx: number; y: number }[]): number[] {
+  const peek = config.values.boarding.doorPeek;
+  if (!caboose || templates[templates.length - 1] !== caboose || car.index !== templates.length - 1 || peek.nearOpeningTiles <= 0) return [];
+  const door = trainOpenings(config, templates).find((o) => o.car === car.index && o.side === 'rear');
+  if (!door || worldToCar(car, horse.x, horse.y).x < door.x) return [];
+  const at = carToWorld(car, door.x, door.y);
+  if (Math.hypot(at.x - horse.x, at.y - horse.y) > peek.rangeTiles) return [];
+  const grid = trainGrid(config, templates);
+  const visible = guards.filter((g) => lineOfSight(grid, door.lx, door.y, g.lx, g.y));
+  return guardsNearOpenings([door], peek.nearOpeningTiles, visible);
 }
 
 /**

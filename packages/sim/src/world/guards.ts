@@ -306,16 +306,59 @@ export function trainLadders(config: SimConfig, cars: readonly string[]): Ladder
   return out;
 }
 
+/** A ladder up a car's long side (issue #60): car `car`, side `side`, at car-frame x `x`. Only reached from the horse. */
+export interface SideLadder { car: number; side: 'left' | 'right'; end: CarEnd; x: number }
+
+const sideLadderCache = new WeakMap<object, Map<string, SideLadder[]>>();
+
+/**
+ * Every side ladder of a train: `outside.roof.sideLadder.perTrain` of them (Devlin, PR #65: one),
+ * each up one long side of a car that has end ladders (`ladderCarShare`). Its car, side, end and
+ * distance from that end come from hashes of the car list, so a train keeps its layout. None with
+ * the roof off or `boarding.targets.sideLadders` off.
+ */
+export function trainSideLadders(config: SimConfig, cars: readonly string[], trainId = cars.join(',')): SideLadder[] {
+  let byCars = sideLadderCache.get(config.values);
+  if (!byCars) { byCars = new Map(); sideLadderCache.set(config.values, byCars); }
+  const key = `${trainId}#${cars.join(',')}`;
+  const hit = byCars.get(key);
+  if (hit) return hit;
+  const rc = config.values.outside.roof;
+  const out: SideLadder[] = [];
+  if (rc.enabled && config.values.boarding.targets.sideLadders) {
+    const g = trainGrid(config, cars);
+    const withLadders = ladderCars(key, cars.length, rc.ladderCarShare);
+    const spots: { car: number; side: 'left' | 'right'; h: number }[] = [];
+    for (const k of withLadders) for (const side of ['left', 'right'] as const) spots.push({ car: k, side, h: hashOf(`${key}#side#${k}#${side}`) });
+    spots.sort((a, b) => a.h - b.h || a.car - b.car || (a.side < b.side ? -1 : 1));
+    for (const s of spots.slice(0, rc.sideLadder.perTrain).sort((a, b) => a.car - b.car || (a.side < b.side ? -1 : 1))) {
+      const cols = g.carCols[s.car]!;
+      const endHash = hashOf(`${key}#side-end#${s.car}#${s.side}`);
+      const end = rc.sideLadder.end === 'either' ? (endHash % 2 === 0 ? 'front' : 'rear') : rc.sideLadder.end;
+      const distance = rc.sideLadder.fromEndTiles;
+      const from = Array.isArray(distance)
+        ? distance[0] + (hashOf(`${key}#side-distance#${s.car}#${s.side}`) / 0xffffffff) * (distance[1] - distance[0])
+        : distance;
+      const clamped = Math.min(from, cols / 2);
+      out.push({ car: s.car, side: s.side, end, x: end === 'rear' ? cols - clamped : clamped });
+    }
+  }
+  byCars.set(key, out);
+  return out;
+}
+
+/** FNV-1a of a string: a fixed pick that needs no random stream. */
+function hashOf(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+  return h;
+}
+
 /** The cars of a train (by index) that get ladders: `share` of `n`, at least one, picked by a hash of the car list. */
 function ladderCars(key: string, n: number, share: number): Set<number> {
   const count = Math.max(1, Math.min(n, Math.round(n * share)));
   if (count >= n) return new Set(Array.from({ length: n }, (_, k) => k));
-  const score = (k: number) => {
-    let h = 2166136261;
-    const s = `${key}#${k}`;
-    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
-    return h;
-  };
+  const score = (k: number) => hashOf(`${key}#${k}`);
   return new Set(Array.from({ length: n }, (_, k) => k).sort((a, b) => score(a) - score(b) || a - b).slice(0, count));
 }
 
@@ -509,13 +552,18 @@ export function isSearching(g: GuardState, config: SimConfig): boolean {
 /** Place the train's guards for a run: `guardCount` of the layouts' spawns, picked from the `gen` stream. */
 export function generateGuards(state: GameState, config: SimConfig, train: TrainState): GuardState[] {
   const catalog = carCatalog(config);
-  const guarded = train.cars.filter((id) => carTemplate(catalog, id).guardSpawns.length > 0).length;
+  const def = config.values.trains[train.type];
+  // The caboose (the train's last car, when it is its caboose) is kept apart: it never adds to perCar,
+  // and its spawns only take a guard with `guards.cabooseChance` (Devlin PR #65).
+  const cabooseAt = def?.caboose && train.cars[train.cars.length - 1] === def.caboose ? train.cars.length - 1 : -1;
+  const guarded = train.cars.filter((id, car) => car !== cabooseAt && carTemplate(catalog, id).guardSpawns.length > 0).length;
   // G8: the day's last train carries `day.lastTrain.extraGuards` more.
   const extra = train.lastTrain ? config.values.day.lastTrain.extraGuards : 0;
   const n = guardCount(config, train.type, runWantedLevel(state, config), guarded) + extra;
   if (n <= 0) return [];
-  const spawns: { car: number; spawn: ReturnType<typeof carTemplate>['guardSpawns'][number] }[] = [];
-  train.cars.forEach((id, car) => { for (const spawn of carTemplate(catalog, id).guardSpawns) spawns.push({ car, spawn }); });
+  type Spawn = { car: number; spawn: ReturnType<typeof carTemplate>['guardSpawns'][number] };
+  const spawns: Spawn[] = [], cabooseSpawns: Spawn[] = [];
+  train.cars.forEach((id, car) => { for (const spawn of carTemplate(catalog, id).guardSpawns) (car === cabooseAt ? cabooseSpawns : spawns).push({ car, spawn }); });
   // A partial shuffle picks which spawns get a guard; ids then follow train order.
   const order = spawns.map((_, i) => i);
   const take = Math.min(n, order.length);
@@ -523,9 +571,15 @@ export function generateGuards(state: GameState, config: SimConfig, train: Train
     const j = i + nextInt(state.rng, GEN, order.length - i);
     [order[i], order[j]] = [order[j]!, order[i]!];
   }
-  const picked = order.slice(0, take).sort((a, b) => a - b);
-  const guards = picked.map((si, id) => {
-    const { car, spawn } = spawns[si]!;
+  let chosen = order.slice(0, take).sort((a, b) => a - b).map((i) => spawns[i]!);
+  // Sometimes one of them stands in the caboose instead: the last one picked moves there.
+  const chance = def?.guards?.cabooseChance ?? 0;
+  if (cabooseSpawns.length && chance > 0 && nextInt(state.rng, GEN, 1_000_000) < chance * 1_000_000) {
+    const at = cabooseSpawns[nextInt(state.rng, GEN, cabooseSpawns.length)]!;
+    // With fewer spawns than guards it is an extra one rather than a move.
+    chosen = chosen.length >= n ? [...chosen.slice(0, -1), at] : [...chosen, at];
+  }
+  const guards = chosen.map(({ car, spawn }, id) => {
     const [fx, fy] = FACING[spawn.facing] ?? FACING.left!;
     const x = spawn.cell[0] + 0.5, y = spawn.cell[1] + 0.5;
     const route = spawn.patrol ? config.values.carTemplates[train.cars[car]!]?.patrols[spawn.patrol] : undefined;
@@ -557,7 +611,8 @@ export function generateGuards(state: GameState, config: SimConfig, train: Train
 function assignRounds(state: GameState, config: SimConfig, train: TrainState, guards: GuardState[]): void {
   const r = { ...config.values.ai.rounds, ...config.values.trains[train.type]?.guards?.rounds };
   const chance = (p: number) => p >= 1 || (p > 0 && nextInt(state.rng, GEN, 1000) < p * 1000);
-  const patrolling = guards.filter((g) => g.patrol);
+  const caboose = config.values.trains[train.type]?.caboose;
+  const patrolling = guards.filter((g) => g.patrol && !(caboose && train.cars[g.post.car] === caboose && g.post.car === train.cars.length - 1));
   if (patrolling.length === 0 || (r.share <= 0 && r.walkerChance <= 0)) return;
   const grid = trainGrid(config, train.cars);
   const give = (g: GuardState, reach: number) => giveRounds(config, grid, train, g, reach);
@@ -598,7 +653,8 @@ export function heatRoundsSystem(config: SimConfig, train: TrainState, grid: Ret
   if (bonus <= 0) return;
   const r = { ...config.values.ai.rounds, ...config.values.trains[train.type]?.guards?.rounds };
   if (r.reachCars <= 0) return;
-  const patrolling = guards.filter((g) => g.patrol && !g.walker);
+  const caboose = config.values.trains[train.type]?.caboose;
+  const patrolling = guards.filter((g) => g.patrol && !g.walker && !(caboose && train.cars[g.post.car] === caboose && g.post.car === train.cars.length - 1));
   const want = Math.round(patrolling.length * Math.min(1, r.share + bonus));
   let on = patrolling.filter((g) => g.rounds).length;
   for (const g of patrolling) {
@@ -1115,15 +1171,19 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
   const m: MoveCtx = { ctx, grid, ladders, turn };
   heatRoundsSystem(config, train, grid, run.guards, run.heat);
   // The one player in phase 2, when aboard this train.
-  let target: (SightTarget & { p: PlayerState; noise: number; air: boolean }) | null = null;
+  let target: (SightTarget & { p: PlayerState; noise: number; air: boolean; high: boolean }) | null = null;
   if (run.phase === 'aboard' || run.phase === 'extracting') {
     for (const p of state.players) {
       const f = parseCarFrame(p.placement.frame);
       if (!f || f.trainId !== train.id || !run.players[p.id]) continue;
       const lx = toTrain(grid, f.car, p.placement.x);
       const rp = run.players[p.id]!;
+      // More than `climbSafeShare` of the way up a ladder, a guard at its foot cannot reach you (Devlin, PR #65).
+      const c = rp.climb, climbTicks = Math.max(1, config.values.outside.roof.climbTicks);
+      const up = c ? (c.to === 'roof' ? 1 - c.ticks / climbTicks : c.ticks / climbTicks) : 0;
       target = {
         p, lx, y: p.placement.y, roof: p.placement.layer === 'roof', car: f.car, x: p.placement.x, crouched: rp.crouched, air: rp.air !== null,
+        high: c !== null && up > config.values.outside.roof.climbSafeShare,
         noise: noiseRadius(config, grid, p, lx, rp.crouched, burstNoiseTiles(state, config, rp), rp.stumbleTicks > 0, rp.thudTicks > 0, rp.air !== null),
       };
       break;
@@ -1186,7 +1246,7 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
     const searching = isSearching(g, config);
 
     // Action. A guard never walks into the player: a step that ends closer than two walker radii is undone.
-    const fromX = w.lx, fromY = w.y;
+    const fromX = w.lx, fromY = w.y, fromRoof = g.roof;
     const known = g.lastKnown ? { lx: toTrain(grid, g.lastKnown.car, g.lastKnown.x), y: g.lastKnown.y, roof: g.lastKnown.roof } : null;
     if (g.jump) {
       // In the air over the gap: then on the next roof, or short on the platform.
@@ -1234,7 +1294,8 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
     }
     if (g.state !== 'unaware' && g.talk) { g.talk = null; g.talkCooldownTicks = ai.talk.cooldownTicks; }
     if (g.talkCooldownTicks > 0 && !g.talk) g.talkCooldownTicks -= 1;
-    if (target && target.roof === g.roof) {
+    // Not after stepping off a ladder: going back would leave it at the other level's spot (bots seed 791).
+    if (target && target.roof === g.roof && g.roof === fromRoof) {
       const dx = target.lx - w.lx, dy = target.y - w.y, ox = target.lx - fromX, oy = target.y - fromY;
       const d2 = dx * dx + dy * dy;
       if (d2 < GUARD_GAP * GUARD_GAP && d2 < ox * ox + oy * oy) { w.lx = fromX; w.y = fromY; }
@@ -1244,7 +1305,7 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
     const at = g.roof ? { car: roofCarAt(grid, w.lx) >= 0 ? roofCarAt(grid, w.lx) : g.car, x: 0 } : fromTrain(grid, w.lx);
     if (g.roof) at.x = w.lx - grid.offsets[at.car]!;
     g.car = at.car; g.x = at.x; g.y = w.y; g.fx = w.fx; g.fy = w.fy;
-    if (!caught && target && g.state === 'alert' && !searching && ai.guardCatch === 'thrown-off' && !g.climb && !g.slip && !g.jump && g.roof === target.roof && !target.air) {
+    if (!caught && target && g.state === 'alert' && !searching && ai.guardCatch === 'thrown-off' && !g.climb && !g.slip && !g.jump && g.roof === target.roof && !target.air && !(target.high && !g.roof)) {
       const dx = target.lx - w.lx, dy = target.y - w.y;
       if (dx * dx + dy * dy <= ai.catchRangeTiles * ai.catchRangeTiles) caught = { guard: g, player: target.p };
     }
