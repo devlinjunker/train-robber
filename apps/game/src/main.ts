@@ -85,7 +85,9 @@ async function boot() {
   // Practice (wanted.forceLevel) never touches the life. With permadeath the outlaw's life is played
   // on its own seed (a ?seed= in the URL still wins), and a reload resumes their day (life.resumeOnReload).
   const lifeCfg = config.values.life;
-  const practice = config.values.wanted.forceLevel != null;
+  // dev-only: Dev flag. ?set=playtest.initialLifetimeEarned starts a practice life with that much earned (PR #65).
+  const initialLifetimeEarned = config.values.playtest.initialLifetimeEarned;
+  const practice = config.values.wanted.forceLevel != null || initialLifetimeEarned !== null;
   const lifeMatters = lifeCfg.mode === 'permadeath' && !practice;
   const urlSeed = new URLSearchParams(location.search).get('seed') || null;
   const seed = !urlSeed && lifeMatters ? save.life.seed : setup.seed;
@@ -102,9 +104,12 @@ async function boot() {
   const tickRateHz = config.values.sim.tickRateHz;
   const STEP_MS = 1000 / tickRateHz;
   const startedAt = new Date().toISOString();
+  const persistentAtStart = initialLifetimeEarned === null
+    ? { ...save.persistent, lifeEarnedAtStart: save.life.earnedAtStart }
+    : { ...save.persistent, lifetimeEarned: initialLifetimeEarned, lifeEarnedAtStart: 0 };
   const header: RunHeader = {
     gameVersion: pkg.version, configHash: config.hash, preset: config.preset, variants: config.variants, overrides: config.overrides,
-    seed, mapId: map.id, mapHash: mapHash(map), tickRateHz, playerIds: [1], persistentAtStart: { ...save.persistent }, ...(dayAtStart ? { dayAtStart: { ...dayAtStart } } : {}), startedAt,
+    seed, mapId: map.id, mapHash: mapHash(map), tickRateHz, playerIds: [1], persistentAtStart, ...(dayAtStart ? { dayAtStart: { ...dayAtStart } } : {}), startedAt,
     config: config.values, url: location.search, ...(tag.exp ? { exp: tag.exp } : {}), ...(tag.setup ? { setup: tag.setup } : {}), ...(tag.pr ? { pr: tag.pr } : {}),
   };
   const session = `${startedAt}-${Math.random().toString(36).slice(2, 8)}`;

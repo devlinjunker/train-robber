@@ -85,6 +85,40 @@ export const GameSchema = z.object({
       /** How far in from the door a good landing staggers you. */
       goodStumbleInTiles: z.number().min(0),
     }).strict(),
+    /**
+     * Where a jump from the horse can land (issue #60): side doors; end platforms (`caboose` is only
+     * the caboose's rear platform, when the train has one, Devlin PR #65; `train-end` the last car's
+     * rear platform whatever it is; `all` every platform but the engine's front); and the
+     * side ladders up to the roof (`outside.roof.sideLadder`, needs the roof on). The jump goes to the
+     * nearest one on the side you ride. A side ladder only takes the perfect zone with `ladderPerfectOnly`.
+     */
+    targets: z.object({
+      /** Side doors take a jump (off: only the platform and ladder). */
+      doors: z.boolean(),
+      /** Which end platforms take a jump: `caboose`, `train-end`, `all` or `none`. */
+      platforms: z.enum(['none', 'caboose', 'train-end', 'all']),
+      /** The side ladder takes a jump. */
+      sideLadders: z.boolean(),
+    }).strict(),
+    /** A jump at a side ladder only lands in the meter's perfect zone (off: the door meter). */
+    ladderPerfectOnly: z.boolean(),
+    /**
+     * Riding beside the train you committed to, you see the guards inside a car who stand in a cone
+     * through a side door within `rangeTiles` of the horse: `coneHalfAngleDeg` either side of
+     * straight in, up to `sightTiles` deep, with nothing in between. Client only.
+     */
+    doorPeek: z.object({
+      /** See guards through a door while riding beside the train. */
+      enabled: z.boolean(),
+      /** How close to a door the horse must be. */
+      rangeTiles: positive,
+      /** How wide the cone through the door is, each side of straight in. */
+      coneHalfAngleDeg: z.number().gt(0).max(90),
+      /** How deep into the car the cone reaches. */
+      sightTiles: positive,
+      /** A guard within this many tiles of a side door on your side shows while you ride beside the train (0: off). */
+      nearOpeningTiles: z.number().min(0),
+    }).strict(),
   }).strict(),
   health: z.object({
     /** Full health; damage values elsewhere are fractions of this. */
@@ -222,6 +256,9 @@ export const GameSchema = z.object({
     quickRetryGapTiles: positive,
     /** H raises heat by this much (cause `debug`), so the heat meter and drain can be playtested before loot and guards; 0 turns it off. */
     debugHeatStep: z.number().min(0),
+    // dev-only: Dev flag. Playtest knob for the early-caboose odds (PR #65); drop from release presets.
+    /** Initial lifetime earned for playtests; non-null runs are practice and do not save. */
+    initialLifetimeEarned: z.number().int().min(0).nullable(),
     /**
      * Test setup for being seen from outside (Devlin, PR #36 playtest): the first guard stands on the
      * left ledge of its car and the second on that car's rear platform, both on watch. Preset `roof-edge-test`.
@@ -456,6 +493,20 @@ export const GameSchema = z.object({
     layouts: z.array(z.string()).min(1).optional(),
     /** Template of the last car, if any. */
     caboose: z.string().optional(),
+    /** The share of newly spawned trains with a caboose; fixed for each train. Always when absent. */
+    cabooseShare: fraction.optional(),
+    /**
+     * Cabooses are common early on and rarer as the outlaw grows (Devlin, PR #74 playtest): with no
+     * loot earned yet the share is `share`, falling in a straight line to `cabooseShare` at `untilEarned`
+     * dollars earned this life (lifetime earned since `lifeEarnedAtStart`: the host sets it from the
+     * life record and the sim resets it when a life ends; Devlin 2026-12-16).
+     */
+    cabooseEarly: z.object({
+      /** The caboose share with nothing earned yet. */
+      share: fraction,
+      /** Dollars earned by which the share has fallen to `cabooseShare`. */
+      untilEarned: positive,
+    }).strict().optional(),
     /**
      * After picking layouts, make sure the train can be boarded: `both` swaps in layouts until each
      * side has at least one side door, `one` until any side has one, `off` leaves the picks alone.
@@ -481,6 +532,11 @@ export const GameSchema = z.object({
       perCar: z.number().min(0).optional(),
       /** Extra guards on this train per wanted level, rounded, on top of `wanted.guardBonus` (phase 2 M5). */
       perWantedLevel: z.number().min(0).optional(),
+      /**
+       * The chance one of the train's guards stands in the caboose instead (Devlin PR #65: "guards in the
+       * caboose sometimes"). Caboose guard spawns are only used this way, and the caboose never adds to `perCar`.
+       */
+      cabooseChance: fraction.optional(),
       /** This train type's own mix of guards walking between cars, over `ai.rounds` (any of the three). */
       rounds: z.object({
         /** Share of patrolling guards that walk rounds to the next cars. */
@@ -990,6 +1046,25 @@ export const GameSchema = z.object({
       ladderReachTiles: positive,
       /** How long a climb up or down takes, for the player and for guards. */
       climbSec: z.number().min(0),
+      /**
+       * `perTrain` ladders up the long sides of the cars that have end ladders. The train id and car
+       * list pick the car, side, end and (when ranged) distance from that end. Reached by jumping
+       * from the horse (`boarding.targets.sideLadders`) or with E from the ledge beside it; it climbs
+       * to the roof in `climbSec` (issue #60, PR #65).
+       */
+      sideLadder: z.object({
+        /** The car end the side ladder is measured from (`either` picks one for each train). */
+        end: z.enum(['front', 'rear', 'either']),
+        /** How far in from that end it stands, or [min, max] tiles for a deterministic per-train pick. */
+        fromEndTiles: z.union([
+          z.number().min(0.5),
+          z.tuple([z.number().min(0.5), z.number().min(0.5)]).refine(([min, max]) => min <= max, { message: 'minimum must not be above maximum' }),
+        ]),
+        /** How many side ladders a train has. */
+        perTrain: z.number().int().min(0),
+      }).strict(),
+      /** Climbing, more than this share of the way up a ladder you are out of reach of a guard at its foot (Devlin, PR #65). */
+      climbSafeShare: z.number().min(0).max(1),
       /** Top speed on a roof, running; walking is half, crouched is this times player.crouch.speedScale (inside: 8 running). */
       speedTilesPerSec: positive,
       /** Footsteps on a roof carry this far to a guard in the car below or on a roof: walking, running, crouched; and the thud of a jump's landing for landSec. */

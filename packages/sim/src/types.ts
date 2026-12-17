@@ -149,7 +149,8 @@ export type SimEvent =
   | { type: 'TrainSwitched'; tick: number; player: PlayerId; from: string; to: string }
   | { type: 'CommandRejected'; tick: number; player: PlayerId; command: Command['type']; reason: RejectReason }
   /** `meter` is the sampled position, 0 to 1. */
-  | { type: 'BoardingAttempt'; tick: number; player: PlayerId; result: BoardingResult; attempt: number; meter: number }
+  /** `target` is where the jump went (absent in logs from before issue #60: a door). */
+  | { type: 'BoardingAttempt'; tick: number; player: PlayerId; result: BoardingResult; attempt: number; meter: number; target?: BoardingTargetKind }
   | { type: 'DamageDealt'; tick: number; target: PlayerId; amount: number; health: number; cause: 'boarding' | 'mount' }
   /** An alert guard caught the player (guardCatch `thrown-off`): the failed-boarding damage. */
   | { type: 'DamageDealt'; tick: number; target: PlayerId; amount: number; health: number; cause: 'thrownOff' }
@@ -266,7 +267,7 @@ export type SimEvent =
   | { type: 'FellOff'; tick: number; player: PlayerId; car: number; cause: FallCause }
   /** The player finished climbing a ladder of car `car`'s `end`, onto its roof or down to its platform (sneaking PR 3). */
   /** Up or down a ladder at a car end, or through a roof hatch (`end: 'hatch'`, core loop PR). */
-  | { type: 'Climbed'; tick: number; player: PlayerId; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck' }
+  | { type: 'Climbed'; tick: number; player: PlayerId; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck'; side?: 'left' | 'right' }
   /** G: a rock thrown to distract the guards (core loop PR); `heard` guards turned to check where it landed (car frame). */
   | { type: 'DistractionThrown'; tick: number; player: PlayerId; car: number; x: number; y: number; heard: number; left: number }
   /** Space on a roof: a jump of `distanceTiles` (speed x air time plus the push) from car `car`'s roof. */
@@ -310,6 +311,9 @@ export type GuardAwareness = 'unaware' | 'suspicious' | 'alert';
 export type FallCause = 'rock' | 'jump' | 'slip';
 /** A car's front or rear end, where its end platform and ladder are. */
 export type CarEnd = 'front' | 'rear';
+
+/** Where a jump from the horse lands: a side door, an end platform, or a side ladder up to the roof (issue #60). */
+export type BoardingTargetKind = 'door' | 'platform' | 'ladder';
 
 /**
  * A guard aboard the committed train (phase 2 M3: perception, no combat). Positions are in its
@@ -398,7 +402,17 @@ export interface GuardSearch {
   done: boolean;
 }
 
-export interface PersistentState { wantedLevel: number; bank: number; lifetimeEarned: number }
+export interface PersistentState {
+  wantedLevel: number;
+  bank: number;
+  lifetimeEarned: number;
+  /**
+   * `lifetimeEarned` when the current outlaw's life began: the host sets it from the life record at
+   * the start, and the sim sets it when a life ends. Absent, the whole save counts as one life. Cash earned this life is the difference (Devlin,
+   * 2026-12-16: cabooses get rarer with it).
+   */
+  lifeEarnedAtStart?: number;
+}
 
 /** Where a player's day stands, so a host can carry it across a page reload (`life.resumeOnReload`). */
 /** `stash` (camping doc): the loot waiting at camp to bank on the stage home, so a reload keeps it. */
@@ -428,8 +442,11 @@ export interface PlayerRunState {
   searchLatched: boolean;
   /** Crouching aboard (C): slower, quieter, hidden behind cover. Cleared on leaving the train. */
   crouched: boolean;
-  /** Climbing a ladder of car `car`'s `end` (sneaking PR 3), or its roof hatch (`end: 'hatch'`): ticks left, then on the roof (`to: 'roof'`) or the deck. */
-  climb: { ticks: number; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck' } | null;
+  /**
+   * Climbing a ladder of car `car`'s `end` (sneaking PR 3), or its roof hatch (`end: 'hatch'`): ticks left, then on the roof (`to: 'roof'`)
+   * or the deck. With `side`, it is that side's ladder up the car's long wall (`outside.roof.sideLadder`): always up, to the roof.
+   */
+  climb: { ticks: number; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck'; side?: 'left' | 'right' } | null;
   /** Distraction rocks thrown this run (G, `verbs.throw.perRun` each run). */
   throwsUsed: number;
   /** Ticks left of the noise of a whistle for the horse (`ai.noise.whistleRadiusTiles`). */
@@ -663,7 +680,7 @@ export interface TrainState {
   /**
    * Car template ids, engine first. Picked from the train type's layouts by the seed and the next
    * run number, so the train a run commits to has the layouts of that run's seed; re-picked for
-   * every free train when a run ends.
+   * every free train when a run ends, except that caboose presence stays fixed for the train.
    */
   cars: string[];
   /** Set by a cash-out: no commit or switch to this train until `untilTick` (null: never). */
@@ -711,6 +728,9 @@ export interface SimConfig {
       meter: { sweepPeriodTicks: number; matchedSweepPeriodTicks: number; zoneWidths: readonly [number, number] };
       failure: { stunTicks: number; damageFraction: number; horseSpeedScale: number };
       landing: { stumbleTicks: number; stumbleSpeedScale: number; goodStumbleInTiles: number };
+      targets: { doors: boolean; platforms: 'none' | 'caboose' | 'train-end' | 'all'; sideLadders: boolean };
+      ladderPerfectOnly: boolean;
+      doorPeek: { enabled: boolean; rangeTiles: number; coneHalfAngleDeg: number; coneCos: number; sightTiles: number; nearOpeningTiles: number };
     };
     /** `scope`: `day` keeps one health bar until you die, `run` refills it at every commit. */
     health: { max: number; scope: 'day' | 'run' };
@@ -730,8 +750,8 @@ export interface SimConfig {
      * scope only), only from `offRunMinImpactTilesPerSec`, with no scrapes.
      */
     collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number; obstacleCanKill: boolean };
-    // dev-only: the whole `playtest` block is off in release (quick retry, debug heat, End day key, edge guards, start aboard).
-    playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; edgeGuards: boolean; endDayKey: boolean; startAboard: boolean };
+    // dev-only: dev flag the `playtest` block, including initialLifetimeEarned.
+    playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; initialLifetimeEarned: number | null; edgeGuards: boolean; endDayKey: boolean; startAboard: boolean };
     /** The whistle, the riderless horse and the mount jump (U4, G3, G11, G12, G14, G15, G24). */
     extraction: {
       /** Arrival delay range, seconds; the horse starts delay x (horse.maxSpeed - train speed) behind the last car. */
@@ -935,6 +955,8 @@ export interface RoofConfig {
   ladderRow: number;
   ladderReachTiles: number;
   climbTicks: number;
+  sideLadder: { end: CarEnd | 'either'; fromEndTiles: number | readonly [number, number]; perTrain: number };
+  climbSafeShare: number;
   speedTilesPerTick: number;
   noise: { walkRadiusTiles: number; runRadiusTiles: number; crouchRadiusTiles: number; landRadiusTiles: number; landTicks: number };
   edgeSeenTiles: number;
@@ -958,6 +980,10 @@ export interface TrainDef {
   carCount: number;
   layouts?: readonly string[];
   caboose?: string;
+  /** The share of newly spawned trains with a caboose; always when absent. */
+  cabooseShare?: number;
+  /** The caboose share with nothing earned, falling to `cabooseShare` at `untilEarned` dollars earned. */
+  cabooseEarly?: { share: number; untilEarned: number };
   requireSideDoors: 'both' | 'one' | 'off';
   /** At most this many of the train's cars get side doors (the long-train preset sets 2). */
   maxSideDoorCars?: number;
@@ -965,7 +991,7 @@ export interface TrainDef {
   countdown: { baseSec: number };
   loot?: { table: string; density: number };
   /** Guards placed on the layouts' guard spawns at commit: `base`, plus the wanted level bonus from M5. */
-  guards?: { base?: number; perCar?: number; perWantedLevel?: number; rounds?: Partial<RoundsConfig> };
+  guards?: { base?: number; perCar?: number; perWantedLevel?: number; rounds?: Partial<RoundsConfig>; cabooseChance?: number };
   verbs: readonly string[];
 }
 

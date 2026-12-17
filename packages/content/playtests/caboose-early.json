@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "caboose-early",
+  "title": "Cabooses early in a life",
+  "question": "From the PR #74 playtest: with nothing earned yet, 8 trains in 10 have a caboose, falling to 1 in 5 by $2,000 earned (earned this life, so a new outlaw starts with cabooses common again). Does a fresh outlaw get a fair way aboard, and does it still feel earned later?",
+  "pr": 65,
+  "setups": [
+    {
+      "id": "boost",
+      "name": "Common early (default)"
+    },
+    {
+      "id": "flat",
+      "name": "Always 1 in 5",
+      "set": {
+        "trains.mail-express.cabooseEarly.share": 0.2
+      }
+    }
+  ],
+  "numbers": [
+    "aboard",
+    "toBoard",
+    "jumps",
+    "outcomes",
+    "lootCarried"
+  ],
+  "status": "open"
+}

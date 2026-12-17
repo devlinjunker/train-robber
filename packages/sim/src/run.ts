@@ -5,10 +5,10 @@ import { applyOutcome, decayWanted, isPractice, lootMultiplier, runWantedLevel }
 import { bankSaddlebag, campStashes, emptySaddlebag, loseSaddlebag, riderPos, spillSaddlebag, stageTown, stash, stashSaddlebag } from './rules/bank';
 import { isNight } from './rules/day';
 import { countdownExpired, HEAT_SOURCES, heatRollChance, heatRollValue, lineClock, lineClockSec, raiseHeat, raiseHeatFor, runCountdownSec } from './rules/heat';
-import type { Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, TicketRejection, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
-import { advanceMeter, boardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
+import type { BoardingTargetKind, Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, TicketRejection, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
+import { advanceMeter, boardingCheck, targetZoneWidths, type BoardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
 import { HORSE_RADIUS, type Impact } from './world/riding';
-import { Space, toTrain, trainGrid } from './world/guards';
+import { Space, toTrain, trainGrid, trainSideLadders } from './world/guards';
 import { isSolid, Terrain, terrainAt } from './world/map';
 import { carCatalog, carEntryPoints, carTemplate, type Side } from './world/cars';
 import { generateLoot, repickFreeTrains } from './world/generate';
@@ -341,7 +341,8 @@ const permadeath = (ctx: RunCtx): boolean => ctx.config.values.life.mode === 'pe
 function endLife(ctx: RunCtx, p: PlayerState, cause: 'died' | 'rodeOff', ticket?: string): void {
   const { state } = ctx;
   ctx.emit({ type: 'LifeEnded', tick: state.tick, player: p.id, cause, days: p.day, persistent: { ...state.persistent }, ...(ticket ? { ticket } : {}) });
-  state.persistent = { ...state.persistent, wantedLevel: 0, bank: 0 };
+  // The next life's earnings count from here (`cabooseEarly`, Devlin 2026-12-16).
+  state.persistent = { ...state.persistent, wantedLevel: 0, bank: 0, lifeEarnedAtStart: state.persistent.lifetimeEarned };
   p.saddlebag = emptySaddlebag();
   p.stash = emptySaddlebag();
   p.campedAt = null;
@@ -617,19 +618,16 @@ export function boardingSystem(ctx: RunCtx, jumps: ReadonlySet<PlayerId>): void 
     if (run.phase === 'aboard' || run.phase === 'extracting') continue;
     if (run.phase !== 'approach') { if (jumped) reject(ctx, p.id, 'jump', 'aboard'); continue; }
 
-    // A shut train (thrown off with `cashOut.closeDoorsOnThrownOff`) cannot be boarded: the meter parks.
-    if (doorsClosed(state, state.world.trains.find((t) => t.id === run.trainId)!)) {
-      if (jumped) reject(ctx, p.id, 'jump', 'doors closed');
-      advanceMeter(rp.meter, 'too far', b.meter);
-      continue;
-    }
+    // A shut train (thrown off with `cashOut.closeDoorsOnThrownOff`) cannot be boarded at its doors;
+    // its platforms and side ladders still can (issue #60), so with none of those in range the meter parks.
+    const shut = doorsClosed(state, state.world.trains.find((t) => t.id === run.trainId)!);
     const check = boardingCheck(state, map, config, run.trainId, h);
     if (jumped) {
       // In range is enough to try; a speed mismatch only means the faster meter.
       if (check.state === 'too far') {
-        reject(ctx, p.id, 'jump', 'too far');
+        reject(ctx, p.id, 'jump', shut ? 'doors closed' : 'too far');
       } else {
-        resolveJump(ctx, p, h, check.car!, check.entry!);
+        resolveJump(ctx, p, h, check);
         continue;
       }
     }
@@ -638,19 +636,20 @@ export function boardingSystem(ctx: RunCtx, jumps: ReadonlySet<PlayerId>): void 
   }
 }
 
-function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, car: number, entry: string): void {
+function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, check: BoardingCheck): void {
+  const car = check.car!, entry = check.entry!, target = check.target!;
   const { state, config } = ctx;
   const run = state.run!;
   const rp = run.players[p.id]!;
   const b = config.values.boarding;
   rp.boardingAttempts += 1;
-  const { result, position } = meterResult(rp.meter, b.meter.zoneWidths);
+  const { result, position } = meterResult(rp.meter, targetZoneWidths(config, target));
   setPhase(ctx, p.id, 'boarding');
-  ctx.emit({ type: 'BoardingAttempt', tick: state.tick, player: p.id, result, attempt: rp.boardingAttempts, meter: position });
+  ctx.emit({ type: 'BoardingAttempt', tick: state.tick, player: p.id, result, attempt: rp.boardingAttempts, meter: position, target });
   // The jump has resolved, so the next attempt gets new zones.
   rollMeterZones(state, rp.meter, b.meter.zoneWidths);
   rp.meter.phase = 0;
-  if (result !== 'fail') { landAboard(ctx, p, car, entry, result); return; }
+  if (result !== 'fail') { landAboard(ctx, p, car, entry, result, target, check.land ?? undefined); return; }
   // Thrown clear: the horse is stunned at reduced speed while the train pulls ahead.
   h.stunTicks = b.failure.stunTicks;
   h.speed *= b.failure.horseSpeedScale;
@@ -663,17 +662,27 @@ function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, car: number, en
 }
 
 /** A landed jump: into the car at `entry`, staggering in after a good landing, and the run goes `aboard`. */
-function landAboard(ctx: RunCtx, p: PlayerState, car: number, entry: string, result: 'perfect' | 'good'): void {
+function landAboard(ctx: RunCtx, p: PlayerState, car: number, entry: string, result: 'perfect' | 'good', target: BoardingTargetKind = 'door', land?: { x: number; y: number }): void {
   const { state, config } = ctx;
   const run = state.run!;
   const rp = run.players[p.id]!;
   const b = config.values.boarding;
-  ctx.world.enterTrain(state, p.id, { trainId: run.trainId, car, entry });
+  // A door lands in its doorway; a platform or a side ladder where the target says (issue #60).
+  ctx.world.enterTrain(state, p.id, { trainId: run.trainId, car, entry, at: target === 'door' ? undefined : land });
   rp.stumbleTicks = result === 'good' ? b.landing.stumbleTicks : 0;
-  // A perfect landing stays in the doorway; a good one staggers in, into the open.
-  if (result === 'good') stumbleIn(state, config, p, b.landing.goodStumbleInTiles);
+  // A perfect landing stays in the doorway; a good one staggers in, into the open. On a ladder
+  // there is nowhere to stagger: a good grab only makes the stumble's noise.
+  if (result === 'good' && target !== 'ladder') stumbleIn(state, config, p, b.landing.goodStumbleInTiles);
   rp.crouched = false;
   Object.assign(rp, freshRoofState());
+  // On a side ladder you climb straight up to the roof.
+  if (target === 'ladder') {
+    const rc = config.values.outside.roof;
+    const train = state.world.trains.find((t) => t.id === run.trainId);
+    const ladder = train && trainSideLadders(config, train.cars, train.id).find((l) => l.car === car && l.side === (entry === 'ladder-left' ? 'left' : 'right'));
+    if (!ladder) throw new Error(`side ladder target not found for car ${car}: ${entry}`);
+    rp.climb = { ticks: Math.max(1, rc.climbTicks), car, end: ladder.end, to: 'roof', side: ladder.side };
+  }
   // The riderless horse runs off for `horse.runOffSec`, then leaves the world (U4).
   run.horse = { ...freshHorseCall(), state: 'leaving', ticks: config.values.horse.runOffTicks };
   // The mount meter starts parked with fresh zones at its own widths.

@@ -46,7 +46,7 @@ describe('life', () => {
       { type: 'LifeEnded', tick, player: 1, cause: 'died', days: 3, persistent: { wantedLevel: 2, bank: 300, lifetimeEarned: 500 } },
       { type: 'DayStarted', tick, player: 1, day: 1, health: 100 },
     ]);
-    expect(S(sim).persistent).toEqual({ wantedLevel: 0, bank: 0, lifetimeEarned: 500 });
+    expect(S(sim).persistent).toEqual({ wantedLevel: 0, bank: 0, lifetimeEarned: 500, lifeEarnedAtStart: 500 });
     expect(me(sim)).toMatchObject({ day: 1, health: 100, trainsToday: 0 });
   });
 
@@ -99,6 +99,8 @@ describe('life', () => {
     expect(me(sim)).toMatchObject({ day: 1, health: 100, trainsToday: 0 });
     expect(S(sim).persistent.bank).toBe(0);
     expect(S(sim).persistent.wantedLevel).toBe(0);
+    // The new outlaw's earnings count from here, so early cabooses come back (PR #65).
+    expect(S(sim).persistent.lifeEarnedAtStart).toBe(S(sim).persistent.lifetimeEarned);
   });
 
   it('making camp on the last day of a life rides off alive, after banking the saddlebag', () => {
@@ -110,7 +112,7 @@ describe('life', () => {
     expect(ev.map((e) => e.type).filter((t) => ['LootBanked', 'PersistentChanged', 'DayEnded', 'LifeEnded', 'DayStarted'].includes(t))).toEqual(['LootBanked', 'PersistentChanged', 'DayEnded', 'LifeEnded', 'DayStarted']);
     expect(ev.find((e) => e.type === 'DayEnded')).toMatchObject({ cause: 'camp', day: 2 });
     expect(ev.find((e) => e.type === 'LifeEnded')).toMatchObject({ cause: 'rodeOff', days: 2, persistent: { bank: 420, lifetimeEarned: 620 } });
-    expect(S(sim).persistent).toEqual({ wantedLevel: 0, bank: 0, lifetimeEarned: 620 });
+    expect(S(sim).persistent).toEqual({ wantedLevel: 0, bank: 0, lifetimeEarned: 620, lifeEarnedAtStart: 620 });
     // The next outlaw starts at the spawn, not camped where the last one left.
     expect(me(sim).campedAt).toBeNull();
   });
@@ -150,7 +152,7 @@ describe('life', () => {
     ev = step(sim, { type: 'buyTicket', ticket: 'slip-away' });
     expect(ev.find((e) => e.type === 'PersistentChanged')).toMatchObject({ outcome: 'ticket', before: { bank: 300 }, after: { bank: 100, lifetimeEarned: 500 } });
     expect(ev.find((e) => e.type === 'LifeEnded')).toMatchObject({ cause: 'rodeOff', ticket: 'slip-away', persistent: { bank: 100, lifetimeEarned: 500 } });
-    expect(S(sim).persistent).toEqual({ wantedLevel: 0, bank: 0, lifetimeEarned: 500 });
+    expect(S(sim).persistent).toEqual({ wantedLevel: 0, bank: 0, lifetimeEarned: 500, lifeEarnedAtStart: 500 });
     expect(me(sim)).toMatchObject({ day: 1, campedAt: null });
   });
 

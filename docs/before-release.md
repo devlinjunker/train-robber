@@ -5,7 +5,7 @@ playtest pages and tools. Each row says what should happen to it in the full gam
 source of truth; the wiki [Playtesting](https://github.com/devlinjunker/train-robber/wiki/Playtesting)
 page points here.
 
-Audited against main at 8cf949b4, plus the open PRs listed at the end.
+Audited against main at 9ea04f95, plus the open PRs listed at the end.
 
 **Keeping this list current:** any PR that adds a debug key, URL option, preset, variant or Playtests
 page feature adds a row here in the same PR, and tags the code with a `// dev-only: <fate>` comment
@@ -70,10 +70,10 @@ All of these go away in release with one switch: the release build ignores the q
 
 | Thing | Fate |
 |---|---|
-| 30 presets in `presets/` (alpha-default, fall-test, roof-edge-test, start-aboard, train-walker, guards-home, roguelite, short-day, heat-*, wanted-*, spill-*, small-cars, long-train, ...) | **Dev flag**. Release loads one baked config: today's alpha-default becomes a `release` preset |
+| 31 presets in `presets/` (alpha-default, doors-only, fall-test, roof-edge-test, start-aboard, train-walker, guards-home, roguelite, short-day, heat-*, wanted-*, spill-*, small-cars, long-train, ...) | **Dev flag**. Release loads one baked config: today's alpha-default becomes a `release` preset |
 | 30 variant files in `variants/` | **Dev flag** |
 | Test maps (alpha-flats, rock-cut, tight-loop, ...) | **Dev flag** unless they become levels |
-| `playtest` config block (`quickRetry`, `debugHeatStep`, `endDayKey`, `edgeGuards`, `startAboard`) | **Dev flag**: all off in the release config, which already turns R, H and K off |
+| `playtest` config block (`quickRetry`, `quickRetryGapTiles`, `debugHeatStep`, `initialLifetimeEarned`, `endDayKey`, `edgeGuards`, `startAboard`) | **Dev flag**: disable the controls and practice override in the release config; `quickRetryGapTiles` is unused when retry is off |
 | `life.trainsPerDay` (stand-in day end), `life.days` (finite-life experiment), `life.seedPerLife` and `life.resumeOnReload` (A/B switches) | **Dev flag** the test choices; bake the release behavior |
 | Sim commands `debugHeat`, `endDay` | **Remove** from the release command set (or reject them unless a dev flag is on) |
 
@@ -83,14 +83,13 @@ All of these go away in release with one switch: the release build ignores the q
 |---|---|
 | playtests.html and game-page Playtests link (experiments, runs, Send to PR, Send to GitHub issue; page URL filters, view, `exp`, `xp`, `pr`) | **Remove** from the release build |
 | Notes prompt on closing the tab (leaveNotes.ts), tester name (tester.ts), run tracker, log sink, Export logs button | **Dev flag** |
-| Experiments in `content/playtests/` | **Remove** from the release bundle |
+| Experiments in `content/playtests/`, including #65's `caboose-early`, `caboose-guard`, `guards-near-openings`, `quiet-boarding` and `side-ladder-meter` | **Remove** from the release bundle |
 | `window.trainRobber` sim and config in the dev server | **Dev flag** (already dev-server-only) |
 
 ## Added by open PRs
 
 | PR | Adds | Fate |
 |---|---|---|
-| #65 quiet boarding | preset `doors-only`, 5 experiments, `playtest.initialLifetimeEarned` practice override | Dev flag |
 | #70 set pieces | experiment `line-set-pieces` | Dev flag |
 | #71 boarding plan | P drops a meet-here marker (real), Shift+P clears all markers | Keep P, **dev flag** Shift+P |
 | #99 renderer step 7 | splits the debug readout into game, view and renderer lines | Makes the readout easy to strip |
