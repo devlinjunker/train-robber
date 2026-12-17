@@ -33,7 +33,7 @@ Fates:
 | V | Isometric / top-down toggle | **Dev flag** (top-down is a testing view) |
 | L | Export logs | **Dev flag** |
 | N | Add a playtest note | **Dev flag** |
-| M | Minimap (hidden by default) | **Options menu** or decide with the HUD redesign |
+| M | Minimap (hidden by default) | **Remove** from release |
 | G | Graphics level | **Options menu** |
 | J | 30 fps frame cap when zoomed out | **Options menu** |
 | U | Mute | **Options menu** |
@@ -55,7 +55,8 @@ All of these go away in release with one switch: the release build ignores the q
 | `?car=` | Car template viewer | **Remove** from release |
 | `?replay=`, `&t=`, dropping a .commands.log | Replay viewer | **Dev flag** |
 | `?resetSave=1` | Wipe the save | **Remove** (options menu "New save" instead) |
-| `?debug=on`, `?minimap=on`, `?view=topdown` | Debug readout, minimap, top-down start | **Dev flag** |
+| `?debug=on`, `?view=topdown` | Debug readout, top-down start | **Dev flag** |
+| `?minimap=on` | Start with the minimap shown | **Remove** from release |
 | `?runZoom=`, `?runZoomRange=`, `?distanceCue=` | Commit zoom and far-side cue | **Dev flag**, bake the decided defaults |
 | `?townEta=`, `?trainNames=`, `?edgeArrows=`, `?jumpCue=`, `?roofPeek=`, `?remembers=`, `?cones=`, `?noiseRing=`, `?boostDust=`, `?lostLootText=`, `?rideHoofbeats=`, `?summary=` | Show or hide one cue each | **Dev flag**, bake the decided defaults |
 | `?crouch=toggle\|hold` | Crouch mode | **Options menu** |
@@ -72,7 +73,7 @@ All of these go away in release with one switch: the release build ignores the q
 |---|---|
 | 31 presets in `presets/` (alpha-default, doors-only, fall-test, roof-edge-test, start-aboard, train-walker, guards-home, roguelite, short-day, heat-*, wanted-*, spill-*, small-cars, long-train, ...) | **Dev flag**. Release loads one baked config: today's alpha-default becomes a `release` preset |
 | 30 variant files in `variants/` | **Dev flag** |
-| Test maps (alpha-flats, rock-cut, tight-loop, ...) | **Dev flag** unless they become levels |
+| Test maps (alpha-flats, rock-cut, tight-loop, ...) | **Dev flag**; they will not become levels |
 | `playtest` config block (`quickRetry`, `quickRetryGapTiles`, `debugHeatStep`, `initialLifetimeEarned`, `endDayKey`, `edgeGuards`, `startAboard`) | **Dev flag**: disable the controls and practice override in the release config; `quickRetryGapTiles` is unused when retry is off |
 | `life.trainsPerDay` (stand-in day end), `life.days` (finite-life experiment), `life.seedPerLife` and `life.resumeOnReload` (A/B switches) | **Dev flag** the test choices; bake the release behavior |
 | Sim commands `debugHeat`, `endDay` | **Remove** from the release command set (or reject them unless a dev flag is on) |

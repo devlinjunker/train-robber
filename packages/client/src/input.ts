@@ -17,7 +17,7 @@ export const BINDINGS: Readonly<Record<string, Action>> = {
   // Shift: the horse boost (handlingModel arcade-boost) when riding; aboard it is held to run instead.
   // C: crouch aboard. F: whistle for the horse aboard (M4), cash out on the horse mid-run.
   ShiftLeft: 'boost', ShiftRight: 'boost', KeyC: 'crouch', KeyF: 'cashOut',
-  // dev-only: dev flag V (top-down view), O (map overlay), B (boarding circles), ` (debug readout), L (export logs), N (note); options menu M (minimap).
+  // dev-only: dev flag V (top-down view), O (map overlay), B (boarding circles), ` (debug readout), L (export logs), N (note); remove M (minimap) from release.
   KeyQ: 'zoomOut', Minus: 'zoomOut', KeyZ: 'zoomIn', Equal: 'zoomIn',
   KeyV: 'toggleView', KeyO: 'toggleMapOverlay', KeyB: 'toggleZones', KeyM: 'toggleMinimap', Backquote: 'toggleDebug', KeyL: 'exportLogs', KeyN: 'addNote',
   // dev-only: dev flag H / Shift+H; options menu U (mute), G (graphics level).

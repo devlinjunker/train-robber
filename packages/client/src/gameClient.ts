@@ -340,7 +340,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   topdown.addChild(topdownOverlay, topdownView.layer);
   const overlay = createScreenOverlay();
   const minimap = createMinimap(map, scenery, isoWorld.tiles);
-  // dev-only: options menu ?minimap=on (or decide with the HUD redesign).
+  // dev-only: remove ?minimap=on and the minimap from release.
   minimap.root.visible = params.get('minimap') === 'on';
   app.stage.addChild(isoWorld.root, topdown, overlay.root, minimap.root);
   const hud = createHud();
