@@ -99,3 +99,5 @@ All of these go away in release with one switch: the release build ignores the q
 When the release build comes, one flag (for example a Vite `release` mode) turns off the URL parser,
 the dev-flag keys, the debug sim commands and the playtest pages together. Items marked dev flag stay
 available in playtest builds. Every row in the tables above on main is tagged in the code with `// dev-only:`.
+The [dev-only module splitting proposal](plans/dev-module-splitting/README.md) explores how to
+organize and enforce that boundary.
