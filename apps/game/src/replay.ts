@@ -34,7 +34,7 @@ export async function bootReplay(app: Application, source: ReplaySource): Promis
     // Retired keys and presets (M6b) load with a warning, not an error.
     warnings = [...config.warnings, ...headerWarnings(header, { config, gameVersion: pkg.version, mapHash: mapHash(map), tickRateHz: config.values.sim.tickRateHz })];
     if (!header.mapId) warnings.push(`log names no map, using ${LEGACY_MAP}`);
-    replay = createReplay(indexCommandLog(log), { config, map, seed: header.seed, playerIds: header.playerIds, persistent: header.persistentAtStart });
+    replay = createReplay(indexCommandLog(log), { config, map, seed: header.seed, playerIds: header.playerIds, persistent: header.persistentAtStart, ...(header.dayAtStart ? { dayAtStart: header.dayAtStart } : {}) });
     run(app, { name, header, replay, warnings, config, map, scenery, startTick: source.startTick });
   } catch (e) {
     showFatal(app, `Replay: ${(e as Error).message}`);
@@ -154,6 +154,7 @@ function run(app: Application, c: Ctx): void {
   speedSel.addEventListener('change', () => { setSpeed(Number(speedSel.value)); speedSel.blur(); });
   seekBar.addEventListener('input', () => seek(Number(seekBar.value)));
   seekBar.addEventListener('change', () => seekBar.blur());
+  // dev-only: dev flag replay playback, seek, speed and note shortcuts with the viewer.
   addEventListener('keydown', (e) => {
     if (e.repeat && e.code === 'Space') return;
     if (e.code === 'Space') togglePlay();

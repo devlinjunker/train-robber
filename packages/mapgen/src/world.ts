@@ -33,7 +33,32 @@ export interface WorldOpts {
 }
 
 /** A town's place: a flat clearing beside the track (towns.ts makes it a town). */
-export interface TownSpot { id: string; route: string; d: number; x: number; y: number; side: 1 | -1; radiusTiles: number }
+export interface TownSpot {
+  id: string; route: string; d: number; x: number; y: number; side: 1 | -1; radiusTiles: number;
+  /** Outskirts (`towns.outskirts`): small flat lots beside the track near the town, each a disc of `radius` round (x, y); `along` from the town's middle, `side` of the track. */
+  lots?: { x: number; y: number; radius: number; along: number; side: 1 | -1 }[];
+  /** Dirt roads (PR #92) from the outskirts lots in toward the town, each a line of points; ground within `ROAD_HALF` of them is cleared. */
+  roads?: { x: number; y: number }[][];
+  /** How far from (x, y) anything of the town reaches: lots and roads included (skips far tiles fast). */
+  reachTiles?: number;
+}
+
+/** Ground within this of a road is cleared flat and open (Devlin, PR #92): the road is drawn ~1.3 tiles to each side, so this leaves room to ride beside it, clear of rocks, trees and the first rise of a hill. */
+export const ROAD_HALF = 4;
+/** How far out from the track a road runs beside it: clear of the cars, short of the outskirts lots. */
+const ROAD_LANE_TILES = 6.5;
+/** Points along a road beside the track, tiles apart, so it follows the bends. */
+const ROAD_STEP_TILES = 8;
+/** A spur stops this far from its lot's middle: just in front of the lot's buildings. */
+const ROAD_LOT_EDGE_TILES = 4.5;
+
+/** Distance from (px, py) to the segment a-b. */
+function segDist(px: number, py: number, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / l2)) : 0;
+  const ex = a.x + dx * t - px, ey = a.y + dy * t - py;
+  return Math.sqrt(ex * ex + ey * ey);
+}
 
 interface Stretch { side: number; strip: number | null; inner: number; outer: number }
 
@@ -94,6 +119,8 @@ export interface WorldPlan {
   playerSpawn: Vec;
   /** The line's stretches (G10a), or null on a loop or with stretches off. */
   stretchPlan: StretchPlan | null;
+  /** Tiles under town buildings (y * cols + x), blocked ground: set once the towns are laid out (generate.ts). */
+  townTiles?: ReadonlySet<number>;
   salts: { mud: number; rocks: number; forest: number; lakes: number; hills: number; strips: number; mesas: number; mesaTops: number; scenery: number; ground: number };
 }
 
@@ -172,7 +199,14 @@ const onDeck = (p: WorldPlan, tx: number, ty: number) => p.bridges.some((b) => t
 /** Tiles from the edge of the nearest town clearing (negative inside), or Infinity with none. */
 function townGap(towns: readonly TownSpot[], cx: number, cy: number): number {
   let best = Infinity;
-  for (const t of towns) best = Math.min(best, Math.sqrt((cx - t.x) * (cx - t.x) + (cy - t.y) * (cy - t.y)) - t.radiusTiles);
+  for (const t of towns) {
+    const dc = Math.sqrt((cx - t.x) * (cx - t.x) + (cy - t.y) * (cy - t.y));
+    best = Math.min(best, dc - t.radiusTiles);
+    // Lots and roads only reach so far: past that the clearing's own distance is the nearest.
+    if (t.reachTiles !== undefined && dc - t.reachTiles > best) continue;
+    for (const l of t.lots ?? []) best = Math.min(best, Math.sqrt((cx - l.x) * (cx - l.x) + (cy - l.y) * (cy - l.y)) - l.radius);
+    for (const r of t.roads ?? []) for (let k = 1; k < r.length; k++) best = Math.min(best, segDist(cx, cy, r[k - 1]!, r[k]!) - ROAD_HALF);
+  }
   return best;
 }
 
@@ -443,6 +477,22 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
   if (o.towns) {
     const c = o.towns, r = rng(`${seed}/towns`);
     const reach = c.gapTiles + c.clearingRadiusTiles;
+    /** Whether any river or bridge deck is within `span` tiles (a square) of (x, y). */
+    const wetNear = (x: number, y: number, span: number): boolean => {
+      const wx0 = Math.max(0, Math.floor(x - span)), wy0 = Math.max(0, Math.floor(y - span));
+      const wx1 = Math.min(cols - 1, Math.floor(x + span)), wy1 = Math.min(rows - 1, Math.floor(y + span));
+      if (wx0 > wx1 || wy0 > wy1) return false;
+      const w = wx1 - wx0 + 1;
+      const { river } = riversIn(p, wx0, wy0, w, wy1 - wy0 + 1);
+      for (let dy = -span; dy <= span; dy++) {
+        for (let dx = -span; dx <= span; dx++) {
+          const tx = Math.floor(x + dx), ty = Math.floor(y + dy);
+          if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) continue;
+          if (river[(ty - wy0) * w + (tx - wx0)] || onDeck(p, tx, ty)) return true;
+        }
+      }
+      return false;
+    };
     /** Put a town at sample i if one side is clear of rivers and on the map; false when neither is. */
     const trySpot = (i: number): boolean => {
       const first: 1 | -1 = r.next() < 0.5 ? -1 : 1;
@@ -451,22 +501,7 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
         const x = xs[i]! - tg.y * reach * side, y = ys[i]! + tg.x * reach * side;
         if (y < c.clearingRadiusTiles + s.edgeTiles + 2 || y > rows - c.clearingRadiusTiles - s.edgeTiles - 2) continue;
         // Clear of every river and bridge, with room to spare.
-        const span = c.clearingRadiusTiles + 4;
-        const wx0 = Math.max(0, Math.floor(x - span)), wy0 = Math.max(0, Math.floor(y - span));
-        const wx1 = Math.min(cols - 1, Math.floor(x + span)), wy1 = Math.min(rows - 1, Math.floor(y + span));
-        let wet = false;
-        if (wx0 <= wx1 && wy0 <= wy1) {
-          const w = wx1 - wx0 + 1;
-          const { river } = riversIn(p, wx0, wy0, w, wy1 - wy0 + 1);
-          for (let dy = -span; dy <= span && !wet; dy++) {
-            for (let dx = -span; dx <= span && !wet; dx++) {
-              const tx = Math.floor(x + dx), ty = Math.floor(y + dy);
-              if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) continue;
-              if (river[(ty - wy0) * w + (tx - wx0)] || onDeck(p, tx, ty)) wet = true;
-            }
-          }
-        }
-        if (wet) continue;
+        if (wetNear(x, y, c.clearingRadiusTiles + 4)) continue;
         towns.push({ id: `town${towns.length + 1}`, route: route.id, d: r4(i * spacing), x: r4(x), y: r4(y), side, radiusTiles: c.clearingRadiusTiles });
         // Both lanes open along the station.
         for (let j = 0; j < n; j++) if (Math.abs(j - i) * spacing < reach + 30) stretchOf[j] = -1;
@@ -495,6 +530,106 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
     }
     towns.sort((a, b) => a.d - b.d);
     towns.forEach((t, k) => { t.id = `town${k + 1}`; });
+    // Outskirts (Devlin, PR #92): flat lots for a shack or a corral along the track near each town,
+    // from each town's own stream so they never move anything else's.
+    const os = c.outskirts;
+    if (os) {
+      for (const t of towns) {
+        const ro = rng(`${seed}/outskirts/${t.d}`);
+        const want = ro.int(os.lots[0], os.lots[1]), R = os.lotRadiusTiles;
+        const lots: NonNullable<TownSpot['lots']> = [];
+        for (let attempt = 0; attempt < want * 8 && lots.length < want; attempt++) {
+          const along = ro.range(os.alongTiles[0], os.alongTiles[1]);
+          const side: 1 | -1 = ro.next() < os.farSideShare ? (t.side === 1 ? -1 : 1) : t.side;
+          const out = ro.range(os.outTiles[0], os.outTiles[1]);
+          // Clear of the town's own clearing on its side of the track.
+          if (side === t.side && Math.abs(along) < t.radiusTiles + R + 3) continue;
+          const i = Math.round((t.d + along) / spacing);
+          if (i < 0 || i >= n || !inMap(i)) continue;
+          const tg = tangents[i]!, at = c.gapTiles + R + out;
+          const x = xs[i]! - tg.y * at * side, y = ys[i]! + tg.x * at * side;
+          if (y < R + s.edgeTiles + 2 || y > rows - R - s.edgeTiles - 2) continue;
+          // Clear of the other lots, other towns, and every river and bridge.
+          if (lots.some((l) => (l.x - x) * (l.x - x) + (l.y - y) * (l.y - y) < (2 * R + 3) * (2 * R + 3))) continue;
+          if (towns.some((o) => o !== t && (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) < (o.radiusTiles + R + 20) * (o.radiusTiles + R + 20))) continue;
+          // Not over the track anywhere near it (a bend could bring it back).
+          let onTrack = false;
+          for (let j = Math.max(0, i - Math.ceil(60 / spacing)); j < Math.min(n, i + Math.ceil(60 / spacing)) && !onTrack; j++) {
+            if ((xs[j]! - x) * (xs[j]! - x) + (ys[j]! - y) * (ys[j]! - y) < (R + c.gapTiles - 1) * (R + c.gapTiles - 1)) onTrack = true;
+          }
+          if (onTrack || wetNear(x, y, R + 3)) continue;
+          lots.push({ x: r4(x), y: r4(y), radius: R, along: r4(along), side });
+        }
+        if (lots.length) t.lots = lots.sort((a, b) => a.along - b.along);
+        // Roads (Devlin, PR #92, round 4): roads run beside things, never through them. On each side
+        // of the track and each end of the town, a lane follows the track `ROAD_LANE_TILES` out
+        // (between the cars and the lots), from the farthest lot in toward the town; each lot gets a
+        // short spur from that lane to the edge of its buildings. On the town's side the lane turns
+        // out just past the clearing and into the end of the main street; a road to lots across the
+        // track crosses the line there too, so every road joins the street. The lane is built from the town outward, so water cuts off only
+        // what lies beyond it.
+        const roads: { x: number; y: number }[][] = [];
+        const at = (along: number, out: number, side: 1 | -1) => {
+          const i = Math.max(0, Math.min(n - 1, Math.round((t.d + along) / spacing))), tg = tangents[i]!;
+          return { x: xs[i]! - tg.y * out * side, y: ys[i]! + tg.x * out * side };
+        };
+        const dry = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+          const steps = Math.max(1, Math.ceil(Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) / 2));
+          for (let k = 0; k <= steps; k++) if (wetNear(a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps, 1)) return false;
+          return true;
+        };
+        const lane = ROAD_LANE_TILES, other = t.side === 1 ? -1 : 1;
+        for (const side of [t.side, other] as const) {
+          for (const dir of [-1, 1] as const) {
+            const group = lots.filter((l) => l.side === side && Math.sign(l.along) === dir);
+            if (!group.length) continue;
+            const far = Math.max(...group.map((l) => Math.abs(l.along)));
+            // Every road starts in the town's main street, at its end, and leaves the clearing just
+            // past its edge; a road to lots across the track crosses the line there.
+            const start = t.radiusTiles + 1, street = c.gapTiles + t.radiusTiles;
+            const road: { x: number; y: number }[] = [at(dir * (t.radiusTiles - 3), street, t.side), at(dir * start, street, t.side)];
+            if (side !== t.side) road.push(at(dir * start, lane, t.side));
+            let reached = start - 1;
+            for (let a = start; ; a = Math.min(far, a + ROAD_STEP_TILES)) {
+              const q = at(dir * a, lane, side);
+              if (!dry(road[road.length - 1]!, q)) break;
+              road.push(q);
+              reached = a;
+              if (a >= far) break;
+            }
+            if (reached < start) continue;
+            roads.push(road.map((q) => ({ x: r4(q.x), y: r4(q.y) })));
+            // Across the track lots can sit opposite the town too: a branch runs back along the lane
+            // toward them from where the road crossed.
+            const near = Math.min(...group.map((l) => Math.abs(l.along)));
+            let back = start;
+            if (near < start) {
+              const branch = [at(dir * start, lane, side)];
+              for (let a = start - ROAD_STEP_TILES; ; a = Math.max(near, a - ROAD_STEP_TILES)) {
+                const q = at(dir * a, lane, side);
+                if (!dry(branch[branch.length - 1]!, q)) break;
+                branch.push(q);
+                back = a;
+                if (a <= near) break;
+              }
+              if (branch.length >= 2) roads.push(branch.map((q) => ({ x: r4(q.x), y: r4(q.y) })));
+            }
+            // Spurs: from the lane to just short of the lot's buildings.
+            for (const l of group) {
+              if (Math.abs(l.along) > reached || Math.abs(l.along) < back) continue;
+              const from = at(l.along, lane, side), dx = from.x - l.x, dy = from.y - l.y, dl = Math.sqrt(dx * dx + dy * dy) || 1;
+              const to = { x: l.x + (dx / dl) * ROAD_LOT_EDGE_TILES, y: l.y + (dy / dl) * ROAD_LOT_EDGE_TILES };
+              if (dl > ROAD_LOT_EDGE_TILES + 0.5 && dry(from, to)) roads.push([from, to].map((q) => ({ x: r4(q.x), y: r4(q.y) })));
+            }
+          }
+        }
+        if (roads.length) t.roads = roads;
+        let reach = t.radiusTiles;
+        for (const l of lots) reach = Math.max(reach, Math.sqrt((l.x - t.x) * (l.x - t.x) + (l.y - t.y) * (l.y - t.y)) + l.radius);
+        for (const r of roads) for (const q of r) reach = Math.max(reach, Math.sqrt((q.x - t.x) * (q.x - t.x) + (q.y - t.y) * (q.y - t.y)) + ROAD_HALF);
+        t.reachTiles = reach;
+      }
+    }
   }
 
   // Long mesas, stamped as shapes on top of the noise clumps: free-standing ridges, ridges that run
@@ -722,6 +857,8 @@ export function buildWindow(p: WorldPlan, x0: number, y0: number, w: number, h: 
       if (hgt >= CLIFF_LEVELS && ((x > 0 && hgt - heights[t - 1]! >= CLIFF_LEVELS) || (x < cols - 1 && hgt - heights[t + 1]! >= CLIFF_LEVELS)
         || (y > 0 && hgt - heights[t - W]! >= CLIFF_LEVELS) || (y < rows - 1 && hgt - heights[t + W]! >= CLIFF_LEVELS))) zone = Z.blocked;
       const g = y * cols + x;
+      // Town buildings are solid (Devlin, PR #92): blocked ground, with nothing growing there.
+      if (p.townTiles?.has(g)) { zone = Z.blocked; wood = 0; }
       if (opts.spawnClear && p.spawnClear.has(g)) { zone = Z.open; wood = 0; }
       const o = (y - y0) * w + (x - x0);
       out.zones[o] = zone; out.heights[o] = hgt;

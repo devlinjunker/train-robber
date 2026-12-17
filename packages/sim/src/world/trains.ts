@@ -10,6 +10,7 @@ import type { MapTrain, WorldMap } from './map';
 import { junctionSystem } from './junctions';
 import { lineTrainAt, lineTrainsAtStart, lineTrainsSettingOut, lineTrainType } from './timetable';
 import { wrapDistance, type TrackRoute } from './track';
+import { advanceAlongLine, speedPerTickAt } from './yard';
 
 /** A train's config and route: the route the map placed it on, else the one its type names. */
 export function routeOf(map: WorldMap, config: SimConfig, train: Pick<TrainState, 'type' | 'route'>) {
@@ -110,7 +111,8 @@ export function advanceTrains(state: GameState, map: WorldMap, config: SimConfig
     const { def, route } = routeOf(map, config, t);
     before?.set(t.id, t.d);
     // An open line's distance is not clamped: a train runs on past the end until it is removed.
-    t.d = route.closed ? wrapDistance(route, t.d + def.speedTilesPerTick) : t.d + def.speedTilesPerTick;
+    // Town law: on an open line, trains slow through towns (yard.ts).
+    t.d = route.closed ? wrapDistance(route, t.d + def.speedTilesPerTick) : advanceAlongLine(map, config, def.speedTilesPerTick, t.d);
   }
   if (before && map.network) junctionSystem(state, map.routes, map.network, config, before);
   if (map.openLine) lineTraffic(state, map, config);
@@ -156,10 +158,39 @@ function lineTraffic(state: GameState, map: WorldMap, config: SimConfig): void {
     const { route } = routeOf(map, config, t);
     if (!route.closed && t.d - trainLengthOf(config, t) > route.length + LINE_EXIT_TILES) trains.splice(i, 1);
   }
-  // Trains have just moved to tick + 1.
-  const route = lineRoute(map, config), at = state.tick + 1;
+  // Trains have just moved to tick + 1 (plus whatever nights have skipped).
+  const route = lineRoute(map, config), at = lineTime(state) + 1;
   for (const k of lineTrainsSettingOut(map, config, state.seed, at)) {
     spawnTrain(state, map, config, lineTrainType(config, state.seed, k), lineTrainAt(map, config, state.seed, k, at), route.id);
+  }
+}
+
+/** Where the open line's timetable is now: the sim tick plus the time nights have skipped. */
+export function lineTime(state: GameState): number {
+  return state.tick + (state.world.lineSkipTicks ?? 0);
+}
+
+/**
+ * A night passes (making camp, the stage home, nightfall): every train not in a robbery moves on by
+ * `ticks` of travel. On an open line the timetable jumps ahead and the line's trains are replaced
+ * by the ones it has on the line then; on a loop each train runs on round its route.
+ */
+export function skipTrainTime(state: GameState, map: WorldMap, config: SimConfig, ticks: number): void {
+  if (!(ticks > 0)) return;
+  if (map.openLine) {
+    state.world.lineSkipTicks = (state.world.lineSkipTicks ?? 0) + ticks;
+    const route = lineRoute(map, config), at = lineTime(state);
+    const kept = state.world.trains.filter((t) => t.pinnedBy !== null);
+    state.world.trains = kept;
+    for (const k of lineTrainsAtStart(map, config, state.seed, route.length, at)) {
+      spawnTrain(state, map, config, lineTrainType(config, state.seed, k), lineTrainAt(map, config, state.seed, k, at), route.id);
+    }
+    return;
+  }
+  for (const t of state.world.trains) {
+    if (t.pinnedBy !== null) continue;
+    const { def, route } = routeOf(map, config, t);
+    if (route.closed) t.d = wrapDistance(route, t.d + def.speedTilesPerTick * ticks);
   }
 }
 
@@ -191,4 +222,9 @@ export function trainLengthOf(config: SimConfig, train: Pick<TrainState, 'cars'>
 /** A train's speed along its route in tiles per second. */
 export function trainSpeed(config: SimConfig, type: string): number {
   return config.values.trains[type]!.speedTilesPerTick * config.values.sim.tickRateHz;
+}
+
+/** A train's speed now, tiles/s: its type's speed, or yard speed while it crosses a town (town law, yard.ts). */
+export function trainSpeedNow(map: WorldMap, config: SimConfig, train: Pick<TrainState, 'type' | 'd'>): number {
+  return speedPerTickAt(map, config, config.values.trains[train.type]!.speedTilesPerTick, train.d) * config.values.sim.tickRateHz;
 }

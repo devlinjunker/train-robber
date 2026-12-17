@@ -33,7 +33,7 @@ export function clockText(sec: number): string {
 /** Readable names for heat causes in the per-gain notices. */
 export const HEAT_CAUSE_TEXT: Readonly<Record<HeatCause, string>> = {
   shotFired: 'shot fired', alarmRaised: 'alarm raised', playerSpotted: 'spotted', actorKilled: 'killed someone',
-  lootTaken: 'loot taken', debug: 'debug key',
+  lootTaken: 'loot taken', debug: 'debug key', witnessed: 'the town saw you board',
 };
 
 export const heatNotice = (delta: number, cause: HeatCause) => `+${Number.isInteger(delta) ? delta : delta.toFixed(1)} heat: ${HEAT_CAUSE_TEXT[cause] ?? cause}`;

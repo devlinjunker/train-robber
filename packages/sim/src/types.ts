@@ -68,6 +68,21 @@ export type Command =
    */
   | { type: 'climb' }
   /**
+   * C held on the horse with no run on (stakes PR): make camp where you are once held for
+   * `bank.campHoldSec`, if far enough off the line and out of the robbed train's sight. Sent with
+   * `held: true` on press and `held: false` on release.
+   */
+  | { type: 'camp'; held: boolean }
+  /** At camp, buy the `life.tickets` entry `ticket` out of the territory: the outlaw rides off alive. */
+  | { type: 'buyTicket'; ticket: string }
+  /**
+   * A click aboard (core loop PR, Devlin's PR #68 playtest: point and click, ahead of combat): throw
+   * a distraction rock at (x, y) in the frame of the player's car, landing there or
+   * `verbs.throw.rangeTiles` along the way, short of any wall. Without a point it goes the way you
+   * are moving. Guards near where it lands go to look. `verbs.throw.perRun` per run.
+   */
+  | { type: 'throw'; x?: number; y?: number }
+  /**
    * K, off a run, while `playtest.endDayKey` is on (phase 2 M6b, G56): end the day as death does,
    * without the death: full health, day + 1, and the `wanted.decay` rule runs.
    */
@@ -80,10 +95,13 @@ export interface InputFrame { player: PlayerId; commands: Command[] }
 export type RunPhase = 'idle' | 'approach' | 'boarding' | 'aboard' | 'extracting' | 'ended';
 /** `caught`: a guard threw you off with nothing left to carry and the train shut its doors (Devlin, PR #46 playtest). */
 export type RunOutcome = 'died' | 'cancelled' | 'expired' | 'extracted' | 'cashedOut' | 'caught';
+/** What changed the persistent state: a run's outcome, or banking the saddlebag by making camp (stakes PR). */
+export type PersistentCause = RunOutcome | 'banked' | 'ticket';
 /** What raised heat: an event-based source from `heat.sources`, or the playtest debug key. (Time-aboard heat was removed in M6b.) */
-export type HeatCause = 'shotFired' | 'alarmRaised' | 'playerSpotted' | 'actorKilled' | 'lootTaken' | 'debug';
+/** `witnessed`: committed inside a town's limits (town law): heat starts at `townLaw.witness.heatShare`. */
+export type HeatCause = 'shotFired' | 'alarmRaised' | 'playerSpotted' | 'actorKilled' | 'lootTaken' | 'debug' | 'witnessed';
 /** Event-based heat sources in `heat.sources`. */
-export type HeatSource = Exclude<HeatCause, 'debug'>;
+export type HeatSource = Exclude<HeatCause, 'debug' | 'witnessed'>;
 /** The heat band a run is in: 0 low, 1 mid, 2 high (`heat.bandEdgeShares`). */
 export type HeatBandIndex = 0 | 1 | 2;
 /** `wanted.decay`: how wanted comes down at each new day. */
@@ -107,13 +125,17 @@ export type JumpRejection = 'too far' | 'no run' | 'stunned' | 'aboard' | 'doors
 export type MountRejection = 'no horse' | 'not at a door' | 'horse too far';
 /** Why a whistle was refused. */
 export type WhistleRejection = 'not aboard' | 'cooling down' | 'horse coming';
-export type CommitRejection = 'run active' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range' | 'nearing town';
+export type CommitRejection = 'run active' | 'nightfall' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range' | 'nearing town';
 /** Why a `switchTrain` was refused; `aboard` also covers a run that has ended. */
 export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no such train' | 'train taken' | 'doors closed' | 'out of range' | 'no train in range' | 'nearing town';
 /** Why a climb was refused. */
 export type ClimbRejection = 'no ladder' | 'busy';
 /** `on the roof`: a drop up on a roof, mid-jump or on a ladder. */
-export type RejectReason = JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out';
+export type RejectReason = 'no rocks left' | 'busy' | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection | TicketRejection;
+/** Why a rider cannot make camp (stakes PR); `run active` and `not mounted` are shared with other commands. */
+export type CampRejection = 'moving' | 'already camped' | 'bad ground' | 'too close to the line' | 'train sees you';
+/** Why a `buyTicket` was refused. */
+export type TicketRejection = 'practice' | 'no such ticket' | 'run active' | 'not at camp' | 'not at a town' | 'cannot afford';
 /** Why a finished search did not take its item: either carry cap would break. */
 export type LootRefusal = 'too heavy' | 'too many items';
 
@@ -121,7 +143,7 @@ export type SimEvent =
   /** `countdownSec` is the run's whole countdown (null with `countdown.enabled` off). */
   /** `resumed`: the commit picked up a run cancelled in place on this train (clock, heat, health and meter carried over). */
   /** `wantedLevel` is the level the run uses; `practice` marks a run at `wanted.forceLevel`, which saves nothing (G9). */
-  | { type: 'RunStarted'; tick: number; player: PlayerId; runNumber: number; trainId: string; countdownSec: number | null; wantedLevel: number; day: number; resumed?: true; practice?: true }
+  | { type: 'RunStarted'; tick: number; player: PlayerId; runNumber: number; trainId: string; countdownSec: number | null; wantedLevel: number; day: number; resumed?: true; practice?: true; lastTrain?: true }
   | { type: 'RunPhaseChanged'; tick: number; player: PlayerId; from: RunPhase; to: RunPhase }
   /** The run's committed train changed; the run itself, its start tick and health carry on. */
   | { type: 'TrainSwitched'; tick: number; player: PlayerId; from: string; to: string }
@@ -138,16 +160,29 @@ export type SimEvent =
   /** Every heat gain, after clamping to `heat.maxHeat`: `heat` is the new value, `delta` what was actually added. */
   | { type: 'HeatChanged'; tick: number; heat: number; delta: number; cause: HeatCause }
   /**
-   * The day ends: health ran out (`died`; `onRun` when a run was on, which also ends `died`), or the
-   * debug End day key (`endDay`, off a run only).
+   * The day ends: health ran out (`died`; `onRun` when a run was on, which also ends `died`), the
+   * rider made camp off a run (`camp`, stakes PR), took the stage home from a town (`home`), the
+   * day's `life.trainsPerDay` runs ended (`dusk`), or the debug End day key (`endDay`, off a run only).
    */
-  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'endDay'; onRun: boolean }
+  | { type: 'DayEnded'; tick: number; player: PlayerId; day: number; cause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay' | 'nightfall'; onRun: boolean }
   /**
    * At a new day the `wanted.decay` rule took wanted from `from` to `to` (phase 2 M6b). `practice`:
    * the in-session level of a `wanted.practiceMoves` session, so nothing is saved.
    */
   | { type: 'WantedDecayed'; tick: number; player: PlayerId; day: number; rule: WantedDecay; from: number; to: number; practice?: true }
-  /** A new day at full health, back at the spawn. */
+  /** G8 day clock: dusk began for this player (`day.duskSec` before nightfall); `lastTrain` names the train marked as the day's last, or null when none was free. */
+  | { type: 'DuskStarted'; tick: number; player: PlayerId; day: number; lastTrain: string | null }
+  /** G8 day clock: the light is gone. No new commits; a run on holds the clock until it ends, then `graceSec` to make camp. */
+  | { type: 'Nightfall'; tick: number; player: PlayerId; day: number; onRun: boolean; graceSec: number }
+  /**
+   * The outlaw's life ended (`life`): `died` under `permadeath`, `rodeOff` when the last day of a
+   * `life.days` life ended alive (making camp or dusk), or the outlaw bought `ticket` out of the
+   * territory at a town (at camp on a map with no towns; its price already off the bank in `persistent`). `days` is the days the life saw and
+   * `persistent` the save as it ended; a new outlaw then starts at the spawn on day 1, full health,
+   * bank 0, wanted 0 and an empty saddlebag and stash (lifetime earned carries on).
+   */
+  | { type: 'LifeEnded'; tick: number; player: PlayerId; cause: 'died' | 'rodeOff'; days: number; persistent: PersistentState; ticket?: string }
+  /** A new day (after a death, back at the spawn at full health; after making camp, the stage home or dusk, where the rider is: camp only heals with `bank.campHeals`). */
   | { type: 'DayStarted'; tick: number; player: PlayerId; day: number; health: number }
   /**
    * `retry` marks a quick retry, which ends the run as a cancel. `countdownLeftSec` is the time
@@ -162,7 +197,28 @@ export type SimEvent =
    * `lootLeftItems` are the loot still in the committed train when the run ended (hidden or not), for
    * the Playtests page.
    */
-  | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true; town?: string }
+  /**
+   * `stashed` (stakes PR, `bank.atCamp`): the value that went into the saddlebag instead of the bank,
+   * to bank when you make camp; `cashOut` is then 0. `lootMultiplier` is the wanted bonus both include
+   * (1 + `wanted.lootBonusPerLevel` x the run's wanted level).
+   */
+  | { type: 'RunEnded'; tick: number; player: PlayerId; outcome: RunOutcome; durationTicks: number; boardingAttempts: number; retry: boolean; countdownLeftSec: number | null; heat: number; cashOut: number; stashed: number; lootMultiplier: number; heatRoll?: HeatRoll | null; lootLeftValue: number; lootLeftItems: number; endOfLine?: true; practice?: true; town?: string; lastTrain?: true }
+  /**
+   * Banked the saddlebag and the stash: `value` from `items` items over `runs` robberies. `place` is
+   * `camp` (making camp, without `bank.campStash` or on a map with no towns) or the town the rider took
+   * the stage home from. PersistentChanged (`banked`) follows.
+   */
+  | { type: 'LootBanked'; tick: number; player: PlayerId; value: number; items: number; runs: number; place: string; practice?: true }
+  /** Saddlebag loot lost on the ride: a crash spilled a share of it, or dying lost all of it. */
+  | { type: 'SaddlebagLost'; tick: number; player: PlayerId; value: number; items: number; cause: 'crash' | 'died' | 'nightfall' }
+  /**
+   * Making camp (`bank.campStash`) moved `value` from the saddlebag into the stash and paid `fee`
+   * for supplies out of it (`paid` is what the stash covered); `stash` is the stash after.
+   */
+  | { type: 'LootStashed'; tick: number; player: PlayerId; value: number; items: number; fee: number; paid: number; stash: number }
+  /** Dying lost the stash too. */
+  | { type: 'StashLost'; tick: number; player: PlayerId; value: number; items: number }
+
   /**
    * A whistle placed the horse behind the train: `delaySec` was drawn from the horse stream, and the
    * horse starts delay x closing speed back from the player's place in the train (at least a few
@@ -187,7 +243,7 @@ export type SimEvent =
    * Emitted at every run end, changed or not (phase 2 M5): the host saves `after`. `outcome` is how
    * the run ended. `practice`: a `wanted.forceLevel` run, so `after` equals `before` and nothing is saved.
    */
-  | { type: 'PersistentChanged'; tick: number; outcome: RunOutcome; before: PersistentState; after: PersistentState; practice?: true }
+  | { type: 'PersistentChanged'; tick: number; outcome: PersistentCause; before: PersistentState; after: PersistentState; practice?: true }
   /** A search finished and the item was taken. `car` is the car index in the train, `loot` the loot id. */
   | { type: 'LootPickedUp'; tick: number; player: PlayerId; item: string; value: number; weight: number; car: number; loot: number }
   /** A search finished but taking the item would break a carry cap, so it stays. */
@@ -209,7 +265,10 @@ export type SimEvent =
   /** A trackside rock knocked the player off a ledge of car `car`: they land on the horse as if thrown off. */
   | { type: 'FellOff'; tick: number; player: PlayerId; car: number; cause: FallCause }
   /** The player finished climbing a ladder of car `car`'s `end`, onto its roof or down to its platform (sneaking PR 3). */
-  | { type: 'Climbed'; tick: number; player: PlayerId; car: number; end: CarEnd; to: 'roof' | 'deck' }
+  /** Up or down a ladder at a car end, or through a roof hatch (`end: 'hatch'`, core loop PR). */
+  | { type: 'Climbed'; tick: number; player: PlayerId; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck' }
+  /** G: a rock thrown to distract the guards (core loop PR); `heard` guards turned to check where it landed (car frame). */
+  | { type: 'DistractionThrown'; tick: number; player: PlayerId; car: number; x: number; y: number; heard: number; left: number }
   /** Space on a roof: a jump of `distanceTiles` (speed x air time plus the push) from car `car`'s roof. */
   | { type: 'RoofJumped'; tick: number; player: PlayerId; car: number; distanceTiles: number }
   /**
@@ -226,6 +285,18 @@ export type SimEvent =
   /** A guard on a roof slipped on a curve (`outside.roof.slip.guards`); it slides outward and catches itself. */
   | { type: 'GuardSlipped'; tick: number; guard: number; car: number; dir: 1 | -1 }
   | { type: 'GuardsTalking'; tick: number; guards: [number, number]; car: number }
+  /** Town law: the engine reached town `town`'s platform; its lawmen step on as the cars roll past. The clock now runs to `next`. */
+  | { type: 'LawArrived'; tick: number; town: string; lawmen: number; next: string }
+  /** Town law: out on the train inside town `town`'s limits for `townLaw.outsideSeenSec`, the lawmen aboard saw you (`alerted`: how many went alert). */
+  | { type: 'LawSawYou'; tick: number; player: PlayerId; town: string; alerted: number }
+  /** A lawman stepped onto car `car`; `late` when the run began after he did. */
+  | { type: 'LawmanBoarded'; tick: number; guard: number; car: number; town: string; late?: true }
+  /** A lawman stepped off at town `town`'s far sign. */
+  | { type: 'LawmanSteppedOff'; tick: number; guard: number; town: string }
+  /** Every lawman of town `town` is off the train: the run is through it. */
+  | { type: 'LawLeft'; tick: number; town: string }
+  /** Esc on the commit prompt: that train commits only on E until the rider leaves its range. */
+  | { type: 'CommitDeclined'; tick: number; player: PlayerId; trainId: string }
   /** A guard on a roof jumped the gap toward car `toCar` (`outside.roof.guardJump`); `short` lands it on the platform instead. */
   | { type: 'GuardJumped'; tick: number; guard: number; car: number; toCar: number; short: boolean }
   | { type: 'HorseBoosted'; tick: number; player: PlayerId };
@@ -303,9 +374,35 @@ export interface GuardState {
   jump: { ticks: number; total: number; fromLx: number; toLx: number; toRoof: boolean; toCar: number } | null;
   /** Set once it has gone alert this run with `ai.guardMemory` on: it remembers you (more sight and hearing) until the run ends. */
   remembers?: true;
+  /** A lawman from town `law` (town law): he walks back through the train from the car he stepped onto and steps off at the far sign. */
+  law?: string;
+  /**
+   * Searching where it lost you (`ai.search`), for the `lastKnown` it was started from (`from`):
+   * `reach` walking to that spot (`ticks` spent so far), then `look` checking `spots` in order
+   * (`spot` is the next; `peek` ticks left looking at it, -1 until it gets there) with `ticks` left of the look-around.
+   * `done` once the look-around is over; a new sight or sound of the player clears it.
+   */
+  search?: GuardSearch | null;
+}
+
+/** A hiding place a searching guard checks: where it stands (car frame) and the ways it looks from there. */
+export interface SearchSpot { car: number; x: number; y: number; looks: [number, number][] }
+
+export interface GuardSearch {
+  from: { car: number; x: number; y: number; roof: boolean };
+  phase: 'reach' | 'look';
+  ticks: number;
+  spots: SearchSpot[];
+  spot: number;
+  peek: number;
+  done: boolean;
 }
 
 export interface PersistentState { wantedLevel: number; bank: number; lifetimeEarned: number }
+
+/** Where a player's day stands, so a host can carry it across a page reload (`life.resumeOnReload`). */
+/** `stash` (camping doc): the loot waiting at camp to bank on the stage home, so a reload keeps it. */
+export interface DayState { day: number; health: number; trainsToday: number; stash?: Saddlebag; /** G8: ticks into the day (absent in older saves: dawn). */ dayTicks?: number }
 
 /** The boarding meter: a marker sweeping back and forth over a track from 0 to 1. */
 export interface MeterState {
@@ -331,8 +428,12 @@ export interface PlayerRunState {
   searchLatched: boolean;
   /** Crouching aboard (C): slower, quieter, hidden behind cover. Cleared on leaving the train. */
   crouched: boolean;
-  /** Climbing a ladder of car `car`'s `end` (sneaking PR 3): ticks left, then on the roof (`to: 'roof'`) or the platform. */
-  climb: { ticks: number; car: number; end: CarEnd; to: 'roof' | 'deck' } | null;
+  /** Climbing a ladder of car `car`'s `end` (sneaking PR 3), or its roof hatch (`end: 'hatch'`): ticks left, then on the roof (`to: 'roof'`) or the deck. */
+  climb: { ticks: number; car: number; end: CarEnd | 'hatch'; to: 'roof' | 'deck' } | null;
+  /** Distraction rocks thrown this run (G, `verbs.throw.perRun` each run). */
+  throwsUsed: number;
+  /** Ticks left of the noise of a whistle for the horse (`ai.noise.whistleRadiusTiles`). */
+  whistleTicks: number;
   /** In the air after a roof jump: ticks left, and the step per tick in the takeoff car's frame. */
   air: { ticks: number; vx: number; vy: number } | null;
   /** Slipping on a roof on a curve: sliding toward side `dir` (car-frame y) until leaned against for `outside.roof.slip.leanSec`. */
@@ -377,6 +478,12 @@ export interface RunState {
    * where the train is each tick, and heat does not speed it up.
    */
   clockTo?: string;
+  /**
+   * Town law: the town whose lawmen are boarding or aboard this train. `boardAt`: where each steps on, as
+   * a share along the guarded cars, or `LAW_FROM_BACK` (-1) for one who steps on at the back and walks forward (`townLaw.boardAt` plus the heat band's extras, fixed when the law
+   * arrived); `boarded`: which of them have stepped on (or were already off when the run began).
+   */
+  law?: { town: string; boardAt: number[]; boarded: boolean[]; outsideTicks?: number };
   /** Ticks expiry has waited in the grace window so far (U3), up to `countdown.graceTicks`. */
   graceTicks: number;
   /** Times a guard threw the player off this run; each adds `wanted.perThrowOff` at the run's end. */
@@ -392,6 +499,8 @@ export interface RunState {
   guards: GuardState[];
   /** The riderless horse while the player is aboard (U4). */
   horse: HorseCall;
+  /** Cars of the committed train with a roof hatch (`outside.roof.hatch`), fixed at commit. */
+  hatchCars: number[];
 }
 
 /** The extraction horse's state, in the run so a snapshot resumes it mid-extraction. */
@@ -468,6 +577,8 @@ export interface PlayerState {
   commitTimer: { trainId: string; ticks: number } | null;
   /** The train an in-place cancel or an extraction just left: only E commits to it until the rider leaves its commit range. */
   commitHold: string | null;
+  /** The train whose commit prompt Esc declined (Devlin, 2026-12-11): held like `commitHold`, and the prompt hides until you ride out of range. */
+  commitDeclined?: string;
   /**
    * Runs cancelled in place, one per train: committing to that train again picks up where it
    * left off, so Esc cannot reset the clock or reroll the meter. Cleared when a run ends any other way (Esc aboard, quick retry, escape, death, expiry).
@@ -478,15 +589,42 @@ export interface PlayerState {
    * dying starts a new day at full health. With `run` each commit refills it, as before.
    */
   health: number;
-  /** The day number, from 1; dying ends the day (`DayEnded`) and starts the next. */
+  /** The day number, from 1; dying or dusk ends the day (`DayEnded`) and starts the next. */
   day: number;
+  /** Runs ended this day that count toward `life.trainsPerDay` (not cancels, retries or practice). */
+  trainsToday: number;
+  /**
+   * G8 day clock: ticks since dawn. Runs to nightfall (`day.lengthSec`), holds there while a run is on,
+   * then counts the grace to make camp. Only moves with `day.clock` on.
+   */
+  dayTicks: number;
   /** Ticks before another collision can hurt, so one crash costs health once. */
   hitCooldownTicks: number;
   /** What the last hit cost; inside the cooldown only a harder hit costs more, and only the difference. */
   lastHitDamage: number;
+  /**
+   * Loot got off a train but not yet banked (stakes PR, `bank.atCamp`): its value (wanted bonus
+   * included), item count and the robberies it came from. Making camp banks it; dying loses it and
+   * hard crashes spill some. Not saved across a reload.
+   */
+  saddlebag: Saddlebag;
+  /**
+   * Loot moved off the horse at camp (`bank.campStash`): safe from crashes and throw-offs, lost if you
+   * die, banked by taking the stage home from a town.
+   */
+  stash: Saddlebag;
+  /** C is held to make camp, and for how many ticks it has been held where camping is allowed. */
+  campHeld: boolean;
+  campHoldTicks: number;
+  /** Where the rider made camp, until they ride `bank.campLeaveTiles` from it or commit to a train; null when not at camp. */
+  campedAt: { x: number; y: number } | null;
+  /** The train the rider last robbed (a run ended with loot): it must not see you when you make camp. */
+  robbedTrain: string | null;
   /** Set when a run end added wanted today, so `wanted.decay: per-quiet-day` skips the next day's decay; cleared at each new day. */
   wantedGainedToday?: true;
 }
+
+export interface Saddlebag { value: number; items: number; runs: number }
 
 export interface HorseState {
   id: number;
@@ -530,11 +668,19 @@ export interface TrainState {
   cars: string[];
   /** Set by a cash-out: no commit or switch to this train until `untilTick` (null: never). */
   doorsClosed?: { untilTick: number | null };
+  /** G8: marked at dusk as the day's last train (richer, better guarded); cleared when a robbery of it ends. */
+  lastTrain?: true;
 }
 
 export interface WorldState {
   trains: TrainState[];
   horses: HorseState[];
+  /**
+   * Ticks the open line's timetable runs ahead of the sim tick: each night that passes (making camp,
+   * the stage home, nightfall) moves it on by `day.nightSkipSec`, so the trains are new by morning.
+   * Absent until the first night.
+   */
+  lineSkipTicks?: number;
 }
 
 export type Steering = 'screen' | 'heading';
@@ -568,11 +714,22 @@ export interface SimConfig {
     };
     /** `scope`: `day` keeps one health bar until you die, `run` refills it at every commit. */
     health: { max: number; scope: 'day' | 'run' };
+    /** One outlaw's life: `permadeath` makes dying end it; `trainsPerDay` runs make a day, `days` days a life (0: no limit). */
+    life: { mode: 'day' | 'permadeath'; trainsPerDay: number; days: number; tickets: readonly { id: string; name: string; price: number }[] };
+    /**
+     * G8 day clock (2026-11-12): dawn to nightfall in `lengthSec`, the last `duskSec` of it dusk, when the
+     * day's last train is marked. After nightfall, `nightGraceSec` to make camp, or lose `nightLossShare`
+     * of the saddlebag and the day ends where you are.
+     */
+    day: {
+      clock: boolean; lengthSec: number; duskSec: number; nightGraceSec: number; nightLossShare: number; dawnHour: number; nightfallHour: number; campTimelapseSec: number; nightSkipSec: number;
+      lastTrain: { enabled: boolean; lootMult: number; extraGuards: number; startHeat: number };
+    };
     /**
      * Running into a train or blocked ground. On a run, from `minImpactTilesPerSec`; off a run (day
      * scope only), only from `offRunMinImpactTilesPerSec`, with no scrapes.
      */
-    collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number };
+    collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number; obstacleCanKill: boolean };
     // dev-only: the whole `playtest` block is off in release (quick retry, debug heat, End day key, edge guards, start aboard).
     playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; edgeGuards: boolean; endDayKey: boolean; startAboard: boolean };
     /** The whistle, the riderless horse and the mount jump (U4, G3, G11, G12, G14, G15, G24). */
@@ -610,6 +767,13 @@ export interface SimConfig {
       unstick: 'reroute' | 'off';
     };
     countdown: { enabled: boolean; startsAt: 'commit' | 'boarding'; scale: number; graceTicks: number; trainClock: 'fixed-countdown' | 'next-town'; lineClock?: 'town' | 'fixed'; townClock?: { enabled: boolean; from: 'engine' | 'last-car'; minTicks: number; near: 'skip' | 'refuse' } };
+    /** Town limits, yard speed and lawmen (see the game.json schema). Absent or off: towns end the run as G6 shipped. */
+    townLaw?: {
+      enabled: boolean; limitsBeforeTiles: number; limitsAfterTiles: number; yardTailTiles: number; yardSpeedTilesPerTick: number;
+      easeTiles?: number; walkTilesPerTick?: number; outsideSeenTicks?: number; quietAfterTicks?: number;
+      boardAt: readonly number[]; boardAtByHeatBand: readonly (readonly number[])[]; fromBackByHeatBand?: readonly number[]; pauseTicks: number; catchEndsRun: boolean;
+      witness: { heatShare: number }; promptOnlyInLimits: boolean;
+    };
     heat: {
       maxHeat: number;
       /** Low / mid / high band edges as shares of maxHeat. */
@@ -622,7 +786,14 @@ export interface SimConfig {
     };
     /** Wanted level 0 to `maxLevel` (phase 2 M5). `forceLevel` set: practice runs at that level that save nothing. */
     /** `perHeatRoll`, `decay`, `decayPerDay` and `practiceMoves`: phase 2 M6b. */
-    wanted: { maxLevel: number; guardBonus: readonly number[]; forceLevel?: number | null; perThrowOff: number; perHeatRoll: number; heatRollStacks: boolean; decay: WantedDecay; decayPerDay: number; practiceMoves: boolean };
+    wanted: { maxLevel: number; guardBonus: readonly number[]; forceLevel?: number | null; perThrowOff: number; perHeatRoll: number; heatRollStacks: boolean; decay: WantedDecay; decayPerDay: number; practiceMoves: boolean; lootBonusPerLevel: number };
+    /** Making camp (stakes PR): see `Saddlebag` and rules/bank.ts. */
+    bank: {
+      atCamp: boolean; campHoldTicks: number; campStopSpeedTilesPerSec: number; campLeaveTiles: number;
+      campDistanceTiles: number; campDistancePerWantedTiles: number; coverDistanceScale: number; coverRadiusTiles: number; coverMinTiles: number; campGroundRadiusTiles: number;
+      trainSightTiles: number; crashSpillShare: number; crashSpillMinImpactTilesPerSec: number;
+      campStash: boolean; campFee: number; campFeePerWanted: number; campFeeMaxShare: number; campHeals: boolean; stageHome: boolean; stageTownTiles: number;
+    };
     /** `heatRoll`: the run end rolls heat for +`wanted.perHeatRoll` wanted (G37). */
     outcomePolicy: {
       died: { bankRunLoot: boolean; wantedDelta: number; heatRoll: boolean; bankLossFraction: number; reset: readonly ('wantedLevel' | 'bank' | 'lifetimeEarned' | 'upgrades')[] };
@@ -656,6 +827,7 @@ export interface SimConfig {
       runOffTicks: number;
       /** handlingModel `arcade-boost`: a burst to `topSpeedScale` x maxSpeed for `durationTicks`, then `cooldownTicks`. */
       boost: { enabled: boolean; durationTicks: number; cooldownTicks: number; topSpeedScale: number; accelTilesPerSec2: number };
+      shy: { enabled: boolean; steer: boolean; turnTicks: number; lookaheadSec: number; minLookTiles: number; safeSpeedTilesPerSec: number; brakeTilesPerSec2: number };
     };
     /** Light guards (phase 2 M3): patrol, sight, noise and awareness; `guardCatch` is what an alert guard does. */
     ai: {
@@ -670,13 +842,16 @@ export interface SimConfig {
       sight: { rangeTiles: number; ledgeRangeTiles: number; coneCos: number; crouchCoverMin: number };
       /** `searchRadiusTiles`: how far searching loot (holding E on a slot, hidden or not) carries, crouched or not. */
       /** `stumbleRadiusTiles`: how far the stumble after a good landing carries, moving or not (Devlin, 2026-10-20: loud, like running). */
-      noise: { walkRadiusTiles: number; runRadiusTiles: number; crouchRadiusTiles: number; searchRadiusTiles: number; stumbleRadiusTiles: number };
+      noise: { walkRadiusTiles: number; runRadiusTiles: number; crouchRadiusTiles: number; searchRadiusTiles: number; stumbleRadiusTiles: number; whistleRadiusTiles: number; whistleTicks: number };
+      /** Guards no faster than the player could go (`ai.matchPlayerSpeed`). */
+      matchPlayerSpeed: { outside: boolean; inside: boolean; scale: number };
       alertAfterTicks: number;
       calmTicks: number;
       alertCalmTicks: number;
       loseSightTicks: number;
       catchRangeTiles: number;
       thrownOffLootShare: number;
+      thrownOffDamageFraction: number;
       fellLootShare: number;
       roofFallLootShare: number;
       suspiciousStepOutside: boolean;
@@ -693,6 +868,11 @@ export interface SimConfig {
       };
       /** A guard that went alert: more in-car sight and hearing for the rest of the run. */
       guardMemory: { enabled: boolean; sightBonusTiles: number; hearingScale: number };
+      /** Searching where a guard lost you: see `searchStep`. */
+      search: {
+        enabled: boolean; whenSuspicious: boolean; distractions: boolean; lookAroundTicks: number; reachTimeoutTicks: number; radiusTiles: number; maxSpots: number;
+        peekTicks: number; afterSearch: 'stand' | 'sweep'; sweepTurnRateCosPerTick: number; sweepTurnRateSinPerTick: number; sweepTicks: number; speedTilesPerTick: number; places: { doors: boolean; gaps: boolean; cover: boolean };
+      };
       /** Rounds between cars, the defaults a train type's `guards.rounds` can override; see `RoundsConfig`. */
       rounds: RoundsConfig & { pauseTicks: number; walkerSpeedTilesPerTick: number };
       /** Guards stop to talk when one on rounds meets another: see `startTalk`. */
@@ -724,10 +904,10 @@ export interface SimConfig {
     };
     trains: Readonly<Record<string, TrainDef>>;
     trainMix: { mode: 'map' | 'all-mail' | 'mixed' | 'mostly-blank'; mailTrain: string; blankTrain: string; trainCount: number; blankShare: number };
-    carry: { limitEnabled: boolean; slowdownEnabled: boolean; maxWeight: number; maxItems: number; slowdownFromWeight: number; minSpeedScale: number };
-    verbs: { search: { searchTimeTicks: number; hiddenSearchTimeTicks: number; timeScale: number; walkSpeedScale: number; cancelRangeTiles: number; reachTiles: number; hiddenLoot: boolean } };
+    carry: { limitEnabled: boolean; slowdownEnabled: boolean; maxWeight: number; maxItems: number; slowdownFromWeight: number; minSpeedScale: number; prizeSpeedScale: number };
+    verbs: { search: { searchTimeTicks: number; hiddenSearchTimeTicks: number; timeScale: number; walkSpeedScale: number; cancelRangeTiles: number; reachTiles: number; hiddenLoot: boolean }; throw: { perRun: number; rangeTiles: number; noiseRadiusTiles: number; checkTicks: number; overFurniture: boolean } };
     /** Scales every train's loot density (a balance knob, like countdown.scale). */
-    loot: { densityScale: number };
+    loot: { densityScale: number; prizePlacement: 'any' | 'guarded'; prize: { searchTimeScale: number; searchNoiseTiles: number } };
     cellTypes: readonly CellTypeDef[];
     items: Readonly<Record<string, ItemDef>>;
     lootTables: Readonly<Record<string, LootTableDef>>;
@@ -766,6 +946,8 @@ export interface RoofConfig {
   jump: { airTicks: number; pushTiles: number; liftTiles: number };
   fallAlert: { enabled: boolean; cars: number; checkTicks: number; landedCar: boolean };
   slip: { enabled: boolean; thresholdTilesPerSec2: number; slideTilesPerTick: number; leanTicks: number; cooldownTicks: number; guards: boolean; guardCatchTicks: number };
+  /** Roof hatches (core loop PR): which cars have one, how long going through takes, and E's reach. */
+  hatch: { cars: 'prize' | 'all' | 'none'; share: number; climbTicks: number; reachTiles: number };
 }
 
 export interface TrainDef {

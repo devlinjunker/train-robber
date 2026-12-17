@@ -9,14 +9,22 @@ export type NoticeKind = 'bad' | 'good' | 'warn' | 'info';
 
 /** The run's clock: seconds left of the whole countdown, and how fast it drains now. */
 /** `to`: on an open line, the town the clock counts down to; it shows beside the bar. Heat never changes the clock (M6b). */
-export interface ClockView { sec: number; total: number; to?: string }
+/** `law`: town law, the town whose lawmen are boarding or aboard; the clock then reads LAW ABOARD until they step off. */
+/** `label`: what the clock counts down to, in place of "to <town>" (town law: "law boards at <town>", when the engine reaches its platform). */
+export interface ClockView { sec: number; total: number; to?: string; law?: string; label?: string }
 
 export interface HudState {
   phase: string;
   /** Health: always with `health.scope: day` (with the day number), else while a run is active, else null. */
-  health: { now: number; max: number; day?: number } | null;
+  health: { now: number; max: number; day?: number; label?: string } | null;
   /** What the player carries while a run is active: value, weight against the limit, items, and the walk speed it leaves. */
-  carry: { value: number; weight: number; maxWeight: number; items: number; maxItems: number; limit: boolean; speed: number } | null;
+  carry: {
+    value: number; weight: number; maxWeight: number; items: number; maxItems: number; limit: boolean; speed: number;
+    /** Distraction rocks left (G), or null with throwing off (core loop PR). */
+    rocks?: number | null;
+    /** A guard is after you while you carry something: what you would lose if caught (core loop PR). */
+    atRisk?: boolean;
+  } | null;
   /** The open inventory strip (I) along the bottom: a title and one entry per item, or null when it is closed. */
   inventory?: { title: string; items: readonly string[] } | null;
   /** True for a moment after a crash costs health: a red icon and the health bar flash. */
@@ -54,12 +62,30 @@ export interface HudState {
   boost?: { state: 'ready' | 'active' | 'cooldown'; share: number; text: string } | null;
   /** Just off the train with loot (extracted or got away): the total banked, top right, for `hud.lootTotalSec`; null hides it. */
   lootTotal?: { title: string; detail: string } | null;
+  /** Stakes PR: loot riding in the saddlebag and waiting in the stash, a line each; null hides it. */
+  saddlebag?: { text: string } | null;
+  /**
+   * G8 day clock: `share` of daylight left, the text beside the sun bar, and `tint` (0 to 1) for the
+   * warm dusk to dark night wash over the screen; null hides both (clock off).
+   */
+  sun?: { phase: 'day' | 'dusk' | 'night'; share: number; text: string; tint: number; time: string } | null;
   /** Entering a stretch of an open line (G10a): its name and kind of land, fading in and out; null hides it. */
   place?: { title: string; sub: string; alpha: number } | null;
 }
 
 const CSS = `
 .tr-hud { position: fixed; inset: 0; pointer-events: none; font: 14px/1.35 ui-monospace, Menlo, Consolas, monospace; color: #fff; }
+.tr-hud .daylight { position: absolute; inset: 0; opacity: 0; transition: background-color 0.6s linear; }
+.tr-hud .daylight.dusk { background: #ff7a2a; mix-blend-mode: multiply; }
+.tr-hud .daylight.night { background: #10204a; mix-blend-mode: multiply; }
+.tr-hud .sun { display: flex; gap: 8px; align-items: center; background: rgba(0,0,0,.55); padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; }
+.tr-hud .sun-time { font-size: 14px; color: #fff; min-width: 70px; }
+.tr-hud .sun-bar { width: 90px; height: 8px; background: #222; border: 1px solid #fff6; border-radius: 3px; overflow: hidden; }
+.tr-hud .sun-bar > div { height: 100%; background: #ffd34d; }
+.tr-hud .sun.dusk { color: #ffb066; }
+.tr-hud .sun.dusk .sun-bar > div { background: #ff8a3d; }
+.tr-hud .sun.night { color: #9fb8ff; }
+.tr-hud .sun.night .sun-bar > div { background: #9fb8ff; }
 .tr-hud .top { position: absolute; top: 40px; right: 8px; display: flex; gap: 14px; align-items: center;
   background: rgba(0,0,0,.55); padding: 6px 12px; border-radius: 8px; }
 .tr-hud .phase { font-weight: 700; letter-spacing: .06em; }
@@ -72,11 +98,14 @@ const CSS = `
 /* On narrow screens the countdown panel spans the top, so health and carry drop below it. */
 @media (max-width: 1000px) { .tr-hud .top { top: 118px; } .tr-hud .side { top: 158px; } }
 .tr-hud .carry { background: rgba(0,0,0,.55); padding: 4px 12px; border-radius: 8px; font-weight: 700; }
+.tr-hud .saddlebag { background: rgba(70,45,10,.8); padding: 4px 12px; border-radius: 8px; font-weight: 700; color: #ffd27a; white-space: pre-line; }
 .tr-hud .heart { color: #ff5a4e; font-size: 18px; line-height: 1; }
 .tr-hud .inv { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 auto 8px; max-width: min(92vw, 900px); }
 .tr-hud .inv-title { flex-basis: 100%; font-size: 12px; opacity: .85; text-shadow: 0 1px 2px #000; }
 .tr-hud .inv-item { background: rgba(0,0,0,.6); border: 1px solid #fff4; padding: 3px 10px; border-radius: 6px; white-space: nowrap; font-size: 13px; }
 .tr-hud .carry.slow { color: #ffb02e; }
+.tr-hud .carry.at-risk { color: #fff; background: rgba(170,20,20,.85); animation: tr-risk .35s ease-in-out infinite alternate; }
+@keyframes tr-risk { from { transform: translateX(-2px); } to { transform: translateX(2px); } }
 .tr-hud .loot-total { background: rgba(20,50,20,.85); border: 2px solid #6bff8a; padding: 6px 14px; border-radius: 8px; text-align: right; }
 .tr-hud .loot-total .lt-title { font-size: 18px; font-weight: 800; color: #6bff8a; }
 .tr-hud .loot-total .lt-detail { font-size: 13px; }
@@ -158,12 +187,12 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
   document.head.appendChild(style);
   const root = document.createElement('div');
   root.className = 'tr-hud';
-  root.innerHTML = `<div class="edge"></div><pre class="debug"></pre><div class="place"><div class="place-title"></div><div class="place-sub"></div></div>
+  root.innerHTML = `<div class="daylight"></div><div class="edge"></div><pre class="debug"></pre><div class="place"><div class="place-title"></div><div class="place-sub"></div></div>
     <div class="clock calm"><div class="clock-head"><span class="phase"></span><span class="wanted"></span><span class="bank"></span></div><div class="clock-row"><span class="clock-time"></span><div class="clock-bar"><div></div></div><span class="clock-rate"></span></div><span class="eta"></span>
       <div class="heat-row cool"><span class="heat-label"></span><div class="heat-bar"><div></div><span class="tick"></span><span class="tick"></span></div></div>
       <div class="heat-notices"></div></div>
     <div class="top"><span class="hit">!</span><span class="hp-label heart" title="health" aria-label="health">♥</span><div class="health"><div></div></div><span class="hp-text"></span></div>
-    <div class="side"><div class="loot-total"><div class="lt-title"></div><div class="lt-detail"></div></div><div class="boost"><span class="boost-text"></span><div class="boost-bar"><div></div></div></div><div class="carry"></div><div class="horse-call"></div></div>
+    <div class="side"><div class="sun"><span class="sun-icon">☀</span><span class="sun-time"></span><span class="sun-text"></span><div class="sun-bar"><div></div></div></div><div class="loot-total"><div class="lt-title"></div><div class="lt-detail"></div></div><div class="boost"><span class="boost-text"></span><div class="boost-bar"><div></div></div></div><div class="carry"></div><div class="saddlebag"></div><div class="horse-call"></div></div>
     <div class="bottom"><div class="inv"></div><div class="ask"><div class="ask-title"></div><div class="ask-bar"><div></div></div><div class="ask-hint"></div></div><div class="prompt"></div><div class="notice"></div><div class="controls"></div></div>`;
   parent.appendChild(root);
   const q = <T extends HTMLElement>(sel: string) => root.querySelector(sel) as T;
@@ -172,8 +201,9 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
     lootEl = q('.loot-total'), lootTitle = q('.lt-title'), lootDetail = q('.lt-detail'),
     hpText = q('.hp-text'), carryEl = q('.carry'), horseEl = q('.horse-call'), invEl = q('.inv'), prompt = q('.prompt'), notice = q('.notice'), controls = q('.controls');
   const eta = q('.eta');
-  const wantedEl = q('.wanted'), bankEl = q('.bank');
+  const wantedEl = q('.wanted'), bankEl = q('.bank'), bagEl = q('.saddlebag');
   const clock = q('.clock'), clockTime = q('.clock-time'), clockFill = q<HTMLDivElement>('.clock-bar > div'), clockRate = q('.clock-rate');
+  const sunEl = q('.sun'), sunIcon = q('.sun-icon'), sunTime = q('.sun-time'), sunText = q('.sun-text'), sunFill = q<HTMLDivElement>('.sun-bar > div'), daylight = q<HTMLDivElement>('.daylight');
   const boostEl = q('.boost'), boostText = q('.boost-text'), boostFill = q<HTMLDivElement>('.boost-bar > div');
   const ask = q('.ask'), askTitle = q('.ask-title'), askBar = q('.ask-bar'), askFill = q<HTMLDivElement>('.ask-bar > div'), askHint = q('.ask-hint');
   const heatRow = q('.heat-row'), heatLabel = q('.heat-label'), heatFill = q<HTMLDivElement>('.heat-bar > div'), heatBar = q<HTMLDivElement>('.heat-bar'), heatNotices = q('.heat-notices'), edge = q('.edge');
@@ -201,7 +231,19 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
       if (s.health) {
         const pct = Math.max(0, Math.min(100, (s.health.now / s.health.max) * 100));
         bar.style.width = `${pct}%`;
-        set(hpText, `${s.health.now}/${s.health.max}${s.health.day !== undefined ? `  day ${s.health.day}` : ''}`);
+        set(hpText, `${s.health.now}/${s.health.max}${s.health.label ? `  ${s.health.label}` : s.health.day !== undefined ? `  day ${s.health.day}` : ''}`);
+      }
+      sunEl.style.display = s.sun ? '' : 'none';
+      daylight.style.display = s.sun ? '' : 'none';
+      if (s.sun) {
+        setClass(sunEl, `sun ${s.sun.phase}`);
+        setClass(daylight, `daylight ${s.sun.phase === 'night' ? 'night' : 'dusk'}`);
+        set(sunIcon, s.sun.phase === 'night' ? '☾' : '☀');
+        set(sunTime, s.sun.time);
+        set(sunText, s.sun.text);
+        sunFill.style.width = `${Math.round(Math.max(0, Math.min(1, s.sun.share)) * 100)}%`;
+        const op = (Math.round(Math.max(0, Math.min(1, s.sun.tint)) * 100) / 100).toString();
+        if (daylight.style.opacity !== op) daylight.style.opacity = op;
       }
       boostEl.style.display = s.boost ? '' : 'none';
       if (s.boost) {
@@ -209,13 +251,17 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
         set(boostText, s.boost.text);
         boostFill.style.width = `${Math.round(Math.max(0, Math.min(1, s.boost.share)) * 100)}%`;
       }
+      bagEl.style.display = s.saddlebag ? '' : 'none';
+      if (s.saddlebag) set(bagEl, s.saddlebag.text);
       carryEl.style.display = s.carry ? '' : 'none';
       if (s.carry) {
         const c = s.carry;
         const cap = c.limit ? `/${c.maxWeight}` : '';
         const items = c.limit ? `${c.items}/${c.maxItems}` : `${c.items}`;
-        set(carryEl, `$${c.value}  weight ${c.weight.toFixed(1)}${cap}  items ${items}${c.speed < 1 ? `  speed ${Math.round(c.speed * 100)}%` : ''}`);
-        carryEl.classList.toggle('slow', c.speed < 1);
+        const rocks = c.rocks != null ? `  rocks ${c.rocks}` : '';
+        set(carryEl, `${c.atRisk ? 'AT RISK ' : 'CARRYING '}$${c.value}  weight ${c.weight.toFixed(1)}${cap}  items ${items}${c.speed < 1 ? `  speed ${Math.round(c.speed * 100)}%` : ''}${rocks}`);
+        carryEl.classList.toggle('slow', c.speed < 1 && !c.atRisk);
+        carryEl.classList.toggle('at-risk', !!c.atRisk);
       }
       lootEl.style.display = s.lootTotal ? '' : 'none';
       if (s.lootTotal) { set(lootTitle, s.lootTotal.title); set(lootDetail, s.lootTotal.detail); }
@@ -248,11 +294,11 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
       eta.style.display = s.eta ? '' : 'none';
       if (s.eta) set(eta, s.eta);
       if (s.clock) {
-        const share = s.clock.total > 0 ? Math.max(0, Math.min(1, s.clock.sec / s.clock.total)) : 0;
-        setClass(clock, `clock ${clockStep(share)}`);
+        const share = s.clock.law ? 0 : s.clock.total > 0 ? Math.max(0, Math.min(1, s.clock.sec / s.clock.total)) : 0;
+        setClass(clock, `clock ${s.clock.law ? 'critical' : clockStep(share)}`);
         clockFill.style.width = `${share * 100}%`;
-        set(clockTime, clockText(s.clock.sec));
-        set(clockRate, s.clock.to ? `to ${s.clock.to}` : '');
+        set(clockTime, s.clock.law ? 'LAW' : clockText(s.clock.sec));
+        set(clockRate, s.clock.law ? `aboard at ${s.clock.law}: hide or get off` : s.clock.label ?? (s.clock.to ? `to ${s.clock.to}` : ''));
         setClass(clockRate, `clock-rate${s.clock.to ? ' town' : ''}`);
       }
       heatRow.style.display = s.heat ? '' : 'none';

@@ -79,3 +79,34 @@ export function createStretchTracker(list: readonly MapStretch[], o: StretchOpti
     reset() { current = null; shown = null; shownAt = -Infinity; lastAnnounced.clear(); floor = 0; },
   };
 }
+
+/** A town's limits along the line, as map x (x0 < x1): between its two limits signs. */
+export interface TownZone { id: string; name: string; x0: number; x1: number }
+
+/**
+ * The town-limits banner (Devlin, PR #92: the signs alone did not say it was the town): riding or
+ * riding aboard past a town's near sign shows "<Town>" over "town limits: the law is watching" for
+ * `bannerSec`, the same way a stretch's name shows. Each town once per `REANNOUNCE_SEC`.
+ */
+export function createTownLimitsTracker(zones: readonly TownZone[], bannerSec: number) {
+  let current: TownZone | null = null;
+  let shown: TownZone | null = null, shownAt = -Infinity;
+  const lastAnnounced = new Map<string, number>();
+  return {
+    update(x: number, nowSec: number): StretchView['banner'] {
+      const here = zones.find((z) => x >= z.x0 + HYSTERESIS_TILES && x < z.x1 - HYSTERESIS_TILES)
+        ?? (current && x >= current.x0 && x < current.x1 ? current : null);
+      if (here !== current) {
+        current = here;
+        if (here && bannerSec > 0 && nowSec - (lastAnnounced.get(here.id) ?? -Infinity) > REANNOUNCE_SEC) {
+          shown = here; shownAt = nowSec; lastAnnounced.set(here.id, nowSec);
+        }
+      }
+      const age = nowSec - shownAt;
+      if (!shown || age >= bannerSec) return null;
+      const alpha = Math.max(0, Math.min(1, age / FADE_SEC, (bannerSec - age) / FADE_SEC));
+      return { title: shown.name, sub: 'town limits: the law is watching', alpha };
+    },
+    reset() { current = null; shown = null; shownAt = -Infinity; lastAnnounced.clear(); },
+  };
+}

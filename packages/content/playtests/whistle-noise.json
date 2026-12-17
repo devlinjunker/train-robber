@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "whistle-noise",
+  "title": "Whistling is heard",
+  "question": "Core loop PR: whistling for your horse (F aboard) makes a noise ring for 1.5 s, 3.75 tiles (1.25x a loot search, Devlin's round 2). Does it make the getaway tense without feeling unfair?",
+  "pr": 68,
+  "setups": [
+    {
+      "id": "default",
+      "name": "3.75 tiles (default)"
+    },
+    {
+      "id": "silent",
+      "name": "Before: silent",
+      "set": {
+        "ai.noise.whistleRadiusTiles": 0
+      }
+    },
+    {
+      "id": "three",
+      "name": "Round 1: 3 tiles",
+      "set": {
+        "ai.noise.whistleRadiusTiles": 3
+      }
+    },
+    {
+      "id": "six",
+      "name": "6 tiles",
+      "set": {
+        "ai.noise.whistleRadiusTiles": 6
+      }
+    }
+  ],
+  "numbers": [
+    "outcomes",
+    "banked",
+    "lootLeft",
+    "heat"
+  ],
+  "status": "done",
+  "conclusion": "The whistle ring needed to be a little larger, about 1.25x (now 3.75 tiles)."
+}

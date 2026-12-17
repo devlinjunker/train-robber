@@ -7,7 +7,7 @@ import type { Command, Steering } from '@train-robber/sim';
 /** 1 to 9 drop that item from the open inventory (I). */
 export type SlotAction = `slot${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 export type GameAction = 'commit' | 'jump' | 'cancel' | 'retry' | 'switch' | 'drop' | 'heat' | 'alarm' | 'endDay' | 'boost' | 'crouch' | 'cashOut' | SlotAction;
-export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute' | 'cycleGraphics' | 'toggleFrameCap';
+export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute' | 'cycleGraphics' | 'toggleFrameCap' | 'tickets';
 export type Action = GameAction | ViewAction;
 
 /** Bindings live in the client, not sim config. */
@@ -27,6 +27,8 @@ export const BINDINGS: Readonly<Record<string, Action>> = {
   KeyJ: 'toggleFrameCap', // dev-only: options menu (30 fps cap)
   // Playtest debug (M6b): K ends the day off a run (full health, day + 1, wanted decay).
   KeyK: 'endDay', // dev-only: dev flag (real day ends: camp, stage home, dusk)
+  // T at a town (camp on a map with no towns): the tickets out of the territory (roguelite life).
+  KeyT: 'tickets',
   // I shows what you carry; with it open, 1 to 9 drop that item.
   KeyI: 'toggleInventory',
   ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`Digit${i + 1}`, `slot${i + 1}` as SlotAction])),
@@ -122,6 +124,7 @@ export class InputMapper {
   private lastSteer = { x: 0, y: 0 };
   private eDown = false;
   private cDown = false;
+  private campDown = false;
 
   /** Commands for one tick. Intents are only sent when they change, which keeps the log small. */
   commands(snap: InputSnapshot, ctx: MapContext): Command[] {
@@ -167,6 +170,12 @@ export class InputMapper {
       if (!this.cDown && (cHeld || snap.actions.includes('crouch'))) { this.cDown = true; out.push({ type: 'crouch', on: true }); }
       if (this.cDown && !cHeld) { this.cDown = false; out.push({ type: 'crouch', on: false }); }
     } else this.cDown = false;
+    // C held on the horse makes camp (stakes PR): the press and the release, like E.
+    if (!ctx.aboard) {
+      const cHeld = k.has('KeyC');
+      if (!this.campDown && (cHeld || snap.actions.includes('crouch'))) { this.campDown = true; out.push({ type: 'camp', held: true }); }
+      if (this.campDown && !cHeld) { this.campDown = false; out.push({ type: 'camp', held: false }); }
+    } else if (this.campDown) { this.campDown = false; out.push({ type: 'camp', held: false }); }
     for (const a of snap.actions) {
       if (a === 'commit') continue;
       if (a === 'jump') out.push({ type: 'jump' });
