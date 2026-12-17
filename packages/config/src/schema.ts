@@ -104,8 +104,8 @@ export const GameSchema = z.object({
     ladderPerfectOnly: z.boolean(),
     /**
      * Riding beside the train you committed to, you see the guards inside a car who stand in a cone
-     * through an opening (side door or end door) within `rangeTiles` of the horse: `coneHalfAngleDeg`
-     * either side of straight in, up to `sightTiles` deep, with nothing in between. Client only.
+     * through a side door within `rangeTiles` of the horse: `coneHalfAngleDeg` either side of
+     * straight in, up to `sightTiles` deep, with nothing in between. Client only.
      */
     doorPeek: z.object({
       /** See guards through a door while riding beside the train. */
@@ -116,12 +116,8 @@ export const GameSchema = z.object({
       coneHalfAngleDeg: z.number().gt(0).max(90),
       /** How deep into the car the cone reaches. */
       sightTiles: positive,
-      /** Windows count as openings too, for the cone and for guards near one (Devlin, PR #74 playtest). */
-      windows: z.boolean(),
-      /** A guard within this many tiles of a door or window on your side shows while you ride beside the train (0: off). */
+      /** A guard within this many tiles of a side door on your side shows while you ride beside the train (0: off). */
       nearOpeningTiles: z.number().min(0),
-      /** How close the horse must be to that door or window for it. */
-      nearFromTiles: positive,
     }).strict(),
   }).strict(),
   health: z.object({
@@ -258,6 +254,8 @@ export const GameSchema = z.object({
     quickRetryGapTiles: positive,
     /** H raises heat by this much (cause `debug`), so the heat meter and drain can be playtested before loot and guards; 0 turns it off. */
     debugHeatStep: z.number().min(0),
+    /** Initial lifetime earned for playtests; non-null runs are practice and do not save. */
+    initialLifetimeEarned: z.number().int().min(0).nullable(),
     /**
      * Test setup for being seen from outside (Devlin, PR #36 playtest): the first guard stands on the
      * left ledge of its car and the second on that car's rear platform, both on watch. Preset `roof-edge-test`.
@@ -1046,16 +1044,19 @@ export const GameSchema = z.object({
       /** How long a climb up or down takes, for the player and for guards. */
       climbSec: z.number().min(0),
       /**
-       * `perTrain` ladders up the long sides of the cars that have end ladders (which car and side is a
-       * hash of the train's car list), `fromEndTiles` in from that `end`. Reached by jumping from the
-       * horse (`boarding.targets.sideLadders`) or with E from the ledge beside it; it climbs to the roof
-       * in `climbSec` (issue #60, PR #65).
+       * `perTrain` ladders up the long sides of the cars that have end ladders. The train id and car
+       * list pick the car, side, end and (when ranged) distance from that end. Reached by jumping
+       * from the horse (`boarding.targets.sideLadders`) or with E from the ledge beside it; it climbs
+       * to the roof in `climbSec` (issue #60, PR #65).
        */
       sideLadder: z.object({
-        /** The car end the side ladder is measured from. */
-        end: z.enum(['front', 'rear']),
-        /** How far in from that end it stands. */
-        fromEndTiles: z.number().min(0.5),
+        /** The car end the side ladder is measured from (`either` picks one for each train). */
+        end: z.enum(['front', 'rear', 'either']),
+        /** How far in from that end it stands, or [min, max] tiles for a deterministic per-train pick. */
+        fromEndTiles: z.union([
+          z.number().min(0.5),
+          z.tuple([z.number().min(0.5), z.number().min(0.5)]).refine(([min, max]) => min <= max, { message: 'minimum must not be above maximum' }),
+        ]),
         /** How many side ladders a train has. */
         perTrain: z.number().int().min(0),
       }).strict(),

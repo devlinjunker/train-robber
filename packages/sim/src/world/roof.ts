@@ -68,7 +68,7 @@ export function sideLadderInReach(state: GameState, config: SimConfig, p: Player
   const side = y < 0 ? 'left' : y >= g.carRows[f.car]! ? 'right' : null;
   if (!side) return null;
   const reach = config.values.outside.roof.ladderReachTiles;
-  return trainSideLadders(config, train.cars).find((l) => l.car === f.car && l.side === side && Math.abs(l.x - x) <= reach) ?? null;
+  return trainSideLadders(config, train.cars, train.id).find((l) => l.car === f.car && l.side === side && Math.abs(l.x - x) <= reach) ?? null;
 }
 
 /**
@@ -143,7 +143,7 @@ export function climb(ctx: RoofCtx & { emit(ev: SimEvent): void }, p: PlayerStat
     // On a ledge by a side ladder: up it to the roof, from where you hang on it.
     const s = sideLadderInReach(ctx.state, ctx.config, p)!;
     const rows = trainGrid(ctx.config, ctx.state.world.trains.find((t) => t.id === parseCarFrame(p.placement.frame)!.trainId)!.cars).carRows[s.car]!;
-    rp.climb = { ticks: Math.max(1, ctx.config.values.outside.roof.climbTicks), car: s.car, end: ctx.config.values.outside.roof.sideLadder.end, to: 'roof', side: s.side };
+    rp.climb = { ticks: Math.max(1, ctx.config.values.outside.roof.climbTicks), car: s.car, end: s.end, to: 'roof', side: s.side };
     p.placement.x = s.x;
     p.placement.y = s.side === 'left' ? -SIDE_LADDER_OUT : rows + SIDE_LADDER_OUT;
     rp.search = null;

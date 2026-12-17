@@ -4,7 +4,7 @@
 // in a cone through a door show (the pure `guardsInCone` helper).
 import { describe, it, expect } from 'vitest';
 import {
-  boardingCheck, carBoardingTargets, createSim, entryPointWorld, guardsInCone, guardsNearOpenings, ROOF_STEP_IN, SIDE_LADDER_OUT, sideLadderInReach, targetZoneWidths, trainGrid, trainOpenings, trainSideLadders,
+  boardingCheck, carBoardingTargets, createSim, entryPointWorld, guardsInCone, guardsNearOpenings, ROOF_STEP_IN, SIDE_LADDER_OUT, sideDoorOpenings, sideLadderInReach, targetZoneWidths, trainGrid, trainOpenings, trainSideLadders,
   type Command, type GameState, type Sim, type SimConfig, type SimEvent,
 } from '../src';
 import { asciiCar, OUTSIDE, ROOF, TEST_CARS, testConfig, testMap } from './fixtures';
@@ -60,7 +60,8 @@ const REAR_PLATFORM_ALONG = -(8 + 0.5);
 
 function theLadder(c: SimConfig) {
   const sim = setup(c);
-  const l = trainSideLadders(c, S(sim).world.trains[0]!.cars)[0]!;
+  const train = S(sim).world.trains[0]!;
+  const l = trainSideLadders(c, train.cars, train.id)[0]!;
   return { ...l, along: 8 - l.x };
 }
 
@@ -79,6 +80,15 @@ describe('boarding targets', () => {
     expect(trainSideLadders(c, train.cars)).toHaveLength(1);
     expect(trainSideLadders(cfg({}, { sideLadder: { ...ROOF.sideLadder, perTrain: 3 } }), train.cars)).toHaveLength(3);
     expect(trainSideLadders(cfg({ sideLadders: false }), train.cars)).toHaveLength(0);
+    const varied = cfg({}, { sideLadder: { end: 'either', fromEndTiles: [2, 5], perTrain: 1 } });
+    const positions = Array.from({ length: 20 }, (_, i) => trainSideLadders(varied, train.cars, `train-${i}`)[0]!);
+    expect(new Set(positions.map((l) => `${l.car}:${l.side}:${l.end}:${l.x}`)).size).toBeGreaterThan(1);
+    positions.forEach((l, i) => {
+      const fromEnd = l.end === 'rear' ? trainGrid(varied, train.cars).carCols[l.car]! - l.x : l.x;
+      expect(fromEnd).toBeGreaterThanOrEqual(2);
+      expect(fromEnd).toBeLessThanOrEqual(5);
+      expect(trainSideLadders(varied, train.cars, `train-${i}`)[0]).toEqual(l);
+    });
     const doorsOnly = cfg({ platforms: 'none', sideLadders: false });
     expect(cars.flatMap((car) => carBoardingTargets(doorsOnly, car, train.cars)).every((t) => t.kind === 'door')).toBe(true);
     // Shut doors drop only the doors.
@@ -117,7 +127,7 @@ describe('boarding targets', () => {
     const l = theLadder(c);
     const sim = beside(c, l.car, l.along, l.side);
     expect(jumpAt(sim).find((e) => e.type === 'BoardingAttempt')).toMatchObject({ result: 'perfect', target: 'ladder' });
-    expect(rp(sim).climb).toMatchObject({ to: 'roof', side: l.side, car: l.car });
+    expect(rp(sim).climb).toMatchObject({ to: 'roof', side: l.side, end: l.end, car: l.car });
     const rows = 6;
     expect(me(sim).placement).toMatchObject({ x: l.x, y: l.side === 'left' ? -SIDE_LADDER_OUT : rows + SIDE_LADDER_OUT });
     let climbed: SimEvent | undefined;
@@ -137,7 +147,7 @@ describe('boarding targets', () => {
     me(sim).placement = { frame: `car:${trainId}:${l.car}`, x: l.x + 0.5, y: ledgeY, layer: 'interior' };
     expect(sideLadderInReach(S(sim), c, me(sim))).toMatchObject({ car: l.car, side: l.side });
     step(sim, { type: 'climb' });
-    expect(rp(sim).climb).toMatchObject({ to: 'roof', side: l.side });
+    expect(rp(sim).climb).toMatchObject({ to: 'roof', side: l.side, end: l.end });
     for (let i = 0; i < c.values.outside.roof.climbTicks + 1; i++) step(sim);
     expect(me(sim).placement.layer).toBe('roof');
     // Too far along the ledge: no ladder.
@@ -193,11 +203,18 @@ describe('windows and guards near openings (PR #74 playtest)', () => {
   const c = testConfig({}, 'win00001', { carTemplates: { ...TEST_CARS, win: WIN } });
   const cars = ['engine', 'win'];
 
-  it('lists window cells of the outer walls as openings only with windows on', () => {
+  it('lists window cells of the outer walls as openings only when requested', () => {
     expect(trainOpenings(c, cars).filter((o) => o.kind === 'window')).toEqual([]);
     const w = trainOpenings(c, cars, true).filter((o) => o.kind === 'window');
     expect(w.map((o) => [o.car, o.side, o.x, o.y])).toEqual([[1, 'left', 4.5, 0.5], [1, 'right', 10.5, 5.5]]);
     expect(w[0]!.facing).toEqual({ x: 0, y: 1 });
+  });
+
+  it('only exposes side doors for boarding peeks', () => {
+    const openings = sideDoorOpenings(c, cars);
+    expect(openings.every((o) => o.kind === 'door' && (o.side === 'left' || o.side === 'right'))).toBe(true);
+    expect(openings.some((o) => o.side === 'front' || o.side === 'rear')).toBe(false);
+    expect(openings.some((o) => o.kind === 'window')).toBe(false);
   });
 
   it('shows guards within the distance of an opening, not further in', () => {
@@ -208,5 +225,12 @@ describe('windows and guards near openings (PR #74 playtest)', () => {
     expect(guardsNearOpenings([win], 2.5, guards)).toEqual([1]);
     expect(guardsNearOpenings([win], 4, guards)).toEqual([1, 2]);
     expect(guardsNearOpenings([], 4, guards)).toEqual([]);
+  });
+
+  it('only exposes side doors for boarding peeks', () => {
+    const openings = sideDoorOpenings(c, cars);
+    expect(openings.every((o) => o.kind === 'door' && (o.side === 'left' || o.side === 'right'))).toBe(true);
+    expect(openings.some((o) => o.side === 'front' || o.side === 'rear')).toBe(false);
+    expect(openings.some((o) => o.kind === 'window')).toBe(false);
   });
 });

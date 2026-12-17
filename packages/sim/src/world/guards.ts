@@ -307,20 +307,20 @@ export function trainLadders(config: SimConfig, cars: readonly string[]): Ladder
 }
 
 /** A ladder up a car's long side (issue #60): car `car`, side `side`, at car-frame x `x`. Only reached from the horse. */
-export interface SideLadder { car: number; side: 'left' | 'right'; x: number }
+export interface SideLadder { car: number; side: 'left' | 'right'; end: CarEnd; x: number }
 
 const sideLadderCache = new WeakMap<object, Map<string, SideLadder[]>>();
 
 /**
  * Every side ladder of a train: `outside.roof.sideLadder.perTrain` of them (Devlin, PR #65: one),
- * each up one long side of a car that has end ladders (`ladderCarShare`), `fromEndTiles` in from its
- * `end`. Which car and side comes from a hash of the car list, like the end ladders, so it is fixed for
- * a train's layout. None with the roof off or `boarding.targets.sideLadders` off.
+ * each up one long side of a car that has end ladders (`ladderCarShare`). Its car, side, end and
+ * distance from that end come from hashes of the car list, so a train keeps its layout. None with
+ * the roof off or `boarding.targets.sideLadders` off.
  */
-export function trainSideLadders(config: SimConfig, cars: readonly string[]): SideLadder[] {
+export function trainSideLadders(config: SimConfig, cars: readonly string[], trainId = cars.join(',')): SideLadder[] {
   let byCars = sideLadderCache.get(config.values);
   if (!byCars) { byCars = new Map(); sideLadderCache.set(config.values, byCars); }
-  const key = cars.join(',');
+  const key = `${trainId}#${cars.join(',')}`;
   const hit = byCars.get(key);
   if (hit) return hit;
   const rc = config.values.outside.roof;
@@ -333,8 +333,14 @@ export function trainSideLadders(config: SimConfig, cars: readonly string[]): Si
     spots.sort((a, b) => a.h - b.h || a.car - b.car || (a.side < b.side ? -1 : 1));
     for (const s of spots.slice(0, rc.sideLadder.perTrain).sort((a, b) => a.car - b.car || (a.side < b.side ? -1 : 1))) {
       const cols = g.carCols[s.car]!;
-      const from = Math.min(rc.sideLadder.fromEndTiles, cols / 2);
-      out.push({ car: s.car, side: s.side, x: rc.sideLadder.end === 'rear' ? cols - from : from });
+      const endHash = hashOf(`${key}#side-end#${s.car}#${s.side}`);
+      const end = rc.sideLadder.end === 'either' ? (endHash % 2 === 0 ? 'front' : 'rear') : rc.sideLadder.end;
+      const distance = rc.sideLadder.fromEndTiles;
+      const from = Array.isArray(distance)
+        ? distance[0] + (hashOf(`${key}#side-distance#${s.car}#${s.side}`) / 0xffffffff) * (distance[1] - distance[0])
+        : distance;
+      const clamped = Math.min(from, cols / 2);
+      out.push({ car: s.car, side: s.side, end, x: end === 'rear' ? cols - clamped : clamped });
     }
   }
   byCars.set(key, out);

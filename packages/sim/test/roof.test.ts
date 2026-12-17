@@ -233,8 +233,8 @@ describe('guards climbing after you', () => {
       Object.assign(S(sim).run!.guards[0]!, { car: 1, x: -0.35, y: 2, fx: 0, fy: -1, roof: false, state: 'alert', spotted: true, lastKnown: { car: 1, x: -0.35, y: 1.5, roof: false }, climb: null, patrol: null });
       return sim;
     };
-    expect(ofType(steps(climbing(0.1), 5), 'ThrownOff')).toHaveLength(1);
-    expect(ofType(steps(climbing(0.6), 10), 'ThrownOff')).toEqual([]);
+    expect(ofType(steps(climbing(0.2), 5), 'ThrownOff')).toHaveLength(1);
+    expect(ofType(steps(climbing(0.4), 10), 'ThrownOff')).toEqual([]);
   });
 
   it('a calm guard up on a roof climbs back down to its post', () => {

@@ -56,9 +56,9 @@ export function applyOutcome(persistent: PersistentState, outcome: RunOutcome, s
   return { persistent: next, banked, stashed };
 }
 
-/** Whether runs are practice: `wanted.forceLevel` is set, so they save nothing (G9). */
+/** Whether runs are practice: forced wanted or an initial lifetime-earnings test value means they save nothing. */
 export function isPractice(config: SimConfig): boolean {
-  return config.values.wanted.forceLevel != null;
+  return config.values.wanted.forceLevel != null || config.values.playtest.initialLifetimeEarned !== null;
 }
 
 /**

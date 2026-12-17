@@ -728,7 +728,7 @@ export interface SimConfig {
       landing: { stumbleTicks: number; stumbleSpeedScale: number; goodStumbleInTiles: number };
       targets: { doors: boolean; platforms: 'none' | 'caboose' | 'train-end' | 'all'; sideLadders: boolean };
       ladderPerfectOnly: boolean;
-      doorPeek: { enabled: boolean; rangeTiles: number; coneHalfAngleDeg: number; coneCos: number; sightTiles: number; windows: boolean; nearOpeningTiles: number; nearFromTiles: number };
+      doorPeek: { enabled: boolean; rangeTiles: number; coneHalfAngleDeg: number; coneCos: number; sightTiles: number; nearOpeningTiles: number };
     };
     /** `scope`: `day` keeps one health bar until you die, `run` refills it at every commit. */
     health: { max: number; scope: 'day' | 'run' };
@@ -748,7 +748,7 @@ export interface SimConfig {
      * scope only), only from `offRunMinImpactTilesPerSec`, with no scrapes.
      */
     collision: { damageFraction: number; obstacleDamageFraction: number; scrapeDamageFraction: number; minImpactTilesPerSec: number; fullImpactTilesPerSec: number; offRunMinImpactTilesPerSec: number; cooldownTicks: number; obstacleCanKill: boolean };
-    playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; edgeGuards: boolean; endDayKey: boolean; startAboard: boolean };
+    playtest: { quickRetry: boolean; quickRetryGapTiles: number; debugHeatStep: number; initialLifetimeEarned: number | null; edgeGuards: boolean; endDayKey: boolean; startAboard: boolean };
     /** The whistle, the riderless horse and the mount jump (U4, G3, G11, G12, G14, G15, G24). */
     extraction: {
       /** Arrival delay range, seconds; the horse starts delay x (horse.maxSpeed - train speed) behind the last car. */
@@ -952,7 +952,7 @@ export interface RoofConfig {
   ladderRow: number;
   ladderReachTiles: number;
   climbTicks: number;
-  sideLadder: { end: CarEnd; fromEndTiles: number; perTrain: number };
+  sideLadder: { end: CarEnd | 'either'; fromEndTiles: number | readonly [number, number]; perTrain: number };
   climbSafeShare: number;
   speedTilesPerTick: number;
   noise: { walkRadiusTiles: number; runRadiusTiles: number; crouchRadiusTiles: number; landRadiusTiles: number; landTicks: number };

@@ -61,6 +61,11 @@ export function trainOpenings(config: SimConfig, cars: readonly string[], window
   return out;
 }
 
+/** Side doors are the only openings visible while boarding from alongside a train. */
+export function sideDoorOpenings(config: SimConfig, cars: readonly string[]): CarOpening[] {
+  return trainOpenings(config, cars).filter((o) => o.kind === 'door' && (o.side === 'left' || o.side === 'right'));
+}
+
 /**
  * The guards standing within `near` tiles of one of `openings` (Devlin, PR #74 playtest: from outside
  * you see a guard by a door or window). Distances in train coordinates; returns their ids in order.

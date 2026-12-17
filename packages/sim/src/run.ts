@@ -8,7 +8,7 @@ import { countdownExpired, HEAT_SOURCES, heatRollChance, heatRollValue, lineCloc
 import type { BoardingTargetKind, Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, TicketRejection, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
 import { advanceMeter, boardingCheck, targetZoneWidths, type BoardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
 import { HORSE_RADIUS, type Impact } from './world/riding';
-import { Space, toTrain, trainGrid } from './world/guards';
+import { Space, toTrain, trainGrid, trainSideLadders } from './world/guards';
 import { isSolid, Terrain, terrainAt } from './world/map';
 import { carCatalog, carEntryPoints, carTemplate, type Side } from './world/cars';
 import { generateLoot, repickFreeTrains } from './world/generate';
@@ -678,7 +678,10 @@ function landAboard(ctx: RunCtx, p: PlayerState, car: number, entry: string, res
   // On a side ladder you climb straight up to the roof.
   if (target === 'ladder') {
     const rc = config.values.outside.roof;
-    rp.climb = { ticks: Math.max(1, rc.climbTicks), car, end: rc.sideLadder.end, to: 'roof', side: entry === 'ladder-left' ? 'left' : 'right' };
+    const train = state.world.trains.find((t) => t.id === run.trainId);
+    const ladder = train && trainSideLadders(config, train.cars, train.id).find((l) => l.car === car && l.side === (entry === 'ladder-left' ? 'left' : 'right'));
+    if (!ladder) throw new Error(`side ladder target not found for car ${car}: ${entry}`);
+    rp.climb = { ticks: Math.max(1, rc.climbTicks), car, end: ladder.end, to: 'roof', side: ladder.side };
   }
   // The riderless horse runs off for `horse.runOffSec`, then leaves the world (U4).
   run.horse = { ...freshHorseCall(), state: 'leaving', ticks: config.values.horse.runOffTicks };

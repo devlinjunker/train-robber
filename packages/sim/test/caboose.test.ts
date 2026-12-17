@@ -2,8 +2,8 @@
 // about 1 in 5 trains, a guard sometimes stands in it, and you can mount your horse from its platform.
 import { describe, it, expect } from 'vitest';
 import {
-  cabooseShareFor, earnedThisLife, carBoardingTargets, carFrame, createSim, generateGuards, mountDoor, pickTrainCars, seedRng,
-  type CarPose, type GameState, type SimConfig, type TrainState,
+  cabooseShareFor, earnedThisLife, boardingCheck, carBoardingTargets, carFrame, createSim, generateGuards, mountDoor, pickTrainCars, seedRng,
+  type CarPose, type Command, type GameState, type SimConfig, type SimEvent, type TrainState,
 } from '../src';
 import { asciiCar, OUTSIDE, TEST_CARS, TEST_MAIL_TRAIN, testConfig, testMap } from './fixtures';
 
@@ -36,6 +36,30 @@ const WITH = ['engine', 'guarded', 'guarded', 'guarded', 'test-caboose'];
 const WITHOUT = WITH.slice(0, 4);
 
 describe('the caboose', () => {
+  it('a perfect landing on its rear platform is hidden from the caboose guard', () => {
+    const c = cfg({ guards: { base: 0, perCar: 0.67, cabooseChance: 1 } });
+    const sim = createSim({ config: c, map: testMap(undefined, { x: 116, y: 22 }), seed: 'cab', playerIds: [1] });
+    const s = sim.state as GameState;
+    const train = s.world.trains[0]!;
+    train.d = 100;
+    const step = (...commands: Command[]): SimEvent[] => sim.step([{ player: 1, commands }]).events;
+    step({ type: 'interact', held: true });
+    const car = sim.cars()[train.cars.length - 1]!;
+    const target = carBoardingTargets(c, car, train.cars).find((t) => t.kind === 'platform' && t.side === 'left')!;
+    const horse = s.world.horses[0]!;
+    Object.assign(horse, { x: target.x + car.uy, y: target.y - car.ux, hx: car.ux, hy: car.uy, speed: 9, cruiseTarget: 9 });
+    step();
+    const guard = s.run!.guards.find((g) => g.car === train.cars.length - 1)!;
+    Object.assign(guard, { x: 5.5, y: 2.5, fx: 1, fy: 0, state: 'unaware', patrol: null });
+    const rider = s.run!.players[1]!;
+    rider.meter.zoneCentre = 0.5;
+    rider.meter.phase = 0.25;
+    expect(boardingCheck(s, sim.map, c, train.id, horse).target).toBe('platform');
+    const events = step({ type: 'jump' });
+    expect(events.find((e) => e.type === 'BoardingAttempt')).toMatchObject({ result: 'perfect', target: 'platform' });
+    expect(events.filter((e) => e.type === 'PlayerSpotted' && e.guard === guard.id)).toEqual([]);
+  });
+
   it('comes on cabooseShare of trains, rolled after the layouts', () => {
     let n = 0;
     const N = 1000;

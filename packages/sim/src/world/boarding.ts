@@ -71,7 +71,7 @@ export function carBoardingTargets(config: SimConfig, car: CarPose, trainCars: r
     for (const ep of tmpl.sideEntries) add('door', ep.id, ep.side, ep.along, { x: ep.cell[0] + 0.5, y: ep.cell[1] + 0.5 });
   }
   out.push(...carPlatformTargets(config, car, trainCars));
-  for (const l of trainSideLadders(config, trainCars)) {
+  for (const l of trainSideLadders(config, trainCars, car.trainId)) {
     if (l.car !== car.index) continue;
     add('ladder', `ladder-${l.side}`, l.side, hl - l.x, { x: l.x, y: l.side === 'left' ? -SIDE_LADDER_OUT : rows + SIDE_LADDER_OUT });
   }

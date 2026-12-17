@@ -4,7 +4,7 @@ import { platformLawmen } from './platformLaw';
 import { Application, Container, Text } from 'pixi.js';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
-  HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, trainOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
+  HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, sideDoorOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
   isPractice, runWantedLevel, lawmenWaitingFor, campCheck, campView, dayClock, dayClockOn,
   type CarOpening, type CarPose, type Command, type Sim, type SimEvent, type TrainState,
   lineTime,
@@ -29,7 +29,7 @@ import { heatBand, heatNotice, tickBucket } from './clock';
 import { createStreamedOverlayGround, drawMapOverlay } from './topdown/mapOverlay';
 import { createMinimap } from './minimap';
 import { timetableText, townEta } from './townEta';
-import { guardsInWorld, sightCones } from './guards';
+import { guardsInWorld, nearbyPlatformGuardIds, platformGuardIds, sightCones } from './guards';
 import { climbPose, jumpLanding } from './roof';
 import { CAR_HEIGHT } from './iso/worldScene';
 import { createSummaryPanel, createSummaryTracker, type BestRun, type RunSummaryView } from './summary';
@@ -295,7 +295,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       return !!t && trainLadders(config, t.cars).some((l) => l.car === index && l.end === end);
     }, sideLadders: (trainId: string, index: number) => {
       const t = sim.state.world.trains.find((q) => q.id === trainId);
-      return t ? trainSideLadders(config, t.cars).filter((l) => l.car === index) : [];
+      return t ? trainSideLadders(config, t.cars, t.id).filter((l) => l.car === index) : [];
     } },
     boostDust: Number.isFinite(boostDustParam) && boostDustParam >= 0 ? boostDustParam : 1 };
   const search = config.values.verbs.search;
@@ -934,10 +934,14 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       for (const id of lastClosed) if (!closedTrains.has(id)) show(`${trainName(id) ?? 'The train you robbed'} has opened its doors again`, 'info', 3500);
       lastClosed = closedTrains;
       const inOpenCar = (car: number) => aboardCar !== null && runTrain !== null && !onRoofNow && !climbing && aboardCar.trainId === runTrain.id && aboardCar.index === car;
-      // Guards out on a platform, the coupling or a ledge are in the open, so they show from anywhere.
       const runGrid = runTrain ? trainGrid(config, runTrain.cars) : null;
-      // So are guards up on a roof or a ladder.
-      const outsideIds = new Set(runGrid ? guardPoses.filter((g) => g.roof || g.climb !== null || spaceAt(runGrid, toTrain(runGrid, g.car, g.x), g.y) !== Space.Inside).map((g) => g.id) : []);
+      const platformIds = runGrid ? platformGuardIds(runGrid, guardPoses) : new Set<number>();
+      const platformViewer = riding && horse ? horse : aboardAt;
+      const nearbyPlatformIds = nearbyPlatformGuardIds(platformIds, guardViews, platformViewer, b.doorPeek.rangeTiles);
+      const outsideIds = new Set(runGrid ? guardPoses.filter((g) => {
+        const space = spaceAt(runGrid, toTrain(runGrid, g.car, g.x), g.y);
+        return g.roof || g.climb !== null || (space !== Space.Inside && (!platformIds.has(g.id) || nearbyPlatformIds.has(g.id)));
+      }).map((g) => g.id) : []);
       // Guards in another car you can see through the open doorways (within sight range, nothing in
       // between): drawn through its roof, with their cones, so you see them coming (Devlin, 2026-10-21).
       const seenIds = new Set<number>(), coneOnlyIds = new Set<number>();
@@ -946,26 +950,25 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
       if (runGrid && frame && runTrain && frame.trainId === runTrain.id && (onRoofNow || climbing)) {
         // Up on a roof (or a ladder) you peek at the guards in the car under you: drawn through its
         // roof, so you can tell who might hear you (shown with ?roofPeek=on).
-        if (roofPeekOn) for (const g of guardPoses) if (!outsideIds.has(g.id) && g.car === (climbing?.car ?? frame.car)) seenIds.add(g.id);
+        if (roofPeekOn) for (const g of guardPoses) if (!outsideIds.has(g.id) && !platformIds.has(g.id) && g.car === (climbing?.car ?? frame.car)) seenIds.add(g.id);
       } else if (runGrid && runTrain && riding && horse && phase === 'approach' && b.doorPeek.enabled) {
         // Riding beside the train: the guards in a cone through a door near you (issue #60), so you
         // can time the jump. Shut doors show nothing.
         const peek = b.doorPeek, shutNow = doorsClosed(s, runTrain);
-        const inside = guardPoses.filter((g) => !outsideIds.has(g.id)).map((g) => ({ id: g.id, lx: toTrain(runGrid, g.car, g.x), y: g.y }));
+        const inside = guardPoses.filter((g) => !outsideIds.has(g.id) && !platformIds.has(g.id)).map((g) => ({ id: g.id, lx: toTrain(runGrid, g.car, g.x), y: g.y }));
         if (inside.length > 0) {
           const near: CarOpening[] = [];
-          for (const o of trainOpenings(config, runTrain.cars, peek.windows)) {
-            // Shut doors show nothing; windows stay see-through.
-            if (shutNow && o.kind === 'door') continue;
+          for (const o of sideDoorOpenings(config, runTrain.cars)) {
+            if (shutNow) continue;
             const car = cars.find((c) => c.trainId === runTrain.id && c.index === o.car);
             if (!car) continue;
             const at = carToWorld(car, o.x, o.y);
             const d = Math.hypot(at.x - horse.x, at.y - horse.y);
-            if (d <= peek.rangeTiles) for (const id of guardsInCone(runGrid, o, o.facing, peek.coneCos, peek.sightTiles, inside)) seenIds.add(id);
-            // A guard close to a door or window on your side shows from further off (Devlin, PR #74
-            // playtest): end openings count from either side.
-            const yourSide = o.side === 'front' || o.side === 'rear' || o.side === sideOf(car, horse.x, horse.y);
-            if (peek.nearOpeningTiles > 0 && yourSide && d <= peek.nearFromTiles) near.push(o);
+            if (d > peek.rangeTiles) continue;
+            if (o.side === sideOf(car, horse.x, horse.y)) {
+              for (const id of guardsInCone(runGrid, o, o.facing, peek.coneCos, peek.sightTiles, inside)) seenIds.add(id);
+              if (peek.nearOpeningTiles > 0) near.push(o);
+            }
           }
           for (const id of guardsNearOpenings(near, peek.nearOpeningTiles, inside)) seenIds.add(id);
         }
@@ -995,7 +998,7 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           }
         }
         for (const g of guardPoses) {
-          if (inOpenCar(g.car) || outsideIds.has(g.id)) continue;
+          if (inOpenCar(g.car) || outsideIds.has(g.id) || platformIds.has(g.id)) continue;
           const glx = toTrain(runGrid, g.car, g.x);
           if (peekSpans.some((p) => p.car === g.car && glx >= p.lx0 && glx <= p.lx1)) { seenIds.add(g.id); continue; }
           // As far as it could see you (hud.peekNextCar.matchGuardSight), so it can't spot you unseen.
@@ -1050,8 +1053,8 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
           aboard: aboardCar && aboardAt ? { trainId: aboardCar.trainId, index: aboardCar.index, ...aboardAt, roof: onRoofNow, climb: climbing?.progress ?? null, sideClimb: !!run?.climb?.side, lift } : null, focus,
           slipping: !!run?.slip, jumpCue,
           horseSpeed: horseState.speed, inMud,
-          guards: guardViews.filter((v) => inOpenCar(v.car) || outsideIds.has(v.id)),
-          cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => inOpenCar(g.car) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise, hatches, rock, aim,
+          guards: guardViews.filter((v) => (inOpenCar(v.car) && !platformIds.has(v.id)) || outsideIds.has(v.id)),
+          cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => (inOpenCar(g.car) && !platformIds.has(g.id)) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise, hatches, rock, aim,
           throughGuards: guardViews.filter((v) => seenIds.has(v.id)),
           platformLawmen: platformLawmen(map, lawmenWaiting),
           peeks,
