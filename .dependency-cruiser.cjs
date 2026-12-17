@@ -58,13 +58,25 @@ module.exports = {
       to: { path: '^packages/client/src/(iso|topdown|render/pixi)/|^packages/client/src/(gameClient|carScene|screenOverlay|minimap|lowResPass)\\.ts$|(^|node_modules/)(pixi\\.js|three)(/|$)' },
     },
     {
-      name: 'pixi-only-in-renderer-files',
-      comment: 'Only render/pixi/ may import pixi.js (renderer-decoupling-audit.md).',
+      name: 'renderer-libraries-only-in-backends',
+      comment: 'Renderer libraries belong only to their own implementation folders; renderer-neutral client code cannot import them (renderer-decoupling-audit.md step 8).',
       severity: 'error',
       from: {
         path: '^packages/client/src/',
-        pathNot: '^packages/client/src/render/pixi/',
+        pathNot: '^packages/client/src/render/(pixi|three)/',
       },
+      to: { path: '(^|node_modules/)(pixi\\.js|three)(/|$)' },
+    },
+    {
+      name: 'three-outside-pixi',
+      severity: 'error',
+      from: { path: '^packages/client/src/render/pixi/' },
+      to: { path: '(^|node_modules/)three(/|$)' },
+    },
+    {
+      name: 'pixi-outside-three',
+      severity: 'error',
+      from: { path: '^packages/client/src/render/three/' },
       to: { path: '(^|node_modules/)pixi\\.js(/|$)' },
     },
     {

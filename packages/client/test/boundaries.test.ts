@@ -41,6 +41,23 @@ describe('renderer boundaries', () => {
     expect(outside).toEqual([]);
   });
 
+  it('renderer libraries are confined to their matching implementation folders', () => {
+    const files = sources(join(ROOT, 'packages/client/src'));
+    const outside = files.filter((f) => {
+      if (!RENDERER_LIB.test(readFileSync(f, 'utf8'))) return false;
+      const path = relative(join(ROOT, 'packages/client/src'), f).replaceAll('\\', '/');
+      return !path.startsWith('render/pixi/') && !path.startsWith('render/three/');
+    }).map((f) => relative(ROOT, f));
+    expect(outside).toEqual([]);
+    const crossBackend = files.filter((f) => {
+      const source = readFileSync(f, 'utf8');
+      const path = relative(join(ROOT, 'packages/client/src'), f).replaceAll('\\', '/');
+      return path.startsWith('render/pixi/') ? /(?:from|import)\s*\(?\s*['"]three(?:\/[^'"]*)?['"]/.test(source)
+        : path.startsWith('render/three/') && /(?:from|import)\s*\(?\s*['"]pixi\.js(?:\/[^'"]*)?['"]/.test(source);
+    }).map((f) => relative(ROOT, f));
+    expect(crossBackend).toEqual([]);
+  });
+
   it('the renderer boundary types import no renderer library', () => {
     expect(importsRendererLib([join(ROOT, 'packages/client/src/render/types.ts')])).toEqual([]);
   });
