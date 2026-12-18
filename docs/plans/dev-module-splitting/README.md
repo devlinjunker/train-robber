@@ -24,6 +24,11 @@ Use a few modules in the packages that own the behavior, rather than one file fo
 The normal game should receive the settings or callbacks it needs, not depend on dev UI. The
 playtest entry point can wire the two together. Exact module names and interfaces are not decided.
 
+Suggested shape: dev-only code lives in a `dev/` folder in each package that has some (for example
+`apps/game/src/dev/` and `packages/client/src/dev/`). Two entry points compose the game:
+`main.playtest.ts` wires the dev modules in, and `main.release.ts` does not, so the bundler leaves
+them out without conditionals spread through the code.
+
 ## Build and enforcement
 
 - Investigate an explicit **build-time** playtest/release selection; do not assume Vite's normal
@@ -32,15 +37,37 @@ playtest entry point can wire the two together. Exact module names and interface
   practical, rather than merely hiding controls. Verify the built output; a conditional alone does
   not prove code or content was excluded.
 - Extend the existing dependency checks to keep ordinary modules from importing dev-only modules,
-  with explicit composition points. Preserve the existing package dependency rules.
+  with explicit composition points. Preserve the existing package dependency rules. Concretely, one
+  depcruise rule: nothing outside a `dev/` folder imports from one, except the playtest entry point.
 - Add tests for both builds: representative dev keys, URL overrides and tools still work in
   playtest builds; release builds ignore or reject them, including debug sim commands. Check that
   normal controls and intended player settings still work.
 - Check the release build for excluded entry points and content, including Playtests and experiments.
+  A cheap CI check: after a release build, fail if the output contains `playtests.html`, any
+  experiment id from `content/playtests/`, or known debug strings (for example the debug readout's
+  labels).
   If a structured control registry is introduced, check it against the inventory and actual entry
   points. A registry or comment by itself cannot detect every new, unregistered control.
 - Continue the inventory, code-tag and PR checklist rules in [AGENTS.md](../../../AGENTS.md) until
   an agreed replacement is implemented. Review is still needed to identify new debug-only behavior.
+
+## Fit with the renderer decoupling PRs
+
+The renderer stack (#94-#99, #105) moves Pixi behind `render/` and game-facing facts into
+`present/`. It does not decide what is dev-only, but it moves most of the code this plan touches:
+
+- **#98 (step 5)** splits keyboard and wheel input into sources with cleanup. The dev keys should
+  become a second binding table that only the playtest entry point registers.
+- **#99 (step 7)** splits the debug readout into game, view and renderer groups in
+  `present/debug.ts`. The whole readout is dev-only, so it can move into `dev/` as one piece.
+- **#105 (steps 4 and 6)** rewrites much of `gameClient.ts`, where the cue and graphics URL options
+  are read today. Gathering those reads into one options object built by the entry point fits
+  that rewrite: playtest builds fill it from the URL, release builds from player settings.
+- The renderer's depcruise rules (`present-is-renderer-free`, `pixi-only-in-renderer-files`) and
+  the `dev/` rule are independent and sit side by side.
+
+So the order is: merge the renderer stack, then split dev modules on the new layout. Starting
+earlier would move the same lines twice.
 
 ## Incremental migration
 
@@ -75,4 +102,7 @@ Agreed with Devlin on 2026-12-17; these describe the intended release boundary, 
 
 - Which maps and configuration values should be selected for release?
 - How should release builds reject debug sim commands while playtest replays remain compatible?
+  Mostly answered already: the sim refuses `endDay`, `quickRetry` and `debugHeat` unless the
+  `playtest` config block enables them (see `run.ts`), and each replay log carries its own config.
+  The release config turns that block off; old playtest replays keep working in playtest builds.
 - Which checks can be automated reliably, and which remain manual review?
