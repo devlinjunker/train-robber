@@ -686,6 +686,8 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
       const now = performance.now();
       if (pendingSummary && now >= pendingSummary.at) { summary?.show(pendingSummary.view); pendingSummary = null; }
       const dt = host.deltaMs / 1000;
+      // The first frame back after the tab was hidden spans the whole time away: leave it out of the frame stats.
+      const frameTimeSkipped = skipFrameTime;
       if (skipFrameTime) skipFrameTime = false;
       else {
         const r = autoRes?.frame(host.elapsedMs);
@@ -1081,7 +1083,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         timeSec: now / 1000, view: mode, camera, world, topdown: { cars, input: topdownInput }, overlay, minimap,
         toggles: { isoMapOverlay: isoMapOverlayOn, topdownMapOverlay: topdownMapOverlayOn, zones: zonesOn, minimap: minimapOn, cones: conesMode },
         renderer: {
-          frameMs: host.elapsedMs, fps: host.fps, graphics, groundResolution: groundRes,
+          frameMs: frameTimeSkipped ? null : host.elapsedMs, fps: host.fps, graphics, groundResolution: groundRes,
           scaleFromUrl: fixedScale !== null, capFps, antialias: GRAPHICS_PRESETS[graphics].antialias,
           farDetailZoom: GRAPHICS_PRESETS[graphics].farDetailZoom,
         },
