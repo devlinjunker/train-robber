@@ -48,7 +48,7 @@ module.exports = {
       comment: 'present/ holds what every renderer builds from (world facts, later layouts and frames). It imports only present/, sim and config: never pixi.js, three, a renderer folder or the orchestrator (renderer-decoupling-audit.md step 2).',
       severity: 'error',
       from: { path: '^packages/client/src/present/' },
-      to: { path: '^packages/client/src/(?!present/|render/types\\.ts$)|(^|node_modules/)(pixi\\.js|three)(/|$)' },
+      to: { path: '^packages/client/src/(?!present/)|(^|node_modules/)(pixi\\.js|three)(/|$)' },
     },
     {
       name: 'input-and-projection-renderer-free',

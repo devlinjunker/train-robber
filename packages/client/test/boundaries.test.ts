@@ -31,13 +31,7 @@ describe('renderer boundaries', () => {
     const files = sources(join(ROOT, 'packages/client/src/present'));
     expect(files.length).toBeGreaterThan(0);
     expect(importsRendererLib(files)).toEqual([]);
-    const frame = join(ROOT, 'packages/client/src/present/frame.ts');
-    const outside = files.filter((f) => {
-      const source = readFileSync(f, 'utf8');
-      if (f !== frame) return /from\s+['"]\.\.\//.test(source);
-      return source.replace("import type { RenderFrame } from '../render/types';", '').match(/from\s+['"]\.\.\//) !== null ||
-        !/^import type \{ RenderFrame \} from '\.\.\/render\/types';$/m.test(source);
-    }).map((f) => relative(ROOT, f));
+    const outside = files.filter((f) => /from\s+['"]\.\.\//.test(readFileSync(f, 'utf8'))).map((f) => relative(ROOT, f));
     expect(outside).toEqual([]);
   });
 

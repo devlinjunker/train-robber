@@ -2,7 +2,6 @@
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
 import { platformLawmen } from './platformLaw';
 import type { RenderFrame, RenderView, RendererFactory } from './render/types';
-import { createRenderFrame } from './present/frame';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
   HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, sideDoorOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
@@ -1079,7 +1078,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
       } : null;
       const cap = capFps && shownZoom <= FAR_FPS_ZOOM + 1e-3 ? capFps : 0;
       if ((cap > 0) !== capped) { capped = cap > 0; autoRes?.reset(); }
-      renderer.render(createRenderFrame({
+      renderer.render({
         timeSec: now / 1000, view: mode, camera, world, topdown: { cars, input: topdownInput }, overlay, minimap,
         toggles: { isoMapOverlay: isoMapOverlayOn, topdownMapOverlay: topdownMapOverlayOn, zones: zonesOn, minimap: minimapOn, cones: conesMode },
         renderer: {
@@ -1087,7 +1086,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
           scaleFromUrl: fixedScale !== null, capFps, antialias: GRAPHICS_PRESETS[graphics].antialias,
           farDetailZoom: GRAPHICS_PRESETS[graphics].farDetailZoom,
         },
-      }));
+      });
 
       // The countdown ticks every `audio.tickEverySec` countdown seconds, then every
       // `audio.finalTickEverySec` in the last `audio.finalCountdownSec`; nothing ticks before the
