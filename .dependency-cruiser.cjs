@@ -49,7 +49,7 @@ module.exports = {
       severity: 'error',
       from: {
         path: '^packages/client/src/',
-        pathNot: '^packages/client/src/(render/pixi/|iso/|topdown/|(gameClient|carScene|screenOverlay|minimap|lowResPass)\\.ts$)',
+        pathNot: '^packages/client/src/(render/pixi/|iso/|topdown/|(gameClient|camp|carScene|screenOverlay|minimap|lowResPass)\\.ts$)',
       },
       to: { path: '(^|node_modules/)pixi\\.js(/|$)' },
     },
