@@ -5,7 +5,7 @@
 // column in every view.
 import { EXPERIMENT_NUMBERS, overridesFromSet, setParams, setupSelection, type Experiment, type ExperimentBase, type ExperimentNumber, type ExperimentSetup } from '@train-robber/config';
 import { download, listRuns, listSessions, openDb, readLog } from './logSink';
-import pkg from '../package.json';
+import { GAME_VERSION } from './version';
 import {
   compareVersions, duration, experimentIssue, experimentNumber, issueMarkdown, money, notesIssue, notesMarkdown, NUMBER_LABELS, outcomeWords,
   runVersion, sessionPull, setupKey, setupRuns, toCsv, type ExperimentReport,
@@ -133,7 +133,7 @@ async function main() {
   let showExcluded = false;
   const repoIds = new Set(repoExperiments.map((e) => e.id));
 
-  $('build').textContent = pkg.version;
+  $('build').textContent = GAME_VERSION;
   const sha = String(import.meta.env.VITE_BUILD_SHA ?? '');
   if (/^[0-9a-f]{7,40}$/.test(sha)) {
     $('buildSha').innerHTML = ` from commit <a href="https://github.com/devlinjunker/train-robber/commit/${sha}" target="_blank" rel="noopener" title="The commit this page was built from"><code>${sha.slice(0, 7)}</code></a>`;

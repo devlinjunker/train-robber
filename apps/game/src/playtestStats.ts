@@ -32,7 +32,7 @@ export function compareVersions(a: string, b: string): number {
     const d = (pb[i] ?? 0) - (pa[i] ?? 0);
     if (d) return d;
   }
-  return ta.localeCompare(tb);
+  return ta.localeCompare(tb, undefined, { numeric: true });
 }
 
 export interface SetupSummary {

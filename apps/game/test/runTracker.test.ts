@@ -186,6 +186,8 @@ describe('playtest versions and notes export', () => {
     expect(['unknown', '0.2.0-mud-effect', '0.2.0', '0.10.0', '0.2.1', '0.2.0-junctions'].sort(compareVersions))
       .toEqual(['0.10.0', '0.2.1', '0.2.0', '0.2.0-junctions', '0.2.0-mud-effect', 'unknown']);
     expect(runVersion({ gameVersion: '0.2.0-mud-effect' })).toBe('0.2.0-mud-effect');
+    // PR preview tags sort by PR number, not as text.
+    expect(['0.2.5-pr100', '0.2.5-pr92', '0.2.5'].sort(compareVersions)).toEqual(['0.2.5', '0.2.5-pr92', '0.2.5-pr100']);
   });
   it('exports notes grouped by version, with the filters that picked them', () => {
     const md = notesMarkdown([rec, newer, bare], ['outcome retry']);
