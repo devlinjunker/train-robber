@@ -177,7 +177,7 @@ export class PixiRenderer implements Renderer {
 
     const cap = frame.renderer.capFps && frame.camera.zoom <= FAR_FPS_ZOOM + 1e-3 ? frame.renderer.capFps : 0;
     this.app.ticker.maxFPS = cap ? cap * 1.06 : 0;
-    this.frameTimes.add(frame.renderer.frameMs);
+    if (frame.renderer.frameMs !== null) this.frameTimes.add(frame.renderer.frameMs);
     this.lastDebugStats = {
       fps: frame.renderer.fps,
       frames: this.frameTimes.text(cap > 0 && cap <= 40 ? 50 : 33),

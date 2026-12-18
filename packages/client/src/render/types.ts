@@ -174,7 +174,8 @@ export interface RenderFrame {
     cones: 'faint' | 'on' | 'off';
   };
   renderer: {
-    frameMs: number;
+    /** This frame's time for the frame-time stats, or null to leave it out (the first frame back after the tab was hidden). */
+    frameMs: number | null;
     fps: number;
     graphics: string;
     groundResolution: number;
