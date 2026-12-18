@@ -24,6 +24,8 @@
 ## Other standing rules
 
 - **Versioning:** the game version is `0.<phase>.<milestone>`; each phase or milestone PR bumps it.
+  Keep it plain in `package.json` (no `-tag`): previews get `-pr<n>` automatically at build time,
+  and other PRs leave the version alone. See README "Versions".
 - **When unsure, make it a config value** to playtest rather than hard-coding a choice.
 - **Playtests page:** a PR adds its new run numbers to one run-list view (Robbery, Boarding, All) and
   the expanded run, never as a new column in every table.

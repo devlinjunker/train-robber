@@ -1,6 +1,6 @@
 import { createApp, createCarScene, createGameClient, createPosterPanel, fullName, showFatal } from '@train-robber/client';
 import { commandLogWriter, createSim, eventLogWriter, mapHash, type LogKind, type RunHeader, type SimEvent } from '@train-robber/sim';
-import pkg from '../package.json';
+import { GAME_VERSION } from './version';
 import { download, IndexedDbLogSink } from './logSink';
 import { repoExperiments, setupFromUrl } from './setup';
 import { classifyIncoming, decodeExperiment, linkedPr, loadOwn, mergeIncoming, saveOwn, undelete } from './experiments';
@@ -108,7 +108,7 @@ async function boot() {
     ? { ...save.persistent, lifeEarnedAtStart: save.life.earnedAtStart }
     : { ...save.persistent, lifetimeEarned: initialLifetimeEarned, lifeEarnedAtStart: 0 };
   const header: RunHeader = {
-    gameVersion: pkg.version, configHash: config.hash, preset: config.preset, variants: config.variants, overrides: config.overrides,
+    gameVersion: GAME_VERSION, configHash: config.hash, preset: config.preset, variants: config.variants, overrides: config.overrides,
     seed, mapId: map.id, mapHash: mapHash(map), tickRateHz, playerIds: [1], persistentAtStart, ...(dayAtStart ? { dayAtStart: { ...dayAtStart } } : {}), startedAt,
     config: config.values, url: location.search, ...(tag.exp ? { exp: tag.exp } : {}), ...(tag.setup ? { setup: tag.setup } : {}), ...(tag.pr ? { pr: tag.pr } : {}),
   };

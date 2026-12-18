@@ -5,7 +5,7 @@ import type { Application } from 'pixi.js';
 import { createGameClient, showFatal } from '@train-robber/client';
 import { headerWarnings } from '@train-robber/config';
 import { createReplay, eventLogWriter, indexCommandLog, mapHash, parseLog, type CommandLogLine, type HeaderLine, type Replay } from '@train-robber/sim';
-import pkg from '../package.json';
+import { GAME_VERSION } from './version';
 import type { MapDef, SceneryDef } from '@train-robber/config';
 import { LEGACY_MAP, sessionMap } from './map';
 import { RingBuffer } from './ringBuffer';
@@ -32,7 +32,7 @@ export async function bootReplay(app: Application, source: ReplaySource): Promis
     // A generated map (?map=gen or ?map=line) is rebuilt from the logged seed and mapGen overrides.
     const { map, scenery } = await sessionMap(header.mapId ?? LEGACY_MAP, header.seed, config);
     // Retired keys and presets (M6b) load with a warning, not an error.
-    warnings = [...config.warnings, ...headerWarnings(header, { config, gameVersion: pkg.version, mapHash: mapHash(map), tickRateHz: config.values.sim.tickRateHz })];
+    warnings = [...config.warnings, ...headerWarnings(header, { config, gameVersion: GAME_VERSION, mapHash: mapHash(map), tickRateHz: config.values.sim.tickRateHz })];
     if (!header.mapId) warnings.push(`log names no map, using ${LEGACY_MAP}`);
     replay = createReplay(indexCommandLog(log), { config, map, seed: header.seed, playerIds: header.playerIds, persistent: header.persistentAtStart, ...(header.dayAtStart ? { dayAtStart: header.dayAtStart } : {}) });
     run(app, { name, header, replay, warnings, config, map, scenery, startTick: source.startTick });

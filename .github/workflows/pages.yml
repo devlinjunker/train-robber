@@ -39,6 +39,8 @@ jobs:
         env:
           # The PR's own head commit (the checkout is the merge ref), shown on the Playtests page.
           VITE_BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # A PR preview labels its runs with the PR (0.2.5-pr92); main's build stays plain.
+          VITE_VERSION_TAG: ${{ github.event.pull_request.number && format('pr{0}', github.event.pull_request.number) || '' }}
 
       - name: Deploy main
         if: github.event_name == 'push'
