@@ -55,7 +55,27 @@ module.exports = {
       comment: 'Input sources, the input mapper and the view projections turn devices into commands and screen into world for any renderer; they never import a renderer or its scenes (renderer-decoupling-audit.md step 5).',
       severity: 'error',
       from: { path: '^packages/client/src/(input|projection)\\.ts$' },
-      to: { path: '^packages/client/src/(iso|topdown|render/pixi)/|^packages/client/src/(gameClient|carScene|screenOverlay|minimap|lowResPass)\\.ts$|(^|node_modules/)(pixi\\.js|three)(/|$)' },
+      to: { path: '^packages/client/src/render/(pixi|three)/|^packages/client/src/gameClient\\.ts$|(^|node_modules/)(pixi\\.js|three)(/|$)' },
+    },
+    {
+      name: 'backends-only-through-the-package-entry',
+      comment: 'Neutral client code (the game client, present/, input, projection, HUD) reaches a renderer only through render/types.ts; only the package entry (index.ts) names a backend, so the host can pick one (renderer-decoupling-audit.md step 8).',
+      severity: 'error',
+      from: { path: '^packages/client/src/', pathNot: '^packages/client/src/(render/(pixi|three)/|index\\.ts$)' },
+      to: { path: '^packages/client/src/render/(pixi|three)/' },
+    },
+    {
+      name: 'backends-do-not-share-code',
+      comment: 'One renderer backend never imports another backend folder; shared code belongs in present/ or the neutral client.',
+      severity: 'error',
+      from: { path: '^packages/client/src/render/pixi/' },
+      to: { path: '^packages/client/src/render/three/' },
+    },
+    {
+      name: 'backends-do-not-share-code-three',
+      severity: 'error',
+      from: { path: '^packages/client/src/render/three/' },
+      to: { path: '^packages/client/src/render/pixi/' },
     },
     {
       name: 'renderer-libraries-only-in-backends',

@@ -58,6 +58,16 @@ describe('renderer boundaries', () => {
     expect(crossBackend).toEqual([]);
   });
 
+  it('only the package entry names a renderer backend folder', () => {
+    const src = join(ROOT, 'packages/client/src');
+    const leaks = sources(src).filter((f) => {
+      const path = relative(src, f).replaceAll('\\', '/');
+      if (path === 'index.ts' || path.startsWith('render/pixi/') || path.startsWith('render/three/')) return false;
+      return /from\s+['"][./]*(?:render\/)?(?:pixi|three)\//.test(readFileSync(f, 'utf8'));
+    }).map((f) => relative(ROOT, f));
+    expect(leaks).toEqual([]);
+  });
+
   it('the renderer boundary types import no renderer library', () => {
     expect(importsRendererLib([join(ROOT, 'packages/client/src/render/types.ts')])).toEqual([]);
   });
