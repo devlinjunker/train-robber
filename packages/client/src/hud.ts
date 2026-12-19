@@ -29,6 +29,8 @@ export interface HudState {
   inventory?: { title: string; items: readonly string[] } | null;
   /** True for a moment after a crash costs health: a red icon and the health bar flash. */
   hit: boolean;
+  /** The combat test's revolver beside health aboard: rounds left (`6/6`) or `reloading`; null without it. */
+  ammo?: string | null;
   /** The main prompt line: what to do next. */
   prompt: string;
   /**
@@ -119,6 +121,7 @@ const CSS = `
 .tr-hud .boost.ready .boost-bar > div { background: #6bd3ff; }
 .tr-hud .boost.active { color: #ffe066; }
 .tr-hud .boost.active .boost-bar > div { background: #ffe066; }
+.tr-hud .ammo { margin-left: 10px; font-weight: bold; color: #ffe6a0; }
 .tr-hud .health { width: 180px; height: 14px; background: #3a1d1d; border: 1px solid #fff8; border-radius: 3px; overflow: hidden; }
 .tr-hud .health > div { height: 100%; background: linear-gradient(#ff7a6b, #d63c2f); transition: width .2s; }
 .tr-hud .bottom { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); text-align: center; }
@@ -191,7 +194,7 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
     <div class="clock calm"><div class="clock-head"><span class="phase"></span><span class="wanted"></span><span class="bank"></span></div><div class="clock-row"><span class="clock-time"></span><div class="clock-bar"><div></div></div><span class="clock-rate"></span></div><span class="eta"></span>
       <div class="heat-row cool"><span class="heat-label"></span><div class="heat-bar"><div></div><span class="tick"></span><span class="tick"></span></div></div>
       <div class="heat-notices"></div></div>
-    <div class="top"><span class="hit">!</span><span class="hp-label heart" title="health" aria-label="health">♥</span><div class="health"><div></div></div><span class="hp-text"></span></div>
+    <div class="top"><span class="hit">!</span><span class="hp-label heart" title="health" aria-label="health">♥</span><div class="health"><div></div></div><span class="hp-text"></span><span class="ammo"></span></div>
     <div class="side"><div class="sun"><span class="sun-icon">☀</span><span class="sun-time"></span><span class="sun-text"></span><div class="sun-bar"><div></div></div></div><div class="loot-total"><div class="lt-title"></div><div class="lt-detail"></div></div><div class="boost"><span class="boost-text"></span><div class="boost-bar"><div></div></div></div><div class="carry"></div><div class="saddlebag"></div><div class="horse-call"></div></div>
     <div class="bottom"><div class="inv"></div><div class="ask"><div class="ask-title"></div><div class="ask-bar"><div></div></div><div class="ask-hint"></div></div><div class="prompt"></div><div class="notice"></div><div class="controls"></div></div>`;
   parent.appendChild(root);
@@ -199,7 +202,7 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
   const top = q('.top');
   const debug = q('.debug'), phase = q('.phase'), bar = q<HTMLDivElement>('.health > div'),
     lootEl = q('.loot-total'), lootTitle = q('.lt-title'), lootDetail = q('.lt-detail'),
-    hpText = q('.hp-text'), carryEl = q('.carry'), horseEl = q('.horse-call'), invEl = q('.inv'), prompt = q('.prompt'), notice = q('.notice'), controls = q('.controls');
+    hpText = q('.hp-text'), ammoEl = q('.ammo'), carryEl = q('.carry'), horseEl = q('.horse-call'), invEl = q('.inv'), prompt = q('.prompt'), notice = q('.notice'), controls = q('.controls');
   const eta = q('.eta');
   const wantedEl = q('.wanted'), bankEl = q('.bank'), bagEl = q('.saddlebag');
   const clock = q('.clock'), clockTime = q('.clock-time'), clockFill = q<HTMLDivElement>('.clock-bar > div'), clockRate = q('.clock-rate');
@@ -233,6 +236,8 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
         bar.style.width = `${pct}%`;
         set(hpText, `${s.health.now}/${s.health.max}${s.health.label ? `  ${s.health.label}` : s.health.day !== undefined ? `  day ${s.health.day}` : ''}`);
       }
+      ammoEl.style.display = s.ammo ? '' : 'none';
+      if (s.ammo) set(ammoEl, `ROUNDS ${s.ammo}`);
       sunEl.style.display = s.sun ? '' : 'none';
       daylight.style.display = s.sun ? '' : 'none';
       if (s.sun) {

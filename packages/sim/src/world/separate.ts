@@ -217,7 +217,8 @@ export function walkAboard(state: GameState, config: SimConfig): void {
     }
     const clear = (x: number, y: number) => walkerFits(grid, off + x, y);
     // Guards stand in the way: a step may not end closer to one than GUARD_BLOCK, unless it moves away.
-    const guards = (state.run?.trainId === f.trainId ? state.run.guards : [])
+    // A knocked-out guard (combat test) lies on the floor and can be stepped over.
+    const guards = (state.run?.trainId === f.trainId ? state.run.guards : []).filter((g) => !g.down)
       .map((g) => ({ x: g.car === f.car ? g.x : toTrain(grid, g.car, g.x) - off, y: g.y }))
       .filter((g) => Math.abs(g.x - pl.x) < 2 && Math.abs(g.y - pl.y) < 2);
     const free = (x: number, y: number) => guards.every((g) => {

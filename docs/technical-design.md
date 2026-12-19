@@ -1346,3 +1346,39 @@ Legend as in the Phase 1 checklist. The live plan holds the task lists; this rec
 - [ ] **M6b: heat drives guards and wanted** (branch `claude/phase-2-m6b-heat-wanted`, no version bump). Heat never changes the clock: `drainRate`, `heat.heatDrainFactor`, time-aboard heat (`heat.sources.timeAboardPerSec`, the `timeAboard` cause, `RunState.pendingHeat`) and the `no-time-aboard-heat` preset are gone; `resolveConfig` drops `RETIRED_KEYS` from overrides and maps `RETIRED_PRESETS` to their replacement, returning `warnings` that the replay viewer, `tools replay` and the game page show. `heatBandIndex` (`rules/heat.ts`) splits heat at `heat.bandEdgeShares`; the HUD meter (`clock.ts heatBand`) and its ticks read the same edges. `guardTuning(config, heat, remembers)` (`world/guards.ts`) gives each guard's sight bonus, hearing scale, calm and search times and chase speed from `ai.heatGuards` by band and `ai.guardMemory`; `guardSystem` reads it per guard per tick, and `sightRange`/`canSee`/`guardSees` take the sight bonus (in-car and platform range only). `setState` to alert sets `GuardState.remembers`. The client draws cones at the guard's real reach (`sightCones(..., heat)`) and a red eye (`drawEye`) over a remembering guard (`?remembers=off`). `endRun` rolls heat (`rollHeat`: `heatRollChance` against `heatRollValue(seed, runNumber)`, a stream of its own) when the outcome's `heatRoll` is on, adds `wanted.perHeatRoll` on a hit and reports `RunEnded.heatRoll`; a run that added wanted marks `PlayerState.wantedGainedToday`. `newDay` (death, or the new `endDay` command on K) runs `decayWanted` and emits `WantedDecayed`; the page saves it. `wanted.practiceMoves` keeps the session's practice level in `GameState.practiceWanted`. The summary shows the heat roll; run records and the CSV export carry it ; the Playtests page shows it in the Robbery view's totals and the expanded run, and experiment cards can pick the `heatRoll` number. Presets for gate experiments 5 and 6, played from the `heat-guards` and `wanted-decay` experiments in `packages/content/playtests/`. Tests: `packages/sim/test/heatGuards.test.ts` (bands, memory past calm-down, roll determinism, each decay rule, End day).
 - [ ] M6a: Playtests page (PR #55)
 - [ ] M6c: tests and the gate
+
+## Combat test (spike from Phase 3)
+
+A small test of shooting on the mail train, pulled forward from Phase 3 so the game gets some variety
+before the life gate (plan doc 2026-11-12; Devlin took Claude's picks for C1-C6 on 2026-12-19). It is
+off in base (`combat.enabled: false`) and on in the `combat-test` preset, so the default game and the
+golden replay commands are unchanged. Payroll train, melee, the downed variant and shooting from the
+horse stay in Phase 3.
+
+- **Commands.** `fire` carries an aim point in the car frame of the player's car (the reserved `aim`
+  command is not needed: the client sends the point with the shot); `reload` starts a reload early.
+  Both replay like any other command.
+- **Player gun** (`combat.player`, `PlayerRunState.gun`, only when combat is on): 6 rounds, a gap
+  between shots, an automatic reload when empty, Y reloads early, unlimited reloads (C6). Standing
+  still aims at `spreadDeg`, moving at `runSpreadDeg`; spread rolls on the `combat` RNG stream with no
+  trig (the sim bans `Math.cos/sin`).
+- **Shots** (`combat.shot`, `RunState.shots`) are entities in train coordinates that step 0.1 tiles a
+  tick-slice: cells that block sight stop them (walls), glass passes, and a cell with `cover` absorbs
+  a shot with that chance once it is more than a tile from the shooter. A shot is heard within
+  `hearTiles`, which alerts guards to the spot. The rest of the train's guards follow
+  `shot.restOfTrain` (Devlin, PR #109): by default they `remember` you (the red eye and
+  `ai.guardMemory`'s wider sight and hearing) but stay at their posts; `respond` can send them to
+  search where it was fired (`suspicious`) or make them alert.
+- **Guards** take `combat.guards.hitPoints` hits and are then knocked out (C2): they lie still, stop
+  seeing and hearing, and stop blocking the way. They shoot back only when `guardsMayShoot` is true
+  (C1): at heat band `atHeatBand` or above, or once the player has fired (`afterPlayerFires`). A guard
+  aims for `aimSec` (a red line in the client, standing still), then fires with `spreadDeg`; a hit
+  takes `damage` from the day's health, spaced like other damage. No last stand (C3).
+- **Heat:** `heat.sources.shotFired` per shot, `actorKilled` per knock-out.
+- **Client:** left click fires (T aboard too, since touchpads click poorly; C5) and right click throws
+  the rock; aim line and crosshair, tracers, muzzle flashes, hit markers, ROUNDS on the HUD, gunshot
+  and reload sounds. On a roof the aim point is the ground point under the mouse, not corrected for
+  roof height.
+- **Playtests:** experiment `combat-test` (setups off and on); run records carry shots, hits,
+  knock-outs, shots taken and hits taken, shown as "Gunfight" in the Robbery view and the expanded run.
+- **Tests:** `packages/sim/test/combat.test.ts`.

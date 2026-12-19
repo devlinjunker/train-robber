@@ -94,6 +94,9 @@ All of these go away in release with one switch: the release build ignores the q
 | #70 set pieces | experiment `line-set-pieces` | Dev flag |
 | #71 boarding plan | P drops a meet-here marker (real), Shift+P clears all markers | Keep P, **dev flag** Shift+P |
 | #99 renderer step 7 | splits the debug readout into game, view and renderer lines | Makes the readout easy to strip |
+| #109 combat test | preset `combat-test` and experiment `combat-test` (setups off/on) | Dev flag |
+| #109 combat test | `combat.enabled` config switch (off in base, `?set=combat.enabled=true`) | Merge: combat becomes a real mechanic or is dropped after the test |
+| #109 combat test | with combat on: T aboard fires (instead of tickets), right click throws the rock | Decide after the test (fire key is open question C5) |
 
 ## The release build
 

@@ -110,11 +110,18 @@ export interface RunRecord extends SessionMeta {
    * and name, its score after the run, and how the life ended if this run ended it. Missing on older records.
    */
   life?: { id: string; name: string; score: number; ended?: 'died' | 'rodeOff' };
+  /**
+   * The combat test, on runs with any gunfire: shots you fired, how many hit a guard, guards you
+   * knocked out, shots guards fired at you and how many hit you. Missing on runs with none.
+   */
+  combat?: CombatStats;
 }
+
+export interface CombatStats { shots: number; hits: number; downed: number; shotAt: number; hitsTaken: number }
 
 const PHASE_ORDER: readonly RunPhase[] = ['idle', 'approach', 'boarding', 'aboard', 'extracting', 'ended'];
 
-interface Open { stashed: number; runNumber: number; trainId: string; startTick: number; startedAt: string; boarding: Record<BoardingResult, number>; furthest: RunPhase; damage: number; aboardTick: number | null; rejections: Record<string, number>; notes: RunNote[]; countdownLeftSec: number | null; heat: number; lootValue: number; lootItems: number; cashOut: number; whistles: number; mounts: Record<BoardingResult, number>; lootLost: number; spotted: number; thrownOff: number; wantedLevel: number; heatRoll?: { chance: number; hit: boolean; skipped?: true } | null; day?: number; practice: boolean; resumedFrom?: string; lootLeftValue?: number; lootLeftItems?: number }
+interface Open { stashed: number; runNumber: number; trainId: string; startTick: number; startedAt: string; boarding: Record<BoardingResult, number>; furthest: RunPhase; damage: number; aboardTick: number | null; rejections: Record<string, number>; notes: RunNote[]; countdownLeftSec: number | null; heat: number; lootValue: number; lootItems: number; cashOut: number; whistles: number; mounts: Record<BoardingResult, number>; lootLost: number; spotted: number; thrownOff: number; wantedLevel: number; heatRoll?: { chance: number; hit: boolean; skipped?: true } | null; day?: number; practice: boolean; resumedFrom?: string; lootLeftValue?: number; lootLeftItems?: number; combat?: CombatStats }
 
 export interface RunTracker {
   /**
@@ -158,7 +165,7 @@ export function createRunTracker(meta: SessionMeta): RunTracker {
     rejections: { ...o.rejections }, notes: [...o.notes], countdownLeftSec: o.countdownLeftSec, heatAtEnd: o.heat, ...(o.heatRoll !== undefined ? { heatRoll: o.heatRoll } : {}),
     lootValue: o.lootValue, lootItems: o.lootItems, cashOut: o.cashOut, ...(o.stashed > 0 ? { stashed: o.stashed } : {}), whistles: o.whistles, mountAttempts: o.mounts.perfect + o.mounts.good + o.mounts.fail, mounts: { ...o.mounts },
     ...(o.lootLeftValue === undefined ? {} : { lootLeftValue: o.lootLeftValue, lootLeftItems: o.lootLeftItems }),
-    lootLost: o.lootLost, spotted: o.spotted, thrownOff: o.thrownOff, wantedLevel: o.wantedLevel, ...(o.day !== undefined ? { day: o.day } : {}), practice: o.practice, ...(o.resumedFrom ? { resumedFrom: o.resumedFrom } : {}),
+    lootLost: o.lootLost, spotted: o.spotted, thrownOff: o.thrownOff, wantedLevel: o.wantedLevel, ...(o.combat ? { combat: { ...o.combat } } : {}), ...(o.day !== undefined ? { day: o.day } : {}), practice: o.practice, ...(o.resumedFrom ? { resumedFrom: o.resumedFrom } : {}),
   });
   const close = (o: Open, outcome: TrackedOutcome, durationTicks: number, now: string): RunRecord => {
     const rec = build(o, outcome, durationTicks, now);
@@ -192,7 +199,10 @@ export function createRunTracker(meta: SessionMeta): RunTracker {
           if (ev.to !== 'ended' && PHASE_ORDER.indexOf(ev.to) > PHASE_ORDER.indexOf(open.furthest)) open.furthest = ev.to;
           if (ev.to === 'aboard') open.aboardTick ??= ev.tick;
         } else if (ev.type === 'BoardingAttempt') open.boarding[ev.result]++;
-        else if (ev.type === 'DamageDealt') open.damage += ev.amount;
+        else if (ev.type === 'DamageDealt') {
+          open.damage += ev.amount;
+          if (ev.cause === 'shot') (open.combat ??= { shots: 0, hits: 0, downed: 0, shotAt: 0, hitsTaken: 0 }).hitsTaken++;
+        }
         else if (ev.type === 'CommandRejected') { const k = `${ev.command}: ${ev.reason}`; open.rejections[k] = (open.rejections[k] ?? 0) + 1; }
         else if (ev.type === 'HeatChanged') open.heat = ev.heat;
         else if (ev.type === 'LootPickedUp') { open.lootValue += ev.value; open.lootItems++; }
@@ -204,6 +214,12 @@ export function createRunTracker(meta: SessionMeta): RunTracker {
         else if (ev.type === 'MountAttempt') open.mounts[ev.result]++;
         else if (ev.type === 'PlayerSpotted') open.spotted++;
         else if (ev.type === 'ThrownOff') open.thrownOff++;
+        else if (ev.type === 'ShotFired' || ev.type === 'GuardHit' || ev.type === 'GuardDowned') {
+          const c = (open.combat ??= { shots: 0, hits: 0, downed: 0, shotAt: 0, hitsTaken: 0 });
+          if (ev.type === 'ShotFired') { if (ev.guard !== undefined) c.shotAt++; else c.shots++; }
+          else if (ev.type === 'GuardHit') c.hits++;
+          else c.downed++;
+        }
         else if (ev.type === 'RunEnded') {
           open.countdownLeftSec = ev.countdownLeftSec; open.heat = ev.heat; open.cashOut = ev.cashOut; open.stashed = ev.stashed ?? 0;
           if (ev.heatRoll !== undefined) open.heatRoll = ev.heatRoll ? { chance: ev.heatRoll.chance, hit: ev.heatRoll.hit, ...(ev.heatRoll.skipped ? { skipped: true as const } : {}) } : null;

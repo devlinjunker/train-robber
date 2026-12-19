@@ -27,7 +27,7 @@ import { carLayout, type DoorSpan } from '../../../present/carLayout';
 import { drawCarOutside, drawLadder, drawSideLadder } from './outside';
 import { GUARD_STATE_COLOURS, type ConeView, type GuardView } from '../../../guards';
 import type { ObstacleKind } from '../../../present/obstacle';
-import type { SceneContent, WorldSceneInput } from '../../types';
+import type { CombatView, SceneContent, WorldSceneInput } from '../../types';
 
 const PERFECT_RING_SEC = 0.8;
 
@@ -254,6 +254,12 @@ export function drawEye(g: Graphics, x: number, y: number, s = 1): void {
 /** A guard: a dark uniform turned the way it faces, a hat with a brim toward its face, and its shadow. */
 function drawGuard(g: Graphics, v: GuardView, carHeight: number): void {
   const z = v.standZ ?? figureZ(carHeight, v.roof, v.climb);
+  if (v.down) {
+    // Knocked out (combat test): lying flat along the way it faced, hat beside its head.
+    drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: 0.8, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 0.35 }, shade(v.law ? LAWMAN_COLOUR : GUARD_COLOUR, 0.75));
+    drawBox(g, { x: v.x + v.fx * 1.05 + v.fy * 0.25, y: v.y + v.fy * 1.05 - v.fx * 0.25, ux: v.fx, uy: v.fy, halfLength: 0.22, halfWidth: 0.22, z0: z, z1: z + 0.12 }, v.law ? LAWMAN_HAT_COLOUR : GUARD_HAT_COLOUR);
+    return;
+  }
   if (v.climb == null) groundEllipse(g, v.x, v.y, WALKER_RADIUS, z).fill({ color: 0x000000, alpha: 0.3 });
   drawBox(g, { x: v.x, y: v.y, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS, halfWidth: WALKER_RADIUS * 0.9, z0: z, z1: z + 1.6 }, v.law ? LAWMAN_COLOUR : GUARD_COLOUR);
   if (v.law) {
@@ -264,6 +270,46 @@ function drawGuard(g: Graphics, v: GuardView, carHeight: number): void {
     return;
   }
   drawBox(g, { x: v.x + v.fx * 0.12, y: v.y + v.fy * 0.12, ux: v.fx, uy: v.fy, halfLength: WALKER_RADIUS + 0.06, halfWidth: WALKER_RADIUS * 0.85, z0: z + 1.6, z1: z + 1.75 }, GUARD_HAT_COLOUR);
+}
+
+/** The combat test's shots and cues (`WorldSceneInput.combat`), in iso screen space at their height. */
+function drawCombat(g: Graphics, c: CombatView | null): void {
+  g.clear();
+  if (!c) return;
+  const at = (x: number, y: number, z: number) => [isoX(x, y), isoY(x, y, z)] as const;
+  // A guard's aim line: red, firming up as it is about to fire. Duck now.
+  for (const a of c.guardAims) {
+    const [x0, y0] = at(a.x0, a.y0, a.z), [x1, y1] = at(a.x1, a.y1, a.z);
+    g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: 1.5 + 2 * a.share, color: 0xff2a1a, alpha: 0.35 + 0.6 * a.share });
+  }
+  // Your aim: a faint line to where the shot would end, and a crosshair at the end.
+  if (c.aim) {
+    const [x0, y0] = at(c.aim.x0, c.aim.y0, c.aim.z), [x1, y1] = at(c.aim.x1, c.aim.y1, c.aim.z);
+    g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: 1, color: 0xffffff, alpha: c.aim.ready ? 0.35 : 0.12 });
+    const r = 7;
+    g.circle(x1, y1, r).stroke({ width: 1.5, color: 0xffffff, alpha: c.aim.ready ? 0.9 : 0.4 });
+    g.moveTo(x1 - r - 4, y1).lineTo(x1 - r + 3, y1).moveTo(x1 + r - 3, y1).lineTo(x1 + r + 4, y1)
+      .moveTo(x1, y1 - r - 4).lineTo(x1, y1 - r + 3).moveTo(x1, y1 + r - 3).lineTo(x1, y1 + r + 4)
+      .stroke({ width: 1.5, color: 0xffffff, alpha: c.aim.ready ? 0.9 : 0.4 });
+  }
+  // Shots in flight: a short bright tracer.
+  for (const sh of c.shots) {
+    const [x0, y0] = at(sh.x0, sh.y0, sh.z), [x1, y1] = at(sh.x1, sh.y1, sh.z);
+    g.moveTo(x0, y0).lineTo(x1, y1).stroke({ width: 2.5, color: sh.guard ? 0xff8a5a : 0xfff2b0, alpha: 0.95 });
+  }
+  // Muzzle flashes, then hit markers: a white X that fades.
+  for (const f of c.flashes) {
+    const t = f.age / 0.12;
+    if (t >= 1) continue;
+    const [x, y] = at(f.x, f.y, f.z);
+    g.circle(x, y, 9 * (1 - t) + 3).fill({ color: 0xffd060, alpha: 0.9 * (1 - t) });
+  }
+  for (const h of c.hits) {
+    const t = h.age / 0.4;
+    if (t >= 1) continue;
+    const [x, y] = at(h.x, h.y, h.z), r = 6 + 4 * t;
+    g.moveTo(x - r, y - r).lineTo(x + r, y + r).moveTo(x + r, y - r).lineTo(x - r, y + r).stroke({ width: 2.5, color: h.down ? 0xff3b30 : 0xffffff, alpha: 1 - t });
+  }
 }
 
 /** The horse: a body box along its heading, a head, legs, and the rider on top. */
@@ -350,7 +396,10 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   frontBack.label = 'iso-front-back'; holeMasks.label = 'hole-masks';
   // The mesa hole's masks go with `objects`, where a cut mesa piece moves while cut: a mask in the
   // lowered land's texture pass no longer reached it and the hole vanished (Devlin, PR #83).
-  frontBack.addChild(objects, zoneOverlay, markers, overdrawMasks, holeMasks, mesas.masks);
+  // Combat test lines and flashes, over everything so a shot and a guard's aim line always read.
+  const combatG = new Graphics();
+  combatG.label = 'combat';
+  frontBack.addChild(objects, zoneOverlay, markers, combatG, overdrawMasks, holeMasks, mesas.masks);
   root.addChild(groundBack, shadows, glowG, floors, landBack, frontBack);
   overdraw = new Overdraw(objects, overdrawMasks);
   overdraw.add(heights.chunks.map((c) => c.g), true);
@@ -709,6 +758,7 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         drawGuard(g, v, carHeight);
         g.zIndex = depthOf(v.x, v.y) + (figureZ(carHeight, v.roof, v.climb) > carHeight / 2 ? ROOF_DEPTH_BIAS : 0);
       }
+      drawCombat(combatG, input.combat ?? null);
       for (const l of input.platformLawmen ?? []) {
         const g = piece();
         drawGuard(g, { id: -1, car: -1, x: l.x, y: l.y, fx: l.fx, fy: l.fy, state: 'unaware', heard: false, searching: false, roof: false, climb: null, remembers: false, law: true, standZ: PLATFORM_TOP }, carHeight);

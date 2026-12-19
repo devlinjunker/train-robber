@@ -1,10 +1,10 @@
 // The game client: draws the sim (isometric by default, top-down with V), maps the keyboard into
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
 import { platformLawmen } from './platformLaw';
-import type { RenderFrame, RenderView, RendererFactory } from './render/types';
+import type { CombatView, RenderFrame, RenderView, RendererFactory } from './render/types';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
-  HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, sideDoorOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
+  HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, sideDoorOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid, gridCell,
   isPractice, runWantedLevel, lawmenWaitingFor, campCheck, campView, dayClock, dayClockOn,
   type CarOpening, type CarPose, type Command, type Sim, type SimEvent, type TrainState,
   lineTime,
@@ -330,7 +330,9 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     else if (a === 'toggleMinimap') minimapOn = !minimapOn;
     else if (a === 'toggleInventory') inventoryOpen = !inventoryOpen;
     else if (a === 'toggleMute') audio.muted = !audio.muted;
-    else if (a === 'tickets') openTickets();
+    // Aboard in the combat test, T fires at the mouse (a touchpad without a good click); elsewhere it opens the tickets.
+    // dev-only: decide after the combat test (T aboard fires instead of tickets when combat is on)
+    else if (a === 'tickets') { if (combatOn && carOf(sim.state.players[0]!.placement.frame)) fireKey = true; else openTickets(); }
     else if (a === 'cycleGraphics') {
       graphics = nextGraphicsLevel(graphics);
       saveGraphicsLevel(graphics);
@@ -462,16 +464,38 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   let queued: Command[] = [];
   // The mouse on the canvas, and a click waiting to throw a rock there (core loop PR, Devlin's
   // PR #68 playtest: point and click, ahead of combat).
-  let mouse: { x: number; y: number } | null = null, clicked = false;
+  // The combat test (`combat.enabled`): a left click (or T aboard) fires the revolver at the mouse,
+  // and a right click throws the rock instead.
+  let mouse: { x: number; y: number } | null = null, clicked = false, rightClicked = false, fireKey = false;
+  const combatOn = config.values.combat.enabled;
   if (!replay) {
     renderer.onPointer((input) => {
       if (input.type === 'leave') mouse = null;
       else {
         mouse = { x: input.x, y: input.y };
         if (input.type === 'down' && input.button === 0) clicked = true;
+        if (input.type === 'down' && input.button === 2) rightClicked = true;
       }
     });
   }
+  // Combat test cues, kept in their car's frame so they ride with the train: muzzle flashes and hit markers (performance.now ms).
+  let flashes: { car: number; x: number; y: number; roof: boolean; at: number }[] = [];
+  let shotHits: { car: number; x: number; y: number; roof: boolean; at: number; down: boolean }[] = [];
+  const shotRoof = new Map<number, boolean>();
+  const combatEvent = (e: SimEvent) => {
+    const now = performance.now();
+    if (e.type === 'ShotFired') {
+      shotRoof.set(e.shot, e.roof);
+      flashes = [...flashes.filter((f) => now - f.at < 500), { car: e.car, x: e.x, y: e.y, roof: e.roof, at: now }];
+      audio.play('gunshot', audioCfg.volume * (e.guard !== undefined ? 0.8 : 1));
+    } else if (e.type === 'ShotEnded') {
+      if (e.why === 'hit') shotHits = [...shotHits.filter((h) => now - h.at < 1000), { car: e.car, x: e.x, y: e.y, roof: shotRoof.get(e.shot) ?? false, at: now, down: false }];
+      shotRoof.delete(e.shot);
+    } else if (e.type === 'GuardDowned') {
+      const last = shotHits.at(-1);
+      if (last) last.down = true;
+    } else if (e.type === 'GunReloaded') audio.play('reload', audioCfg.volume);
+  };
   // Stretches of an open line (G10a): the banner on the way in, the zoom limit, and where a run went.
   const stretchList = map.stretches ?? [];
   const hudCfg = config.values.hud;
@@ -627,7 +651,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   const controls = replay ? `replay  ·  ${opts.replayControls}  ·  Q/Z zoom  ·  V view  ·  O map  ·  M minimap  ·  B zones  ·  \` debug` : [
     horseCfg.steering === 'screen' ? 'arrows steer, W/S throttle' : 'A/D steer, W/S throttle',
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
-    'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.verbs.throw.perRun > 0 ? ['Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), ...(config.values.bank.atCamp ? ['C hold on horse: make camp'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
+    'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.combat.enabled ? ['Click or T: shoot where you point', 'Y reload'] : []), ...(config.values.verbs.throw.perRun > 0 ? [config.values.combat.enabled ? 'Right click: throw a rock' : 'Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), ...(config.values.bank.atCamp ? ['C hold on horse: make camp'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),
     ...(config.values.playtest.endDayKey ? ['K end day (debug, off a run)'] : []),
     'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics', 'J frame cap',
@@ -670,6 +694,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
       interp.push(sim.state, sim.cars(), roofCfg.climbTicks);
       for (const e of events) {
         if (e.type === 'DamageDealt') lastHit = e;
+        if (combatOn) combatEvent(e);
         applyPresentationEvents(e);
         noticeFor(e);
         const done = summaryTracker.event(e);
@@ -936,11 +961,57 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
             const g = trainGrid(config, runTrain!.cars), at = fromTrain(g, land.lx);
             const pose = cars.find((c) => c.trainId === runTrain!.id && c.index === at.car);
             if (pose) aim = { ...carToWorld(pose, at.x, land.y), atMouse: Math.hypot(target.x - placement.x, target.y - placement.y) <= throwCfg.rangeTiles + 1e-6 };
-            if (clicked) queued.push({ type: 'throw', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 });
+            if (combatOn ? rightClicked : clicked) queued.push({ type: 'throw', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 });
           }
         }
       }
-      clicked = false;
+      // The combat test: your aim line and crosshair, shots in flight, flashes, hit markers and guards' aim lines.
+      let combat: CombatView | null = null;
+      if (combatOn && runTrain && s.run) {
+        const grid = trainGrid(config, runTrain.cars);
+        const poseOf = (car: number) => cars.find((c) => c.trainId === runTrain.id && c.index === car);
+        const atTrain = (lx: number, y: number) => { const at = fromTrain(grid, lx), pose = poseOf(at.car); return pose ? carToWorld(pose, at.x, y) : null; };
+        const chest = (roof: boolean) => (roof ? CAR_HEIGHT : 0) + 1;
+        const gun = run?.gun;
+        let aimLine: CombatView['aim'] = null;
+        if (mouse && myCar && gun && aboardAt && (phase === 'aboard' || phase === 'extracting') && !climbing && !run!.air) {
+          const m = mouse as { x: number; y: number };
+          const ground = renderer.screenToWorld(m.x, m.y, camera, mode);
+          if (ground) {
+            const target = worldToCar(myCar, ground.x, ground.y);
+            const dx = target.x - placement.x, dy = target.y - placement.y, d = Math.hypot(dx, dy);
+            if (d > 1e-3) {
+              // To the mouse, or the shot's range, or the first wall on the way (below the roofs).
+              const lx0 = toTrain(grid, frame!.car, placement.x), ux = dx / d, uy = dy / d;
+              let reach = Math.min(d, config.values.combat.shot.rangeTiles);
+              if (!onRoofNow) for (let t = 0.1; t < reach; t += 0.1) { const c = gridCell(grid, lx0 + ux * t, placement.y + uy * t); if (c < 0 || grid.blocksSight[c] === 1) { reach = t; break; } }
+              const end = atTrain(lx0 + ux * reach, placement.y + uy * reach);
+              const ready = gun.reloadTicks === 0 && gun.gapTicks === 0 && gun.rounds > 0;
+              // On the floor (or roof) from your feet, so the crosshair sits under the mouse.
+              if (end) aimLine = { x0: aboardAt.x, y0: aboardAt.y, x1: end.x, y1: end.y, z: onRoofNow ? CAR_HEIGHT + 0.05 : 0.05, ready };
+              if (clicked || fireKey) queued.push({ type: 'fire', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 });
+            }
+          }
+        }
+        const shots = (s.run.shots ?? []).flatMap((sh) => {
+          const head = atTrain(sh.lx, sh.y), tail = atTrain(sh.lx - sh.dx * 0.9, sh.y - sh.dy * 0.9);
+          return head && tail ? [{ x0: tail.x, y0: tail.y, x1: head.x, y1: head.y, z: chest(sh.roof), guard: sh.guard !== undefined }] : [];
+        });
+        const inCar = (e: { car: number; x: number; y: number; roof: boolean }) => { const pose = poseOf(e.car); return pose ? { ...carToWorld(pose, e.x, e.y), z: chest(e.roof) } : null; };
+        const aimTotal = Math.max(1, config.values.combat.guards.aimTicks);
+        combat = {
+          aim: aimLine,
+          shots,
+          flashes: flashes.flatMap((f) => { const w = inCar(f); return w ? [{ ...w, age: (now - f.at) / 1000 }] : []; }),
+          hits: shotHits.flatMap((h) => { const w = inCar(h); return w ? [{ ...w, age: (now - h.at) / 1000, down: h.down }] : []; }),
+          guardAims: aboardAt ? guardPoses.flatMap((g) => {
+            if (!g.aimTicks) return [];
+            const v = guardViews.find((q) => q.id === g.id);
+            return v ? [{ x0: v.x, y0: v.y, x1: aboardAt.x, y1: aboardAt.y, z: chest(g.roof), share: 1 - g.aimTicks / aimTotal }] : [];
+          }) : [],
+        };
+      }
+      clicked = false; rightClicked = false; fireKey = false;
       // Lawmen on the platform of each town with a train in it, until each steps on (PR #92).
       const lawmenWaiting = new Map<string, number>();
       for (const t of s.world.trains) {
@@ -956,7 +1027,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
           slipping: !!run?.slip, jumpCue,
           horseSpeed: horseState.speed, inMud,
           guards: guardViews.filter((v) => (inOpenCar(v.car) && !platformIds.has(v.id)) || outsideIds.has(v.id)),
-          cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => (inOpenCar(g.car) && !platformIds.has(g.id)) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise, hatches, rock, aim,
+          cones: showCones ? sightCones(config, runTrain!.cars, guardPoses.filter((g) => (inOpenCar(g.car) && !platformIds.has(g.id)) || outsideIds.has(g.id)), cars, runTrain!.id, faintCones, s.run?.heat ?? 0) : null, noise, hatches, rock, aim, combat,
           throughGuards: guardViews.filter((v) => seenIds.has(v.id)),
           platformLawmen: platformLawmen(map, lawmenWaiting),
           peeks,
@@ -1252,6 +1323,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
           : { title: 'Inventory: 1-9 drops that item  (I closes)', items: [...carried.slice(0, 9).map((id, i) => `${i + 1}  ${itemName(id)}  $${config.values.items[id]?.value ?? 0}  wt ${config.values.items[id]?.weight ?? 0}`),
             ...(carried.length > 9 ? [`+${carried.length - 9} more (X drops the last)`] : [])] },
         hit: hitAge !== null,
+        ammo: combatOn && run?.gun && (phase === 'aboard' || phase === 'extracting') ? (run.gun.reloadTicks > 0 ? 'reloading' : `${run.gun.rounds}/${config.values.combat.player.rounds}`) : null,
         prompt,
         commitAsk,
         notice: now < noticeUntil ? notice : '',
