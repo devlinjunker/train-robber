@@ -1,4 +1,4 @@
-import { createApp, createCarScene, createGameClient, createPosterPanel, fullName, showFatal } from '@train-robber/client';
+import { createCarScene, createGameClient, createPixiView, createPosterPanel, fullName } from '@train-robber/client';
 import { commandLogWriter, createSim, eventLogWriter, mapHash, type LogKind, type RunHeader, type SimEvent } from '@train-robber/sim';
 import { GAME_VERSION } from './version';
 import { download, IndexedDbLogSink } from './logSink';
@@ -54,17 +54,18 @@ async function resetSaveFromUrl(store: LocalStorageStore): Promise<boolean> {
 }
 
 async function boot() {
-  const app = await createApp();
+  // What draws the game (Pixi today); the host only knows it as a RenderView.
+  const view = await createPixiView();
   // Dropping a .commands.log anywhere on the page opens it in the replay viewer.
   installLogDrop();
   // dev-only: dev flag replay viewer (?replay=, dropped .commands.log).
   const replay = replaySourceFromUrl();
-  if (replay) return bootReplay(app, replay);
+  if (replay) return bootReplay(view, replay);
 
   // ?car=<id>: one car template on its own, for checking a layout made in Tiled.
   // dev-only: remove ?car= car template viewer.
   const carId = new URLSearchParams(location.search).get('car');
-  if (carId !== null) return createCarScene(app, setupFromUrl().config, carId);
+  if (carId !== null) return createCarScene(view, setupFromUrl().config, carId);
 
   const tag = experimentTag();
   let setup: ReturnType<typeof setupFromUrl>;
@@ -72,7 +73,7 @@ async function boot() {
     setup = setupFromUrl();
   } catch (e) {
     // A typo in ?preset=, ?v= or ?set= names the bad value on screen instead of a blank page.
-    showFatal(app, `Bad setup in the URL: ${(e as Error).message}`);
+    view.showFatal(`Bad setup in the URL: ${(e as Error).message}`);
     throw e;
   }
   const { config } = setup;
@@ -98,7 +99,7 @@ async function boot() {
   try {
     ({ map, scenery } = await sessionMap(mapId, seed, config));
   } catch (e) {
-    showFatal(app, (e as Error).message);
+    view.showFatal((e as Error).message);
     throw e;
   }
   const tickRateHz = config.values.sim.tickRateHz;
@@ -192,7 +193,7 @@ async function boot() {
     saving = false;
     void store.reset().then(() => location.reload());
   };
-  const client = createGameClient(app, {
+  const client = createGameClient(view, {
     sim, map, scenery, config, onExportLogs: exportLogs, onAddNote: addNote,
     bestRuns: () => save.leaderboard, debugActions: [{ label: 'Reset save', run: resetSave }],
   });
@@ -282,7 +283,7 @@ async function boot() {
     if (dayChanged) saveDay();
   };
   let acc = 0, last = performance.now(), fps = 0, tickMs = 0;
-  app.ticker.add(() => {
+  view.onFrame((frame) => {
     const now = performance.now();
     acc += now - last; last = now;
     let steps = 0;
@@ -309,7 +310,7 @@ async function boot() {
       acc -= STEP_MS; steps++;
     }
     if (steps === MAX_CATCHUP) acc = 0;
-    fps = fps * 0.9 + app.ticker.FPS * 0.1;
+    fps = fps * 0.9 + frame.fps * 0.1;
     client.render(acc / STEP_MS, { fps, tickMs, seed, recentEvents: recent.toArray() });
   });
 }

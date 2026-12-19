@@ -1,7 +1,9 @@
 // The game client: draws the sim (isometric by default, top-down with V), maps the keyboard into
 // commands, and keeps the HUD. It reads sim state and events and never decides an outcome.
 import { platformLawmen } from './platformLaw';
-import { Application, Container, Text } from 'pixi.js';
+import { Container } from 'pixi.js';
+import type { RenderView } from './render/types';
+import { pixiApp, WORLD_BACKGROUND } from './render/pixi/view';
 import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
   HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, sideDoorOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid,
@@ -96,7 +98,6 @@ export interface HostStats {
 }
 
 export interface GameClient {
-  readonly app: Application;
   /** This tick's commands from the keyboard. */
   poll(): Command[];
   /** After each sim step: record positions for interpolation and read the events. */
@@ -165,25 +166,13 @@ export class FrameTimes {
   }
 }
 
-const WORLD_BACKGROUND = 0x1e2a1c;
 /** The graphics level's frame cap applies at this zoom and farther out (Devlin, PR #83). */
 const FAR_FPS_ZOOM = 0.7;
 
-export async function createApp(): Promise<Application> {
-  const app = new Application();
-  // Always full resolution with smoothed edges: the graphics level (G, graphics.ts) lowers only the
-  // ground and land, through LowResPass, so text, trains and figures stay sharp.
-  await app.init({ resizeTo: window, background: WORLD_BACKGROUND, antialias: true, resolution: 1, autoDensity: true });
-  document.body.appendChild(app.canvas);
-  return app;
-}
-
-/** Show an error on the canvas, for a map that failed to load. */
-export function showFatal(app: Application, message: string): void {
-  app.stage.addChild(new Text({ text: message, style: { fill: '#ff8080', fontSize: 14, fontFamily: 'monospace' } })).position.set(8, 8);
-}
-
-export function createGameClient(app: Application, opts: GameClientOptions): GameClient {
+export function createGameClient(view: RenderView, opts: GameClientOptions): GameClient {
+  // The game client still draws with Pixi itself; later steps move that behind the renderer
+  // boundary (docs/architecture/renderer-decoupling-audit.md).
+  const app = pixiApp(view);
   const { sim, map, config } = opts;
   const frameTimes = new FrameTimes();
   const params = new URLSearchParams(opts.search ?? location.search);
@@ -741,7 +730,6 @@ export function createGameClient(app: Application, opts: GameClientOptions): Gam
   };
 
   return {
-    app,
     releaseKeys: () => keyboard.release(),
     // A replay still drains the keyboard so pressed game keys do not pile up.
     poll: () => {
