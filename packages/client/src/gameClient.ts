@@ -331,6 +331,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     else if (a === 'toggleInventory') inventoryOpen = !inventoryOpen;
     else if (a === 'toggleMute') audio.muted = !audio.muted;
     // Aboard in the combat test, T fires at the mouse (a touchpad without a good click); elsewhere it opens the tickets.
+    // dev-only: decide after the combat test (T aboard fires instead of tickets when combat is on)
     else if (a === 'tickets') { if (combatOn && carOf(sim.state.players[0]!.placement.frame)) fireKey = true; else openTickets(); }
     else if (a === 'cycleGraphics') {
       graphics = nextGraphicsLevel(graphics);

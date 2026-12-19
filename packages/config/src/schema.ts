@@ -626,6 +626,7 @@ export const GameSchema = z.object({
    * aboard, and mail train guards who shoot back once `combat.guards` says they may. Off in base, so
    * the default game is unchanged.
    */
+  // dev-only: merge (combat test switch; combat becomes a mechanic or is dropped after the test)
   combat: z.object({
     /** The whole feature: the revolver aboard and guards who shoot back. Off, a click throws a rock as before. */
     enabled: z.boolean(),
