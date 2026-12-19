@@ -23,6 +23,7 @@ import { depthOf, isoX, isoY, TILE_H, TILE_W } from '../projection';
 import type { ActorPose } from '../interp';
 import { COMMITTED_COLOUR, flashOn, GOOD_COLOUR, HIT_COLOUR, PERFECT_COLOUR, SWITCH_CANDIDATE_COLOUR, SWITCH_FLASH_SEC, type TrainFocus } from '../cues';
 import { drawInterior, type InteriorLoot } from './interior';
+import { carLayout, type DoorSpan } from '../present/carLayout';
 import { drawCarOutside, drawLadder, drawSideLadder, type OutsideDims } from './outside';
 import { GUARD_STATE_COLOURS, type ConeView, type GuardView } from '../guards';
 import type { ObstacleKind } from '../present/obstacle';
@@ -275,7 +276,6 @@ function drawGapGlow(g: Graphics, car: CarPose, at: { x: number; y: number }, t:
 
 /** One slice of a car: its box, the stretch of the car it covers, and whether it holds the car's real ends. */
 interface CarSlice { box: Box; along0: number; along1: number; first: boolean; last: boolean; /** Draw the front chevron (default: `first`). */ chevron?: boolean }
-type DoorSpan = { side: 'left' | 'right'; a0: number; a1: number };
 
 /** Car slices turn in steps this fine (radians, half a degree) so their drawings can be cached. */
 const SLICE_ANGLE_STEP = Math.PI / 360;
@@ -321,17 +321,9 @@ function carSlices(car: CarPose): CarSlice[] {
   });
 }
 
-/** Side door spans of a template, as [from, to] along the car from its centre toward the front. End doors are not drawn outside. */
-export function doorSpans(content: SceneContent, template: string): { side: 'left' | 'right'; a0: number; a1: number }[] {
-  const t = carTemplate(content.catalog, template);
-  const door = content.cellTypes.findIndex((c) => c.id === 'door');
-  const hl = t.size.cols / 2, spans: { side: 'left' | 'right'; a0: number; a1: number }[] = [];
-  t.cells.forEach((cell, i) => {
-    const col = i % t.size.cols, row = Math.floor(i / t.size.cols);
-    if (cell !== door || (row !== 0 && row !== t.size.rows - 1)) return;
-    spans.push({ side: row === 0 ? 'left' : 'right', a0: hl - col - 1, a1: hl - col });
-  });
-  return spans;
+/** Side door spans of a template, as [from, to] along the car from its centre toward the front (present/carLayout.ts). End doors are not drawn outside. */
+export function doorSpans(content: SceneContent, template: string): DoorSpan[] {
+  return carLayout(carTemplate(content.catalog, template), content.cellTypes).sideDoors.slice();
 }
 
 /** Standing height of the player, and crouched (about crate height, so cover reads). */
