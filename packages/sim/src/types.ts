@@ -780,6 +780,9 @@ export type ThrottleModel = 'hold' | 'coast' | 'cruise';
  * The resolved config values the sim reads. `@train-robber/config`'s ResolvedConfig
  * satisfies this structurally, so the sim does not depend on the config package.
  */
+/** What a player's shot does to the guards beyond earshot (`combat.shot.restOfTrain`). */
+export interface ShotHeardFar { remember: boolean; respond: 'none' | 'suspicious' | 'alert' }
+
 export interface SimConfig {
   hash: string;
   values: {
@@ -1001,7 +1004,7 @@ export interface SimConfig {
     combat: {
       enabled: boolean;
       player: { rounds: number; shotGapTicks: number; reloadTicks: number; spreadDeg: number; runSpreadDeg: number };
-      shot: { speedTilesPerTick: number; rangeTiles: number; hearTiles: number; restOfTrain: 'none' | 'suspicious' | 'alert'; hitRadiusTiles: number };
+      shot: { speedTilesPerTick: number; rangeTiles: number; hearTiles: number; restOfTrain: ShotHeardFar; hitRadiusTiles: number };
       guards: { hitPoints: number; atHeatBand: number | null; afterPlayerFires: boolean; rangeTiles: number; aimTicks: number; cooldownTicks: number; damage: number; spreadDeg: number };
     };
     /** Scales every train's loot density (a balance knob, like countdown.scale). */

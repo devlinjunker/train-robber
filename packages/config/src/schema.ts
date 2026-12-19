@@ -651,12 +651,13 @@ export const GameSchema = z.object({
       rangeTiles: positive,
       /** Every guard within this many tiles of the shooter hears a player's shot and goes alert. */
       hearTiles: z.number().min(0),
-      /**
-       * What a player's shot does to the guards on the train beyond `hearTiles` (Devlin, PR #109):
-       * `suspicious` (they hear it, show the ear and go to search where it was fired), `alert`
-       * (as if close by) or `none`.
-       */
-      restOfTrain: z.enum(['none', 'suspicious', 'alert']),
+      /** What a player's shot does to the guards on the train beyond `hearTiles` (Devlin, PR #109). */
+      restOfTrain: z.object({
+        /** They remember you, as an alerted guard does: the red eye, and `ai.guardMemory`'s wider sight and hearing. Needs `ai.guardMemory.enabled`. */
+        remember: z.boolean(),
+        /** Whether they also come: `none` (stay at their posts), `suspicious` (the ear shows and they search where it was fired) or `alert` (as if close by). */
+        respond: z.enum(['none', 'suspicious', 'alert']),
+      }).strict(),
       /** How close a shot passes to someone to hit them. */
       hitRadiusTiles: positive,
     }).strict(),

@@ -60,18 +60,22 @@ describe('the revolver', () => {
     expect(S(off).run!.shots).toBeUndefined();
   });
 
-  it('beyond earshot, the rest of the train hears a shot as restOfTrain says', () => {
-    const far = (restOfTrain: Values['combat']['shot']['restOfTrain']) => {
-      const sim = aboardAt(config({ shot: { ...COMBAT_ON.shot, hearTiles: 2, restOfTrain } }), 3, 1.5);
+  it('beyond earshot, the rest of the train remembers you, and comes as restOfTrain says', () => {
+    const far = (respond: Values['combat']['shot']['restOfTrain']['respond'], remember = true) => {
+      const base = testConfig().values.ai;
+      const sim = aboardAt(config({ shot: { ...COMBAT_ON.shot, hearTiles: 2, restOfTrain: { remember, respond } } }, { ai: { ...base, guardMemory: { ...base.guardMemory, enabled: true } } }), 3, 1.5);
       const ev = step(sim, { type: 'fire', x: 3, y: 4.5 });
       return { g: S(sim).run!.guards[0]!, ev };
     };
+    const stay = far('none');
+    expect(stay.g.state).toBe('unaware');
+    expect(stay.g.remembers).toBe(true);
+    expect(far('none', false).g.remembers).toBeFalsy();
     const sus = far('suspicious');
     expect(sus.g.state).toBe('suspicious');
     expect(ofType(sus.ev, 'GuardStateChanged')[0]).toMatchObject({ to: 'suspicious', cause: 'noise' });
     expect(sus.g.lastKnown).toMatchObject({ car: 1, x: 3, y: 1.5 });
     expect(far('alert').g.state).toBe('alert');
-    expect(far('none').g.state).toBe('unaware');
   });
 
   it('shoots through a window and knocks a guard out with two hits', () => {

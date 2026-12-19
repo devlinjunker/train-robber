@@ -1366,8 +1366,9 @@ horse stay in Phase 3.
   tick-slice: cells that block sight stop them (walls), glass passes, and a cell with `cover` absorbs
   a shot with that chance once it is more than a tile from the shooter. A shot is heard within
   `hearTiles`, which alerts guards to the spot. The rest of the train's guards follow
-  `shot.restOfTrain` (Devlin, PR #109): by default they turn suspicious (the ear shows) and search
-  where the shot was fired; `alert` or `none` are the other choices.
+  `shot.restOfTrain` (Devlin, PR #109): by default they `remember` you (the red eye and
+  `ai.guardMemory`'s wider sight and hearing) but stay at their posts; `respond` can send them to
+  search where it was fired (`suspicious`) or make them alert.
 - **Guards** take `combat.guards.hitPoints` hits and are then knocked out (C2): they lie still, stop
   seeing and hearing, and stop blocking the way. They shoot back only when `guardsMayShoot` is true
   (C1): at heat band `atHeatBand` or above, or once the player has fired (`afterPlayerFires`). A guard
