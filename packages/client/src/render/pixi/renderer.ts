@@ -121,7 +121,11 @@ export class PixiRenderer implements Renderer {
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerleave', leave);
     canvas.addEventListener('pointerdown', down);
+    // A right click throws the rock in the combat test: no browser menu over the game.
+    const menu = (event: Event) => event.preventDefault();
+    canvas.addEventListener('contextmenu', menu);
     const dispose = () => {
+      canvas.removeEventListener('contextmenu', menu);
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerleave', leave);
       canvas.removeEventListener('pointerdown', down);

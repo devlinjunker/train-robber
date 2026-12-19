@@ -18,6 +18,8 @@ export interface CombatCtx {
 
 /** Sub-step of a shot's flight, in tiles: well under a hit radius, so a shot never skips a guard or a wall. */
 const SHOT_STEP = 0.1;
+/** A shot flies over cover this close to whoever fired it. */
+const COVER_CLEAR_TILES = 1;
 /** Move axes past this share of full are running, as in guards.ts (the client walks at half and runs at full). */
 const RUN_AXIS = 0.75;
 
@@ -228,8 +230,9 @@ function moveShots(ctx: CombatCtx): void {
         if (cell !== s.cell) {
           s.cell = cell;
           if (stopsShot(grid, cell)) { why = 'wall'; break; }
+          // Cover near the shooter is what they shoot over (the crate they crouch behind), so it only takes shots further out.
           const cover = grid.cover[cell]!;
-          if (cover > 0 && unit(state) < cover) { why = 'cover'; break; }
+          if (cover > 0 && c.shot.rangeTiles - s.left > COVER_CLEAR_TILES && unit(state) < cover) { why = 'cover'; break; }
         }
       }
       if (s.player !== undefined) {

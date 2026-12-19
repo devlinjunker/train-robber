@@ -60,6 +60,21 @@ export interface WorldSceneInput {
   throughCones?: readonly ConeView[] | null;
   platformLawmen?: readonly { x: number; y: number; fx: number; fy: number }[];
   peeks?: readonly { trainId: string; index: number; along0: number; along1: number }[];
+  /** The combat test: your aim, shots in flight, muzzle flashes, hit markers and guards' aim lines. */
+  combat?: CombatView | null;
+}
+
+/** What the combat test draws, in world tiles (`z` is the height above the ground). Ages are seconds. */
+export interface CombatView {
+  /** From your gun to where a shot would end; `ready` when a click would fire now. */
+  aim: { x0: number; y0: number; x1: number; y1: number; z: number; ready: boolean } | null;
+  /** Each shot in flight as a tracer from its tail to its head; `guard` when a guard fired it. */
+  shots: readonly { x0: number; y0: number; x1: number; y1: number; z: number; guard: boolean }[];
+  flashes: readonly { x: number; y: number; z: number; age: number }[];
+  /** Where a shot hit someone; `down` when it knocked a guard out. */
+  hits: readonly { x: number; y: number; z: number; age: number; down: boolean }[];
+  /** A guard aiming at you: from it to you, `share` of the aim done (0 to 1). */
+  guardAims: readonly { x0: number; y0: number; x1: number; y1: number; z: number; share: number }[];
 }
 
 export interface SceneContent {
