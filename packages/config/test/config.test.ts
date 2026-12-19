@@ -15,6 +15,7 @@ const base = {
     targets: { doors: true, platforms: 'train-end', sideLadders: true },
     ladderPerfectOnly: true,
     doorPeek: { enabled: true, rangeTiles: 6, coneHalfAngleDeg: 45, sightTiles: 10, nearOpeningTiles: 2.5 },
+    ease: { enabled: false, scope: 'save', boardings: 6, zoneScale: 2.5, sweepScale: 1.5, failDamageScale: 0.5, trainHitScale: 0.5 },
   },
   health: { max: 100, scope: 'day' },
   life: { mode: 'day', trainsPerDay: 0, days: 0, tickets: [], seedPerLife: true, resumeOnReload: true },

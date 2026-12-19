@@ -1,7 +1,7 @@
 // Headless bot sweep: many seeds, every steering and throttle variant, three kinds of rider,
 // and a set of invariants checked after every tick. `npm run bots` runs it in CI.
 import {
-  boardingCheck, meterResult, carCatalog, carTemplate, carriedWeight, commitTarget, createSim, distanceToTrain, gridWalkable, onRoof, mountCheck, nearestLoot, nextInt, parseCarFrame, pointInBox, seedRng, toTrain, trainGrid, trainLadders, WORLD_FRAME,
+  boardingCheck, meterResult, targetZoneWidths, carCatalog, carTemplate, carriedWeight, commitTarget, createSim, distanceToTrain, gridWalkable, onRoof, mountCheck, nearestLoot, nextInt, parseCarFrame, pointInBox, seedRng, toTrain, trainGrid, trainLadders, WORLD_FRAME,
   type Command, type GameState, type RngState, type Sim, type SimConfig,
 } from '@train-robber/sim';
 import type { MapDef } from '@train-robber/config';
@@ -249,7 +249,7 @@ function chaserBot(rng: RngState, config: SimConfig): Brain {
     if (s.run && check.state === 'eligible' && check.target !== 'ladder') {
       if (eligibleFor++ === 0) waitTicks = 1 + nextInt(rng, 'misc', 90);
       const rp = s.run.players[s.players[0]!.id]!;
-      const ready = !aimed || meterResult(rp.meter, config.values.boarding.meter.zoneWidths).result !== 'fail';
+      const ready = !aimed || meterResult(rp.meter, targetZoneWidths(config, check.target, s.persistent)).result !== 'fail';
       if (eligibleFor >= waitTicks && ready) { c.push({ type: 'jump' }); eligibleFor = 0; aimed = !aimed; }
     } else eligibleFor = 0;
     return c;

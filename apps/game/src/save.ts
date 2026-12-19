@@ -133,7 +133,15 @@ export function parseSave(text: string): { data: Omit<SaveData, 'life'> & { life
   // A bad leaderboard row is dropped rather than losing the whole save.
   const leaderboard = board.filter((e): e is LeaderboardEntry => typeof e === 'object' && e !== null && isCount((e as LeaderboardEntry).score) && typeof (e as LeaderboardEntry).seed === 'string');
   const posters = Array.isArray(obj.posters) ? obj.posters.filter(isPoster).slice(0, POSTER_WALL_SIZE) : [];
-  return { data: { version: SAVE_VERSION, saveId: typeof obj.saveId === 'string' ? obj.saveId : '', persistent: { wantedLevel: p.wantedLevel, bank: p.bank, lifetimeEarned: p.lifetimeEarned }, leaderboard, life: parseLife(obj.life), posters, endings: Array.isArray(obj.endings) ? obj.endings.filter(isStr) : [] } };
+  return { data: { version: SAVE_VERSION, saveId: typeof obj.saveId === 'string' ? obj.saveId : '', persistent: { wantedLevel: p.wantedLevel, bank: p.bank, lifetimeEarned: p.lifetimeEarned, ...easeCounts(p) }, leaderboard, life: parseLife(obj.life), posters, endings: Array.isArray(obj.endings) ? obj.endings.filter(isStr) : [] } };
+}
+
+/** The `boarding.ease` landing counts a save keeps, when they are whole counts (older saves have none). */
+function easeCounts(p: Record<string, unknown>): { boardingsLanded?: number; lifeBoardingsAtStart?: number } {
+  const out: { boardingsLanded?: number; lifeBoardingsAtStart?: number } = {};
+  if (isCount(p.boardingsLanded) && Number.isInteger(p.boardingsLanded)) out.boardingsLanded = p.boardingsLanded;
+  if (isCount(p.lifeBoardingsAtStart) && Number.isInteger(p.lifeBoardingsAtStart)) out.lifeBoardingsAtStart = p.lifeBoardingsAtStart;
+  return out;
 }
 
 /** The best runs first, at most LEADERBOARD_SIZE; a run that banked nothing is not a score. */

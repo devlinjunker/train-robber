@@ -412,6 +412,10 @@ export interface PersistentState {
    * 2026-12-16: cabooses get rarer with it).
    */
   lifeEarnedAtStart?: number;
+  /** Jumps from the horse that landed aboard, over the whole save (`boarding.ease`). Absent: none yet. */
+  boardingsLanded?: number;
+  /** `boardingsLanded` when the current outlaw's life began; the sim sets it when a life ends. Absent: 0. */
+  lifeBoardingsAtStart?: number;
 }
 
 /** Where a player's day stands, so a host can carry it across a page reload (`life.resumeOnReload`). */
@@ -731,6 +735,8 @@ export interface SimConfig {
       targets: { doors: boolean; platforms: 'none' | 'caboose' | 'train-end' | 'all'; sideLadders: boolean };
       ladderPerfectOnly: boolean;
       doorPeek: { enabled: boolean; rangeTiles: number; coneHalfAngleDeg: number; coneCos: number; sightTiles: number; nearOpeningTiles: number };
+      /** Easing new players in: help on the first `boardings` landed jumps, fading out (see `boardingEase`). */
+      ease: { enabled: boolean; scope: 'save' | 'life'; boardings: number; zoneScale: number; sweepScale: number; failDamageScale: number; trainHitScale: number };
     };
     /** `scope`: `day` keeps one health bar until you die, `run` refills it at every commit. */
     health: { max: number; scope: 'day' | 'run' };

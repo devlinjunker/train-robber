@@ -2,7 +2,7 @@
 // on an open line, trains enter and leave and a whole run plays through.
 // Shared by the hand-made maps test and the generated maps test.
 import type { MapDef } from '@train-robber/config';
-import { boardingCheck, carCatalog, lineTicksTo, routeOf, Terrain, terrainAt, trackAt, carTemplate, cellOpen, commitTarget, mountCheck, createSim, distanceToTrain, meterResult, parseCarFrame, type Command, type GameState, type Sim, type SimConfig } from '@train-robber/sim';
+import { boardingCheck, carCatalog, lineTicksTo, routeOf, Terrain, terrainAt, trackAt, carTemplate, cellOpen, commitTarget, boardingZoneWidths, mountCheck, createSim, distanceToTrain, meterResult, parseCarFrame, type Command, type GameState, type Sim, type SimConfig } from '@train-robber/sim';
 import { loadConfig } from '../content';
 import { checkInvariants } from '../bots';
 import { riderCommands } from '../golden';
@@ -227,7 +227,7 @@ function nearestTrain(sim: Sim, config: SimConfig): string {
 /** True when a jump on the next tick would land (good or perfect): the jump samples the meter as it stands. */
 function jumpLands(sim: Sim, config: SimConfig): boolean {
   const rp = sim.state.run?.players[1];
-  return !!rp && meterResult(rp.meter, config.values.boarding.meter.zoneWidths).result !== 'fail';
+  return !!rp && meterResult(rp.meter, boardingZoneWidths(config, sim.state.persistent)).result !== 'fail';
 }
 
 /** The centre of the next cell on a shortest walk through the player's car to `to` (both in its frame), or `to` itself. */

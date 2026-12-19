@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "boarding-ease",
+  "title": "Ease new players into boarding",
+  "question": "From a friend's first playtest: boarding (and not riding into the train) felt too hard at the start. Do the first few boardings feel fair with a wider, slower meter and softer hits, and does the fade back to normal feel natural? Should the ease come once per save or with every new outlaw?",
+  "pr": 111,
+  "setups": [
+    {
+      "id": "off",
+      "name": "No ease (default)"
+    },
+    {
+      "id": "save",
+      "name": "First 6 boardings of the save",
+      "set": {
+        "boarding.ease.enabled": true
+      }
+    },
+    {
+      "id": "life",
+      "name": "First 6 of every life",
+      "set": {
+        "boarding.ease.enabled": true,
+        "boarding.ease.scope": "life"
+      }
+    },
+    {
+      "id": "gentle",
+      "name": "Milder, first 10",
+      "set": {
+        "boarding.ease.enabled": true,
+        "boarding.ease.boardings": 10,
+        "boarding.ease.zoneScale": 1.75,
+        "boarding.ease.sweepScale": 1.25
+      }
+    }
+  ],
+  "numbers": [
+    "aboard",
+    "toBoard",
+    "jumps",
+    "damage"
+  ],
+  "status": "open"
+}

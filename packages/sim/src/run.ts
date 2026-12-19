@@ -6,7 +6,7 @@ import { bankSaddlebag, campStashes, emptySaddlebag, loseSaddlebag, riderPos, sp
 import { isNight } from './rules/day';
 import { countdownExpired, HEAT_SOURCES, heatRollChance, heatRollValue, lineClock, lineClockSec, raiseHeat, raiseHeatFor, runCountdownSec } from './rules/heat';
 import type { BoardingTargetKind, Command, FallCause, GameState, HeatRoll, HeatSource, HorseState, TicketRejection, PlayerId, PlayerState, RejectReason, ResumeRun, RunOutcome, RunPhase, RunState, SimConfig, SimEvent, TrainState } from './types';
-import { advanceMeter, boardingCheck, targetZoneWidths, type BoardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
+import { advanceMeter, boardingCheck, boardingEase, boardingSweepPeriods, boardingZoneWidths, easeScale, targetZoneWidths, type BoardingCheck, commitCheck, doorsClosed, commitTarget, distanceToTrain, meterResult, rollMeterZones, sideOf, switchCheck, switchTarget } from './world/boarding';
 import { HORSE_RADIUS, type Impact } from './world/riding';
 import { Space, toTrain, trainGrid, trainSideLadders } from './world/guards';
 import { isSolid, Terrain, terrainAt } from './world/map';
@@ -120,7 +120,7 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
   };
   // A health bar per run refills at every commit; a day's bar carries on (Devlin, 2026-10-28).
   if (config.values.health.scope === 'run') p.health = config.values.health.max;
-  rollMeterZones(state, rp.meter, config.values.boarding.meter.zoneWidths);
+  rollMeterZones(state, rp.meter, boardingZoneWidths(config, state.persistent));
   // The countdown is copied into the run at commit (U1); with `startsAt: boarding` it waits there.
   const train = state.world.trains.find((t) => t.id === id)!;
   const cd = config.values.countdown;
@@ -342,7 +342,7 @@ function endLife(ctx: RunCtx, p: PlayerState, cause: 'died' | 'rodeOff', ticket?
   const { state } = ctx;
   ctx.emit({ type: 'LifeEnded', tick: state.tick, player: p.id, cause, days: p.day, persistent: { ...state.persistent }, ...(ticket ? { ticket } : {}) });
   // The next life's earnings count from here (`cabooseEarly`, Devlin 2026-12-16).
-  state.persistent = { ...state.persistent, wantedLevel: 0, bank: 0, lifeEarnedAtStart: state.persistent.lifetimeEarned };
+  state.persistent = { ...state.persistent, wantedLevel: 0, bank: 0, lifeEarnedAtStart: state.persistent.lifetimeEarned, lifeBoardingsAtStart: state.persistent.boardingsLanded ?? 0 };
   p.saddlebag = emptySaddlebag();
   p.stash = emptySaddlebag();
   p.campedAt = null;
@@ -601,7 +601,6 @@ export function quickRetry(ctx: RunCtx, p: PlayerState): void {
 /** Tick system 4: the boarding phase timers, the meter sweep, and jumps sampled on this tick. */
 export function boardingSystem(ctx: RunCtx, jumps: ReadonlySet<PlayerId>): void {
   const { state, map, config } = ctx;
-  const b = config.values.boarding;
   for (const p of state.players) {
     const jumped = jumps.has(p.id);
     const run = state.run;
@@ -632,7 +631,7 @@ export function boardingSystem(ctx: RunCtx, jumps: ReadonlySet<PlayerId>): void 
       }
     }
     // Leaving range parks the marker but keeps the zones.
-    advanceMeter(rp.meter, check.state, b.meter);
+    advanceMeter(rp.meter, check.state, boardingSweepPeriods(config, state.persistent));
   }
 }
 
@@ -643,18 +642,21 @@ function resolveJump(ctx: RunCtx, p: PlayerState, h: HorseState, check: Boarding
   const rp = run.players[p.id]!;
   const b = config.values.boarding;
   rp.boardingAttempts += 1;
-  const { result, position } = meterResult(rp.meter, targetZoneWidths(config, target));
+  // `boarding.ease`: how much help this jump gets, read before a landing counts.
+  const ease = boardingEase(config, state.persistent);
+  const { result, position } = meterResult(rp.meter, targetZoneWidths(config, target, state.persistent));
   setPhase(ctx, p.id, 'boarding');
   ctx.emit({ type: 'BoardingAttempt', tick: state.tick, player: p.id, result, attempt: rp.boardingAttempts, meter: position, target });
   // The jump has resolved, so the next attempt gets new zones.
-  rollMeterZones(state, rp.meter, b.meter.zoneWidths);
+  if (result !== 'fail') state.persistent = { ...state.persistent, boardingsLanded: (state.persistent.boardingsLanded ?? 0) + 1 };
+  rollMeterZones(state, rp.meter, boardingZoneWidths(config, state.persistent));
   rp.meter.phase = 0;
   if (result !== 'fail') { landAboard(ctx, p, car, entry, result, target, check.land ?? undefined); return; }
   // Thrown clear: the horse is stunned at reduced speed while the train pulls ahead.
   h.stunTicks = b.failure.stunTicks;
   h.speed *= b.failure.horseSpeedScale;
   h.cruiseTarget = h.speed;
-  const amount = config.values.health.max * b.failure.damageFraction;
+  const amount = config.values.health.max * b.failure.damageFraction * easeScale(b.ease.failDamageScale, ease);
   if (amount > 0) {
     p.health = Math.max(0, p.health - amount);
     ctx.emit({ type: 'DamageDealt', tick: state.tick, target: p.id, amount, health: p.health, cause: 'boarding' });
@@ -918,7 +920,10 @@ export function collisionSystem(ctx: RunCtx, impacts: readonly Impact[]): void {
     if (!p) continue;
     const onRun = !!run?.players[p.id];
     if (!onRun && (!offRunHurts || i.impact < c.offRunMinImpactTilesPerSec)) continue;
-    const full = collisionDamage(c, config.values.health.max, i.target, i.impact);
+    // `boarding.ease`: train-car hits cost less while a new player is still learning to board.
+    const eased = i.target === 'train' ? easeScale(config.values.boarding.ease.trainHitScale, boardingEase(config, state.persistent)) : 1;
+    const raw = collisionDamage(c, config.values.health.max, i.target, i.impact);
+    const full = eased === 1 || raw === 0 ? raw : Math.max(1, Math.round(raw * eased));
     const amount = p.hitCooldownTicks > 0 ? full - p.lastHitDamage : full;
     if (amount <= 0) continue;
     // Rocks, trees and mesas can't finish you off unless `obstacleCanKill` (PR #73 playtest).
