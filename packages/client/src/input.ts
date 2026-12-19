@@ -198,7 +198,7 @@ export class InputMapper {
     } else {
       // W/S throttle in both variants. Heading-relative: A/D turn the horse. Screen-relative:
       // the arrows give a screen direction, sent as the world direction the horse turns to face.
-      // dev-only: options menu or merge (steering variants, incl. snap); see docs/before-release.md.
+      // dev-only: options menu (steering picker: heading, screen, snap, camera); see docs/before-release.md.
       if (ctx.steering === 'snap' || ctx.steering === 'camera') {
         // Snap: arrows or WASD face the horse that way on screen, and holding any of them rides on.
         // Nothing held lets go of the throttle (what that does is the throttle model's).
