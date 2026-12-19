@@ -968,7 +968,7 @@ export const GameSchema = z.object({
      * arrows/WASD only steer toward that screen direction and a separate go key rides (\`camera\`, Devlin 2026-12-19).
      */
     steering: z.enum(['screen', 'heading', 'snap', 'camera']),
-    // dev-only: options menu (snap vs heading steering) or merge whichever steering wins; see docs/before-release.md.
+    // dev-only: options menu (steering picker: heading, screen, snap, camera); see docs/before-release.md.
     /** The \`snap\` and \`camera\` steering variants: how a direction key turns the horse toward that way on screen (\`camera\` uses instant, turnDegPerSec, diagonals and goKey). */
     snap: z.object({
       /** Face the pressed direction at once. False (default, Devlin 2026-12-19: a little more gradual): turn toward it at \`turnDegPerSec\`. */
