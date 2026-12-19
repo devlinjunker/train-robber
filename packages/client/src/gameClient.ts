@@ -371,6 +371,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     // The active view's projection says which way a key points in the world.
     keyDirToWorld: (dx, dy, diagonals) => renderer.screenDirToWorld(dx, dy, lastCamera, mode, diagonals),
     get snapDiagonals() { return horseCfg.snap.diagonals; },
+    get snapRelease() { return horseCfg.snap.release; },
     keyDirToCar(dx, dy) {
       // Both views show the car at its real angle in the world, so turn the key's world direction into the car's axes.
       const car = carOf(sim.state.players[0]!.placement.frame);

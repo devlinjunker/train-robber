@@ -965,12 +965,18 @@ export const GameSchema = z.object({
     // dev-only: options menu (snap vs heading steering) or merge whichever steering wins; see docs/before-release.md.
     /** The `snap` steering variant: a direction key faces the horse that way on screen, and holding it rides that way. */
     snap: z.object({
-      /** Face the pressed direction at once. False: turn toward it at `turnDegPerSec`. */
+      /** Face the pressed direction at once. False (default, Devlin 2026-12-19: a little more gradual): turn toward it at `turnDegPerSec`. */
       instant: z.boolean(),
       /** How fast the horse turns toward the pressed direction when `instant` is off. */
       turnDegPerSec: positive,
       /** Two keys at once: `screen` rides the screen diagonal (left + down is down-left on screen), `tile` rides along the tile edges, as screen steering does. */
       diagonals: z.enum(['screen', 'tile']),
+      /**
+       * Letting go of one of several held keys: `stop` (default) ends the turn where it is, so a short
+       * tap of a second key sets an in-between angle and the key still held rides on that way (press it
+       * again to snap back); `snap` turns on toward the keys still held.
+       */
+      release: z.enum(['stop', 'snap']),
     }).strict(),
     /** throttleModel variant group: what releasing W does. */
     throttleModel: z.enum(['hold', 'coast', 'cruise']),

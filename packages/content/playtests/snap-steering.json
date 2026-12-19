@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "snap-steering",
   "title": "Snap steering",
-  "question": "From a friend's playtest (heading steering felt like steering a tank): does snapping the horse to the pressed screen direction, and riding on while the key is held, make riding easier? Should two keys ride the screen diagonal or the tile edge, and should the snap be instant or a quick turn?",
+  "question": "From a friend's playtest (heading steering felt like steering a tank): does turning the horse quickly toward the pressed screen direction, and riding on while the key is held, make riding easier? How fast should it turn (instant, 360°/s default, 300°/s), and should two keys ride the screen diagonal or the tile edge?",
   "pr": 110,
   "setups": [
     {
@@ -11,29 +11,29 @@
     },
     {
       "id": "snap",
-      "name": "Snap, screen diagonals",
+      "name": "Snap, 360°/s turn",
       "variants": {
         "steering": "snap"
       }
     },
     {
-      "id": "snap-tile",
-      "name": "Snap, tile diagonals",
+      "id": "snap-instant",
+      "name": "Snap, instant",
       "variants": {
         "steering": "snap"
       },
       "set": {
-        "horse.snap.diagonals": "tile"
+        "horse.snap.instant": true
       }
     },
     {
-      "id": "snap-turn",
-      "name": "Snap with a quick turn (720°/s)",
+      "id": "snap-slow",
+      "name": "Snap, 300°/s turn",
       "variants": {
         "steering": "snap"
       },
       "set": {
-        "horse.snap.instant": false
+        "horse.snap.turnDegPerSec": 300
       }
     }
   ],

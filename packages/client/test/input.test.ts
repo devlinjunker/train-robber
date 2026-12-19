@@ -83,6 +83,20 @@ describe('input mapper', () => {
     expect(m.commands(snap(['ArrowUp', 'ArrowRight']), iso({ steering: 'snap', snapDiagonals: 'tile' }))).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: 0, y: -127 }]);
   });
 
+  it('snap steering, release stop: letting go of one key holds the heading; a new press aims again', () => {
+    const m = new InputMapper();
+    const ctx = iso({ steering: 'snap', snapDiagonals: 'screen', snapRelease: 'stop', keyDirToWorld: (dx, dy, d) => d === 'screen' ? screenDirToWorld(dx, dy) : keyDirToWorld(dx, dy) });
+    expect(m.commands(snap(['ArrowUp']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: -90, y: -90 }]);
+    // Tap right: aim up-right on screen.
+    expect(m.commands(snap(['ArrowUp', 'ArrowRight']), ctx)).toEqual([{ type: 'steer', x: -40, y: -120 }]);
+    // Let go of right: the turn stops where it got to (steer 0, 0) and up still rides on.
+    expect(m.commands(snap(['ArrowUp']), ctx)).toEqual([{ type: 'steer', x: 0, y: 0 }]);
+    expect(m.commands(snap(['ArrowUp']), ctx)).toEqual([]);
+    // Pressing up again aims straight up.
+    m.commands(snap([]), ctx);
+    expect(m.commands(snap(['KeyW']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: -90, y: -90 }]);
+  });
+
   it('aboard: WASD walk in the car frame at half axis, Shift runs', () => {
     const m = new InputMapper();
     const ctx = iso({ aboard: true });

@@ -113,6 +113,8 @@ export interface MapContext {
   keyDirToWorld(dx: number, dy: number, diagonals?: 'tile' | 'screen'): [number, number];
   /** Snap steering: whether two keys ride the screen diagonal or the tile edge (`horse.snap.diagonals`). Tile when absent. */
   snapDiagonals?: 'tile' | 'screen';
+  /** Snap steering: letting go of one of several keys stops the turn (`stop`) or turns toward the rest (`snap`, `horse.snap.release`). Snap when absent. */
+  snapRelease?: 'stop' | 'snap';
   /**
    * Aboard: a key direction on screen as a unit direction in the car's frame, [toward the front,
    * toward the right side], as the active view draws the car. Null when not aboard.
@@ -154,6 +156,9 @@ export class InputMapper {
   private eDown = false;
   private cDown = false;
   private campDown = false;
+  /** Snap steering: the screen directions held last tick (up, down, left, right), and whether a release is holding the heading. */
+  private snapHeld = [false, false, false, false];
+  private snapHolding = false;
 
   /** Commands for one tick. Intents are only sent when they change, which keeps the log small. */
   commands(snap: InputSnapshot, ctx: MapContext): Command[] {
@@ -174,11 +179,21 @@ export class InputMapper {
       if (ctx.steering === 'snap') {
         // Snap: arrows or WASD face the horse that way on screen, and holding any of them rides on.
         // Nothing held lets go of the throttle (what that does is the throttle model's).
-        const dx = Math.sign(axis('ArrowRight', 'ArrowLeft') + axis('KeyD', 'KeyA'));
-        const dy = Math.sign(axis('ArrowDown', 'ArrowUp') + axis('KeyS', 'KeyW'));
-        const [wx, wy] = ctx.keyDirToWorld(dx, dy, ctx.snapDiagonals ?? 'tile');
-        sx = q(wx * FULL); sy = q(wy * FULL);
-        y = dx || dy ? -FULL : 0;
+        const held = [k.has('ArrowUp') || k.has('KeyW'), k.has('ArrowDown') || k.has('KeyS'), k.has('ArrowLeft') || k.has('KeyA'), k.has('ArrowRight') || k.has('KeyD')];
+        const pressed = held.some((h, i) => h && !this.snapHeld[i]);
+        const released = held.some((h, i) => !h && this.snapHeld[i]);
+        const any = held.some(Boolean);
+        // Release `stop`: letting go of one key while others are held keeps the heading where the turn
+        // got to (steer 0, 0), so a short tap of a second key sets an in-between angle. A new press aims again.
+        if (pressed || !any) this.snapHolding = false;
+        else if (released && ctx.snapRelease === 'stop') this.snapHolding = true;
+        this.snapHeld = held;
+        const dx = (held[3] ? 1 : 0) - (held[2] ? 1 : 0), dy = (held[1] ? 1 : 0) - (held[0] ? 1 : 0);
+        if (!this.snapHolding) {
+          const [wx, wy] = ctx.keyDirToWorld(dx, dy, ctx.snapDiagonals ?? 'tile');
+          sx = q(wx * FULL); sy = q(wy * FULL);
+        }
+        y = any && (dx || dy || this.snapHolding) ? -FULL : 0;
       } else y = axis('KeyS', 'KeyW') * FULL;
       if (ctx.steering === 'heading') x = axis('KeyD', 'KeyA') * FULL;
       else if (ctx.steering === 'screen') {
