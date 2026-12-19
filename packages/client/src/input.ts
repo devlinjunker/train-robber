@@ -117,6 +117,8 @@ export interface MapContext {
   snapRelease?: 'stop' | 'snap';
   /** Snap steering: pressing the same keys again after letting go keeps the heading (`keep`) or aims again (`aim`, `horse.snap.repress`). Aim when absent. */
   snapRepress?: 'keep' | 'aim';
+  /** Snap steering: two presses of the key you ride with this many ticks apart or fewer aim straight again (`horse.snap.doubleTapSec`). Off when absent. */
+  snapDoubleTapTicks?: number;
   /**
    * Aboard: a key direction on screen as a unit direction in the car's frame, [toward the front,
    * toward the right side], as the active view draws the car. Null when not aboard.
@@ -163,9 +165,13 @@ export class InputMapper {
   private snapHolding = false;
   /** Snap steering: the keys you were riding with, held when everything was last let go. */
   private snapLast = [false, false, false, false];
+  /** Snap steering: the tick each direction was last pressed, for the double tap; `commands` runs once a tick. */
+  private snapPressedAt = [-Infinity, -Infinity, -Infinity, -Infinity];
+  private tick = 0;
 
   /** Commands for one tick. Intents are only sent when they change, which keeps the log small. */
   commands(snap: InputSnapshot, ctx: MapContext): Command[] {
+    this.tick += 1;
     const k = snap.held;
     const axis = (pos: string, neg: string) => (k.has(pos) ? 1 : 0) - (k.has(neg) ? 1 : 0);
     let x = 0, y = 0, sx = 0, sy = 0;
@@ -193,11 +199,15 @@ export class InputMapper {
         // keep the heading when pressed again, and stop a turn another key started. Any other key aims.
         const wasNone = !this.snapHeld.some(Boolean);
         const fresh = held.map((h, i) => h && !this.snapHeld[i]);
-        const resume = ctx.snapRepress === 'keep' && pressed && fresh.every((f, i) => !f || this.snapLast[i]);
+        // A double tap of any key aims straight that way and makes it the key you ride with at once.
+        const doubleTap = fresh.some((f, i) => f && this.tick - this.snapPressedAt[i]! <= (ctx.snapDoubleTapTicks ?? 0));
+        fresh.forEach((f, i) => { if (f) this.snapPressedAt[i] = this.tick; });
+        const resume = ctx.snapRepress === 'keep' && pressed && !doubleTap && fresh.every((f, i) => !f || this.snapLast[i]);
         if (resume) this.snapHolding = true;
         else if (pressed || !any) this.snapHolding = false;
         else if (released && ctx.snapRelease === 'stop') this.snapHolding = true;
         if (!any && !wasNone) this.snapLast = this.snapHeld;
+        if (doubleTap && ctx.snapRepress === 'keep') this.snapLast = held;
         this.snapHeld = held;
         const dx = (held[3] ? 1 : 0) - (held[2] ? 1 : 0), dy = (held[1] ? 1 : 0) - (held[0] ? 1 : 0);
         if (!this.snapHolding) {

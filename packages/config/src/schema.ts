@@ -983,6 +983,8 @@ export const GameSchema = z.object({
        * `aim` turns to face the keys' direction again. A different key always aims.
        */
       repress: z.enum(['keep', 'aim']),
+      /** With repress `keep`: pressing a key twice within this long aims straight that way and makes it the key you ride with at once (0: off). */
+      doubleTapSec: z.number().min(0),
     }).strict(),
     /** throttleModel variant group: what releasing W does. */
     throttleModel: z.enum(['hold', 'coast', 'cruise']),

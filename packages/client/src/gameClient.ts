@@ -373,6 +373,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     get snapDiagonals() { return horseCfg.snap.diagonals; },
     get snapRelease() { return horseCfg.snap.release; },
     get snapRepress() { return horseCfg.snap.repress; },
+    get snapDoubleTapTicks() { return horseCfg.snap.doubleTapTicks; },
     keyDirToCar(dx, dy) {
       // Both views show the car at its real angle in the world, so turn the key's world direction into the car's axes.
       const car = carOf(sim.state.players[0]!.placement.frame);

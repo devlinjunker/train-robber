@@ -118,6 +118,32 @@ describe('input mapper', () => {
     expect(m.commands(snap(['ArrowUp']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: -90, y: -90 }]);
   });
 
+  it('snap steering: double-tapping the key you ride with aims straight that way', () => {
+    const m = new InputMapper();
+    const ctx = iso({ steering: 'snap', snapDiagonals: 'screen', snapRelease: 'stop', snapRepress: 'keep', snapDoubleTapTicks: 18, keyDirToWorld: (dx, dy, d) => d === 'screen' ? screenDirToWorld(dx, dy) : keyDirToWorld(dx, dy) });
+    m.commands(snap(['ArrowUp']), ctx);
+    m.commands(snap(['ArrowUp', 'ArrowRight']), ctx);
+    m.commands(snap(['ArrowUp']), ctx);
+    for (let i = 0; i < 30; i++) m.commands(snap([]), ctx);
+    // One press after a while keeps the angle...
+    expect(m.commands(snap(['ArrowUp']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }]);
+    m.commands(snap([]), ctx);
+    // ...and a second press soon after aims straight up.
+    expect(m.commands(snap(['ArrowUp']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: -90, y: -90 }]);
+    // Up is the key you ride with; a double tap of left aims left and makes left that key at once.
+    m.commands(snap([]), ctx);
+    for (let i = 0; i < 30; i++) m.commands(snap([]), ctx);
+    expect(m.commands(snap(['ArrowLeft']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: -90, y: 90 }]);
+    m.commands(snap(['ArrowLeft']), ctx);
+    expect(m.commands(snap(['ArrowLeft', 'ArrowUp']), ctx)).toEqual([{ type: 'steer', x: 0, y: 0 }]); // up stops the turn
+    m.commands(snap([]), ctx);
+    expect(m.commands(snap(['ArrowLeft']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: -90, y: 90 }]); // double tap
+    m.commands(snap([]), ctx);
+    for (let i = 0; i < 30; i++) m.commands(snap([]), ctx);
+    // Left is now the key you ride with: pressed again it keeps the heading.
+    expect(m.commands(snap(['ArrowLeft']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }]);
+  });
+
   it('aboard: WASD walk in the car frame at half axis, Shift runs', () => {
     const m = new InputMapper();
     const ctx = iso({ aboard: true });
