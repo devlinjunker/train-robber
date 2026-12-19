@@ -31,3 +31,4 @@ export * from './rules/bank';
 export * from './rules/day';
 export * from './world/timetable';
 export * from './rules/law';
+export * from './rules/combat';

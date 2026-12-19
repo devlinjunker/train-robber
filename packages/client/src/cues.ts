@@ -37,12 +37,13 @@ export const flashOn = (ageSec: number, hz = 8): boolean => Math.floor(ageSec * 
 export const mapTitle = (id: string): string => id.split(/[-_]/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ');
 
 /** What a fatal hit reads as on the wanted poster ("crushed under a train", "rode into a rock"). */
-export function deathCause(hit: { cause: 'boarding' | 'mount' | 'thrownOff' | 'fell' | 'collision'; against?: 'train' | 'obstacle'; kind?: 'crash' | 'scrape' }, obstacle: ObstacleKind = 'rock'): string {
+export function deathCause(hit: { cause: 'boarding' | 'mount' | 'thrownOff' | 'fell' | 'collision' | 'shot'; against?: 'train' | 'obstacle'; kind?: 'crash' | 'scrape' }, obstacle: ObstacleKind = 'rock'): string {
   switch (hit.cause) {
     case 'boarding': return 'fell under the wheels jumping for a train';
     case 'mount': return 'fell jumping for the horse';
     case 'thrownOff': return 'thrown from a moving train by a guard';
     case 'fell': return 'fell from a moving train';
+    case 'shot': return 'shot dead by a train guard';
     case 'collision': return hit.against === 'train' ? (hit.kind === 'scrape' ? 'dragged along a train' : 'crushed under a train') : `rode into a ${obstacle}`;
   }
 }

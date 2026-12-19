@@ -16,6 +16,7 @@ import { climb, roofJump, roofSystem } from './world/roof';
 import { campCommand, campSystem, emptySaddlebag } from './rules/bank';
 import { dayClockSystem, nightLoss } from './rules/day';
 import { throwRock } from './world/distract';
+import { combatSystem, fireGun, reloadGun } from './rules/combat';
 
 export interface SimOptions {
   config: SimConfig;
@@ -133,6 +134,10 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
             else jumps.add(p.id);
           } else if (c.type === 'throw') {
             throwRock(ctx, p, (why) => reject(ctx, p.id, 'throw', why), c.x !== undefined && c.y !== undefined ? { x: c.x, y: c.y } : undefined);
+          } else if (c.type === 'fire') {
+            fireGun(ctx, p, c.x, c.y, (why) => reject(ctx, p.id, 'fire', why));
+          } else if (c.type === 'reload') {
+            reloadGun(ctx, p, (why) => reject(ctx, p.id, 'reload', why));
           } else if (c.type === 'climb') {
             climb(ctx, p, (why) => reject(ctx, p.id, 'climb', why));
           } else if (c.type === 'endDay') {
@@ -189,6 +194,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
       if (fell) throwOff(ctx, fell, null);
       const caught = guardSystem(ctx);
       if (caught) throwOff(ctx, caught.player, caught.guard.id);
+      // 7b. The combat test: the revolver, guards who shoot back, and shots in flight (a hit can end the day).
+      combatSystem(ctx);
       extractionSystem(ctx, whistles, mountJumps);
       lootSystem(ctx, drops);
       countdownSystem(ctx);

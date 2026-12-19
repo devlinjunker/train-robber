@@ -83,6 +83,13 @@ export type Command =
    */
   | { type: 'throw'; x?: number; y?: number }
   /**
+   * Combat test (`combat.enabled`): a click (or T) aboard fires the revolver at (x, y) in the frame
+   * of the player's car. Shots fly `combat.shot.rangeTiles` in train coordinates; walls stop them.
+   */
+  | { type: 'fire'; x: number; y: number }
+  /** Combat test: Y aboard reloads the revolver early (`combat.player.reloadSec`). */
+  | { type: 'reload' }
+  /**
    * K, off a run, while `playtest.endDayKey` is on (phase 2 M6b, G56): end the day as death does,
    * without the death: full health, day + 1, and the `wanted.decay` rule runs.
    */
@@ -131,7 +138,9 @@ export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no su
 /** Why a climb was refused. */
 export type ClimbRejection = 'no ladder' | 'busy';
 /** `on the roof`: a drop up on a roof, mid-jump or on a ladder. */
-export type RejectReason = 'no rocks left' | 'busy' | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection | TicketRejection;
+/** Why a `fire` or `reload` was refused (combat test). */
+export type GunRejection = 'reloading' | 'cocking' | 'full';
+export type RejectReason = 'no rocks left' | 'busy' | GunRejection | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection | TicketRejection;
 /** Why a rider cannot make camp (stakes PR); `run active` and `not mounted` are shared with other commands. */
 export type CampRejection = 'moving' | 'already camped' | 'bad ground' | 'too close to the line' | 'train sees you';
 /** Why a `buyTicket` was refused. */
@@ -156,6 +165,8 @@ export type SimEvent =
   | { type: 'DamageDealt'; tick: number; target: PlayerId; amount: number; health: number; cause: 'thrownOff' }
   /** A trackside rock knocked the player off a ledge: the same failed-boarding damage as being thrown off. */
   | { type: 'DamageDealt'; tick: number; target: PlayerId; amount: number; health: number; cause: 'fell' }
+  /** A guard's shot hit the player (combat test). */
+  | { type: 'DamageDealt'; tick: number; target: PlayerId; amount: number; health: number; cause: 'shot'; guard: number }
   /** Running into or scraping a train, or running into blocked ground; `impact` is the speed the horse lost, tiles/s. */
   | { type: 'DamageDealt'; tick: number; target: PlayerId; amount: number; health: number; cause: 'collision'; against: CollisionTarget; kind: 'crash' | 'scrape'; impact: number }
   /** Every heat gain, after clamping to `heat.maxHeat`: `heat` is the new value, `delta` what was actually added. */
@@ -300,7 +311,22 @@ export type SimEvent =
   | { type: 'CommitDeclined'; tick: number; player: PlayerId; trainId: string }
   /** A guard on a roof jumped the gap toward car `toCar` (`outside.roof.guardJump`); `short` lands it on the platform instead. */
   | { type: 'GuardJumped'; tick: number; guard: number; car: number; toCar: number; short: boolean }
-  | { type: 'HorseBoosted'; tick: number; player: PlayerId };
+  | { type: 'HorseBoosted'; tick: number; player: PlayerId }
+  /**
+   * Combat test: a shot left the gun of the player (`player`) or guard `guard`, from (x, y) in car `car`'s
+   * frame on the run's train, along unit (dx, dy) in that frame, on the roof or below. `left`: rounds left (the player's).
+   */
+  | { type: 'ShotFired'; tick: number; shot: number; player?: PlayerId; guard?: number; car: number; x: number; y: number; dx: number; dy: number; roof: boolean; left?: number }
+  /** Combat test: a shot stopped: it hit someone, a wall, cover took it, or it ran out of range (car frame of where it stopped). */
+  | { type: 'ShotEnded'; tick: number; shot: number; car: number; x: number; y: number; why: 'hit' | 'wall' | 'cover' | 'range' }
+  /** Combat test: the player's shot hit guard `guard`, leaving it `hp` hit points. */
+  | { type: 'GuardHit'; tick: number; player: PlayerId; guard: number; car: number; hp: number }
+  /** Combat test: guard `guard` is knocked out for the rest of the robbery. */
+  | { type: 'GuardDowned'; tick: number; player: PlayerId; guard: number; car: number }
+  /** Combat test: guard `guard` stopped to aim at the player (its red aim line shows for `combat.guards.aimSec`). */
+  | { type: 'GuardAiming'; tick: number; guard: number; player: PlayerId }
+  /** Combat test: the revolver is loaded again (`rounds` in it). */
+  | { type: 'GunReloaded'; tick: number; player: PlayerId; rounds: number };
 
 /** A run end's heat roll: `hit` when `roll` < `chance`. */
 /** The run end's heat roll (M6b). `skipped`: the run already gained wanted, so with `wanted.heatRollStacks` off it doesn't roll (hit stays false). */
@@ -387,6 +413,12 @@ export interface GuardState {
    * `done` once the look-around is over; a new sight or sound of the player clears it.
    */
   search?: GuardSearch | null;
+  /** Combat test: hit points left (`combat.guards.hitPoints`), set at the first hit. */
+  hp?: number;
+  /** Combat test: knocked out for the rest of the robbery; it neither sees, hears, moves nor catches. */
+  down?: true;
+  /** Combat test: aiming at the player (`aimTicks` left, then it fires), and ticks before it can aim again. */
+  gun?: { aimTicks: number; cooldownTicks: number };
 }
 
 /** A hiding place a searching guard checks: where it stands (car frame) and the ways it looks from there. */
@@ -459,6 +491,41 @@ export interface PlayerRunState {
   slipCooldownTicks: number;
   /** Ticks left of the thud of a roof landing, heard `outside.roof.noise.landRadiusTiles` away. */
   thudTicks: number;
+  /** The revolver, with `combat.enabled` (combat test); absent otherwise, so the default game's state is unchanged. */
+  gun?: GunState;
+}
+
+/** The player's revolver (combat test). */
+export interface GunState {
+  /** Rounds in the cylinder. */
+  rounds: number;
+  /** Ticks before the next shot (`combat.player.shotGapSec`). */
+  gapTicks: number;
+  /** Ticks left of a reload, or 0 when not reloading. */
+  reloadTicks: number;
+  /** Shots fired this run; any lets guards shoot back under `combat.guards.afterPlayerFires`. */
+  fired: number;
+  /** Shots that hit a guard this run. */
+  hits: number;
+}
+
+/** A shot in flight (combat test), in train coordinates like a guard's walker, so it moves with the train. */
+export interface ShotState {
+  id: number;
+  /** Who fired it: the player, or a guard. */
+  player?: PlayerId;
+  guard?: number;
+  lx: number;
+  y: number;
+  /** Unit direction of travel. */
+  dx: number;
+  dy: number;
+  /** Tiles it can still fly. */
+  left: number;
+  /** Fired up on the roofs (open air: only range ends it) or below. */
+  roof: boolean;
+  /** The grid cell it was last in, so cover is rolled once per cell it enters. */
+  cell: number;
 }
 
 /** A loot item lying in the committed train: placed by run generation, or dropped by a player. */
@@ -518,6 +585,10 @@ export interface RunState {
   horse: HorseCall;
   /** Cars of the committed train with a roof hatch (`outside.roof.hatch`), fixed at commit. */
   hatchCars: number[];
+  /** Shots in flight (combat test); absent until the first shot, so the default game's state is unchanged. */
+  shots?: ShotState[];
+  /** The next shot's id. */
+  nextShotId?: number;
 }
 
 /** The extraction horse's state, in the run so a snapshot resumes it mid-extraction. */
@@ -926,6 +997,13 @@ export interface SimConfig {
     trainMix: { mode: 'map' | 'all-mail' | 'mixed' | 'mostly-blank'; mailTrain: string; blankTrain: string; trainCount: number; blankShare: number };
     carry: { limitEnabled: boolean; slowdownEnabled: boolean; maxWeight: number; maxItems: number; slowdownFromWeight: number; minSpeedScale: number; prizeSpeedScale: number };
     verbs: { search: { searchTimeTicks: number; hiddenSearchTimeTicks: number; timeScale: number; walkSpeedScale: number; cancelRangeTiles: number; reachTiles: number; hiddenLoot: boolean }; throw: { perRun: number; rangeTiles: number; noiseRadiusTiles: number; checkTicks: number; overFurniture: boolean } };
+    /** The combat test (`combat.enabled`): the player's revolver aboard and guards who shoot back; see rules/combat.ts. */
+    combat: {
+      enabled: boolean;
+      player: { rounds: number; shotGapTicks: number; reloadTicks: number; spreadDeg: number; runSpreadDeg: number };
+      shot: { speedTilesPerTick: number; rangeTiles: number; hearTiles: number; hitRadiusTiles: number };
+      guards: { hitPoints: number; atHeatBand: number | null; afterPlayerFires: boolean; rangeTiles: number; aimTicks: number; cooldownTicks: number; damage: number; spreadDeg: number };
+    };
     /** Scales every train's loot density (a balance knob, like countdown.scale). */
     loot: { densityScale: number; prizePlacement: 'any' | 'guarded'; prize: { searchTimeScale: number; searchNoiseTiles: number } };
     cellTypes: readonly CellTypeDef[];

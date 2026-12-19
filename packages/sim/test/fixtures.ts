@@ -99,6 +99,16 @@ export const NO_OUTSIDE: Values['outside'] = {
 /** The shipped outside values: one-tile platforms and gap, a three-tile coupling plate, half-tile ledges and open doorways. */
 export const OUTSIDE: Values['outside'] = { ...NO_OUTSIDE, ledges: true, platformDepthTiles: 1, couplingGapTiles: 1, gangwayWidthTiles: 3, ledgeWidthTiles: 0.5, seeThroughDoorways: true, ledgeNoiseRadiusTiles: 1.5 };
 
+/** The combat test's shipped numbers, switched off as base config ships them. */
+export const COMBAT_OFF: Values['combat'] = {
+  enabled: false,
+  player: { rounds: 6, shotGapTicks: 21, reloadTicks: 90, spreadDeg: 0, runSpreadDeg: 0 },
+  shot: { speedTilesPerTick: 30 / 60, rangeTiles: 12, hearTiles: 15, hitRadiusTiles: 0.4 },
+  guards: { hitPoints: 2, atHeatBand: 2, afterPlayerFires: true, rangeTiles: 9, aimTicks: 36, cooldownTicks: 96, damage: 15, spreadDeg: 0 },
+};
+/** The combat test on, with no spread so tests aim exactly. */
+export const COMBAT_ON: Values['combat'] = { ...COMBAT_OFF, enabled: true };
+
 /** The G8 day clock off, with the shipped numbers, as base config ships it. */
 export const DAY_OFF: Values['day'] = { clock: false, lengthSec: 720, duskSec: 120, nightGraceSec: 60, nightLossShare: 0.5, dawnHour: 6, nightfallHour: 20, campTimelapseSec: 4, nightSkipSec: 600, lastTrain: { enabled: true, lootMult: 1.5, extraGuards: 1, startHeat: 10 } };
 
@@ -177,6 +187,8 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
       trainMix: { mode: 'map', mailTrain: 'blank', blankTrain: 'blank', trainCount: 3, blankShare: 0 },
       carry: { limitEnabled: true, slowdownEnabled: true, maxWeight: 10, maxItems: 20, slowdownFromWeight: 6, minSpeedScale: 0.5, prizeSpeedScale: 1 },
       verbs: { search: { searchTimeTicks: 72, hiddenSearchTimeTicks: 108, timeScale: 1, walkSpeedScale: 0.3, cancelRangeTiles: 1.5, reachTiles: 1.2, hiddenLoot: false }, throw: { perRun: 2, rangeTiles: 6, noiseRadiusTiles: 6, checkTicks: 360, overFurniture: false } },
+      // The combat test off, as base config ships it; combat tests switch it on with COMBAT_ON.
+      combat: COMBAT_OFF,
       // The core loop PR's prize changes off, as before; prize tests switch them on.
       loot: { densityScale: 1, prizePlacement: 'any', prize: { searchTimeScale: 1, searchNoiseTiles: 0 } },
       cellTypes: TEST_CELL_TYPES,
