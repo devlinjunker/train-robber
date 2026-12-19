@@ -47,10 +47,15 @@ function stopsShot(g: TrainGrid, cell: number): boolean {
   return g.blocksSight[cell] === 1;
 }
 
-/** Turn unit (dx, dy) by `deg` degrees. */
+/**
+ * Turn unit (dx, dy) by about `deg` degrees (at most 45 either way). No trig in the sim (it differs
+ * across engines): the turn's tangent comes from its series, then the result is normalised.
+ */
 function rotate(dx: number, dy: number, deg: number): [number, number] {
-  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
-  return [dx * c - dy * s, dx * s + dy * c];
+  const a = (deg * Math.PI) / 180, a2 = a * a;
+  const t = a * (1 + a2 * (1 / 3 + a2 * (2 / 15 + a2 * (17 / 315))));
+  const x = dx - dy * t, y = dy + dx * t, n = Math.sqrt(x * x + y * y);
+  return [x / n, y / n];
 }
 
 /** Where the player stands on the run's train for combat: train point, layer, car and its frame. */
@@ -94,7 +99,7 @@ export function fireGun(ctx: CombatCtx, p: PlayerState, x: number, y: number, re
   if (gun.gapTicks > 0) return reject('cocking');
   const tx = Number(x) - p.placement.x, ty = Number(y) - p.placement.y, d = Math.sqrt(tx * tx + ty * ty);
   if (!Number.isFinite(d) || d < 1e-6) return reject('standing still');
-  const running = Math.hypot(p.move.x, p.move.y) / 127 > RUN_AXIS && !rp.crouched;
+  const running = Math.sqrt(p.move.x * p.move.x + p.move.y * p.move.y) / 127 > RUN_AXIS && !rp.crouched;
   const spread = running ? c.player.runSpreadDeg : c.player.spreadDeg;
   const [dx, dy] = rotate(tx / d, ty / d, (unit(state) - 0.5) * spread);
   gun.rounds -= 1;
