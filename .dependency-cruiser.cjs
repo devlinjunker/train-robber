@@ -51,6 +51,13 @@ module.exports = {
       to: { path: '^packages/client/src/(?!present/)|(^|node_modules/)(pixi\\.js|three)(/|$)' },
     },
     {
+      name: 'input-and-projection-renderer-free',
+      comment: 'Input sources, the input mapper and the view projections turn devices into commands and screen into world for any renderer; they never import a renderer or its scenes (renderer-decoupling-audit.md step 5).',
+      severity: 'error',
+      from: { path: '^packages/client/src/(input|projection)\\.ts$' },
+      to: { path: '^packages/client/src/(iso|topdown|render/pixi)/|^packages/client/src/(gameClient|carScene|screenOverlay|minimap|lowResPass)\\.ts$|(^|node_modules/)(pixi\\.js|three)(/|$)' },
+    },
+    {
       name: 'pixi-only-in-renderer-files',
       comment: 'A ratchet: only these client files may import pixi.js. Later steps move them under render/pixi/ and shrink the list; never add a file outside render/pixi/ to it (renderer-decoupling-audit.md).',
       severity: 'error',
