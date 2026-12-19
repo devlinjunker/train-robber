@@ -1033,16 +1033,26 @@ export function lawmenSeeOutside(ctx: GuardCtx, town: string, car: number, x: nu
 /**
  * A gunshot (combat test) from train point (lx, y): every guard still in the robbery within `radius`
  * of it, on the roofs or below, goes alert and knows where the shooter (`from`, car frame) is.
- * Returns how many heard it.
+ * The rest of the train's guards follow `restOfTrain`: `suspicious` ones not already alert hear it
+ * (the ear shows), and go to search where it was fired. Returns how many went alert.
  */
-export function hearShot(ctx: GuardCtx, grid: TrainGrid, lx: number, y: number, radius: number, from: { car: number; x: number; y: number; roof: boolean }): number {
+export function hearShot(ctx: GuardCtx, grid: TrainGrid, lx: number, y: number, radius: number, from: { car: number; x: number; y: number; roof: boolean }, restOfTrain: 'none' | 'suspicious' | 'alert' = 'none'): number {
   const run = ctx.state.run;
   if (!run) return 0;
   let heard = 0;
   for (const g of run.guards) {
     if (g.down) continue;
     const gx = toTrain(grid, g.car, g.x);
-    if ((gx - lx) ** 2 + (g.y - y) ** 2 > radius * radius) continue;
+    const near = (gx - lx) ** 2 + (g.y - y) ** 2 <= radius * radius;
+    if (!near && restOfTrain === 'none') continue;
+    if (!near && restOfTrain === 'suspicious') {
+      if (g.state === 'alert') continue;
+      if (g.state === 'unaware') setState(ctx, g, 'suspicious', 'noise');
+      g.lastKnown = { ...from };
+      const s = ctx.config.values.ai.search;
+      g.search = s.enabled ? { from: { ...from }, phase: 'reach', ticks: 0, spots: [], spot: 0, peek: -1, done: false } : null;
+      continue;
+    }
     setState(ctx, g, 'alert', 'noise');
     g.lastKnown = { ...from };
     g.search = null;

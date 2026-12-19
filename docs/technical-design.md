@@ -1365,7 +1365,9 @@ horse stay in Phase 3.
 - **Shots** (`combat.shot`, `RunState.shots`) are entities in train coordinates that step 0.1 tiles a
   tick-slice: cells that block sight stop them (walls), glass passes, and a cell with `cover` absorbs
   a shot with that chance once it is more than a tile from the shooter. A shot is heard within
-  `hearTiles`, which alerts guards to the spot like a thrown rock.
+  `hearTiles`, which alerts guards to the spot. The rest of the train's guards follow
+  `shot.restOfTrain` (Devlin, PR #109): by default they turn suspicious (the ear shows) and search
+  where the shot was fired; `alert` or `none` are the other choices.
 - **Guards** take `combat.guards.hitPoints` hits and are then knocked out (C2): they lie still, stop
   seeing and hearing, and stop blocking the way. They shoot back only when `guardsMayShoot` is true
   (C1): at heat band `atHeatBand` or above, or once the player has fired (`afterPlayerFires`). A guard

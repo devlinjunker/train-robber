@@ -651,6 +651,12 @@ export const GameSchema = z.object({
       rangeTiles: positive,
       /** Every guard within this many tiles of the shooter hears a player's shot and goes alert. */
       hearTiles: z.number().min(0),
+      /**
+       * What a player's shot does to the guards on the train beyond `hearTiles` (Devlin, PR #109):
+       * `suspicious` (they hear it, show the ear and go to search where it was fired), `alert`
+       * (as if close by) or `none`.
+       */
+      restOfTrain: z.enum(['none', 'suspicious', 'alert']),
       /** How close a shot passes to someone to hit them. */
       hitRadiusTiles: positive,
     }).strict(),

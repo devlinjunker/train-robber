@@ -1001,7 +1001,7 @@ export interface SimConfig {
     combat: {
       enabled: boolean;
       player: { rounds: number; shotGapTicks: number; reloadTicks: number; spreadDeg: number; runSpreadDeg: number };
-      shot: { speedTilesPerTick: number; rangeTiles: number; hearTiles: number; hitRadiusTiles: number };
+      shot: { speedTilesPerTick: number; rangeTiles: number; hearTiles: number; restOfTrain: 'none' | 'suspicious' | 'alert'; hitRadiusTiles: number };
       guards: { hitPoints: number; atHeatBand: number | null; afterPlayerFires: boolean; rangeTiles: number; aimTicks: number; cooldownTicks: number; damage: number; spreadDeg: number };
     };
     /** Scales every train's loot density (a balance knob, like countdown.scale). */

@@ -103,7 +103,7 @@ export const OUTSIDE: Values['outside'] = { ...NO_OUTSIDE, ledges: true, platfor
 export const COMBAT_OFF: Values['combat'] = {
   enabled: false,
   player: { rounds: 6, shotGapTicks: 21, reloadTicks: 90, spreadDeg: 0, runSpreadDeg: 0 },
-  shot: { speedTilesPerTick: 30 / 60, rangeTiles: 12, hearTiles: 15, hitRadiusTiles: 0.4 },
+  shot: { speedTilesPerTick: 30 / 60, rangeTiles: 12, hearTiles: 15, restOfTrain: 'suspicious' as const, hitRadiusTiles: 0.4 },
   guards: { hitPoints: 2, atHeatBand: 2, afterPlayerFires: true, rangeTiles: 9, aimTicks: 36, cooldownTicks: 96, damage: 15, spreadDeg: 0 },
 };
 /** The combat test on, with no spread so tests aim exactly. */

@@ -110,7 +110,7 @@ export function fireGun(ctx: CombatCtx, p: PlayerState, x: number, y: number, re
   if (gun.rounds <= 0) startReload(ctx, p, gun);
   launch(ctx, at.grid, { player: p.id }, at, dx, dy, gun.rounds);
   raiseHeatFor(ctx, 'shotFired');
-  hearShot(ctx, at.grid, at.lx, at.y, c.shot.hearTiles, { car: at.car, x: at.x, y: at.y, roof: at.roof });
+  hearShot(ctx, at.grid, at.lx, at.y, c.shot.hearTiles, { car: at.car, x: at.x, y: at.y, roof: at.roof }, c.shot.restOfTrain);
 }
 
 /** Y aboard, `reload`: start reloading early. Refused with combat off, off the train, already reloading or full. */
