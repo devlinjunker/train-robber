@@ -118,6 +118,35 @@ describe('steering', () => {
     expect(h.hy).toBeCloseTo(-Math.SQRT1_2, 12);
   });
 
+  it('snap: faces the steer direction on the first tick, and keeps it when let go', () => {
+    const { run } = rider({ steering: 'snap' });
+    const h = run(1, { type: 'steer', x: -127, y: 0 });
+    expect([h.hx, h.hy]).toEqual([-1, 0]);
+    run(1, { type: 'steer', x: 127, y: 127 });
+    expect(h.hx).toBeCloseTo(Math.SQRT1_2, 12);
+    expect(h.hy).toBeCloseTo(Math.SQRT1_2, 12);
+    run(10, { type: 'steer', x: 0, y: 0 });
+    expect(h.hx).toBeCloseTo(Math.SQRT1_2, 12);
+  });
+
+  it('snap: keeps its speed through the snap and ignores the heading axis', () => {
+    const { run } = rider({ steering: 'snap' });
+    run(120, W);
+    const h = run(1, { type: 'steer', x: 0, y: 127 }, { type: 'move', x: 127, y: -127 });
+    expect([h.hx, h.hy]).toEqual([0, 1]);
+    expect(h.speed).toBe(14);
+  });
+
+  it('snap without instant: turns toward the steer direction at the snap rate', () => {
+    const rad = (6 * 2 * Math.PI) / 180;
+    const { run } = rider({ steering: 'snap', snap: { instant: false, turnCosPerTick: Math.cos(rad), turnSinPerTick: Math.sin(rad), diagonals: 'screen' } });
+    const h = run(1, { type: 'steer', x: 0, y: 127 });
+    expect(h.hx).toBeCloseTo(Math.cos(rad), 12);
+    expect(h.hy).toBeCloseTo(Math.sin(rad), 12);
+    run(7);
+    expect([h.hx, h.hy]).toEqual([0, 1]);
+  });
+
   it('keeps the heading a unit vector over many turns', () => {
     const { run } = rider({ steering: 'heading' });
     const h = run(5000, { type: 'move', x: 127, y: -127 });

@@ -957,8 +957,35 @@ export const GameSchema = z.object({
     waterSpeedScale: z.number().gt(0).max(1),
     /** How fast the horse turns toward the steered heading. */
     turnRateDegPerSec: positive,
-    /** steering variant group: direction keys set a screen heading, or A/D turn the horse. */
-    steering: z.enum(['screen', 'heading']),
+    /**
+     * steering variant group: direction keys set a screen heading (`screen`), A/D turn the horse
+     * (`heading`), or arrows/WASD snap the horse to face that way and ride on while held (`snap`).
+     */
+    steering: z.enum(['screen', 'heading', 'snap']),
+    // dev-only: options menu (snap vs heading steering) or merge whichever steering wins; see docs/before-release.md.
+    /** The `snap` steering variant: a direction key faces the horse that way on screen, and holding it rides that way. */
+    snap: z.object({
+      /** Face the pressed direction at once. False (default, Devlin 2026-12-19: a little more gradual): turn toward it at `turnDegPerSec`. */
+      instant: z.boolean(),
+      /** How fast the horse turns toward the pressed direction when `instant` is off. */
+      turnDegPerSec: positive,
+      /** Two keys at once: `screen` rides the screen diagonal (left + down is down-left on screen), `tile` rides along the tile edges, as screen steering does. */
+      diagonals: z.enum(['screen', 'tile']),
+      /**
+       * Letting go of one of several held keys: `stop` (default) ends the turn where it is, so a short
+       * tap of a second key sets an in-between angle and the key still held rides on that way (press it
+       * again to snap back); `snap` turns on toward the keys still held.
+       */
+      release: z.enum(['stop', 'snap']),
+      /**
+       * Pressing again, after letting go of everything, the same keys you last held: `keep` (default,
+       * Devlin 2026-12-19: tap to shed speed, then pick it back up) rides on along the current heading;
+       * `aim` turns to face the keys' direction again. A different key always aims.
+       */
+      repress: z.enum(['keep', 'aim']),
+      /** With repress `keep`: pressing a key twice within this long aims straight that way and makes it the key you ride with at once (0: off). */
+      doubleTapSec: z.number().min(0),
+    }).strict(),
     /** throttleModel variant group: what releasing W does. */
     throttleModel: z.enum(['hold', 'coast', 'cruise']),
     /** After boarding, the riderless horse runs off for this long and then leaves the world (U4). */

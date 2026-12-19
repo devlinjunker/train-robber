@@ -41,6 +41,17 @@ export function steerToward(h: HorseState, tx: number, ty: number, cos: number, 
 }
 
 /**
+ * Snap steering: face the world direction (tx, ty) at once, or turn toward it at the snap rate.
+ * Zero keeps the heading. The client sends the throttle with the keys (holding a direction rides on).
+ */
+export function steerSnap(h: HorseState, tx: number, ty: number, snap: SimConfig['values']['horse']['snap']): void {
+  const n = Math.sqrt(tx * tx + ty * ty);
+  if (n === 0) return;
+  if (snap.instant) { h.hx = tx / n; h.hy = ty / n; return; }
+  steerToward(h, tx, ty, snap.turnCosPerTick, snap.turnSinPerTick);
+}
+
+/**
  * Apply one tick of throttle under the configured model; speeds are tiles/s. `top` is the top
  * speed (raised during a boost) and `cap` the top speed on this ground. Above either, as after a
  * boost or on entering mud, the horse reins in at its braking rate rather than all at once.
@@ -213,6 +224,7 @@ export function ride(
     if (stunned) h.stunTicks -= 1;
     else if (intent) steerToward(h, intent.tx - h.x, intent.ty - h.y, cfg.turnRateCosPerTick, cfg.turnRateSinPerTick);
     else if (cfg.steering === 'heading') steerHeading(h, axis(p.move.x), cfg.turnRateCosPerTick, cfg.turnRateSinPerTick);
+    else if (cfg.steering === 'snap') steerSnap(h, p.steer.x, p.steer.y, cfg.snap);
     else steerToward(h, p.steer.x, p.steer.y, cfg.turnRateCosPerTick, cfg.turnRateSinPerTick);
 
     // A boost (handlingModel arcade-boost) raises the top speed and pushes toward it; its

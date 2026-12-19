@@ -700,7 +700,7 @@ export interface WorldState {
   lineSkipTicks?: number;
 }
 
-export type Steering = 'screen' | 'heading';
+export type Steering = 'screen' | 'heading' | 'snap';
 /** guardCatch variant group: `heat-only` guards only raise heat; `thrown-off` alert guards chase and throw the player off. */
 export type GuardCatch = 'heat-only' | 'thrown-off';
 export type ThrottleModel = 'hold' | 'coast' | 'cruise';
@@ -842,6 +842,8 @@ export interface SimConfig {
       turnRateCosPerTick: number;
       turnRateSinPerTick: number;
       steering: Steering;
+      /** The `snap` steering variant: face the steered direction at once, or turn toward it at this rate. */
+      snap: { instant: boolean; turnCosPerTick: number; turnSinPerTick: number; diagonals: 'screen' | 'tile' };
       throttleModel: ThrottleModel;
       /** After boarding the riderless horse runs off for this long, then leaves the world. */
       runOffTicks: number;
