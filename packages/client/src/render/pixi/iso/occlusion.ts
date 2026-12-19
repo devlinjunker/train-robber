@@ -3,7 +3,7 @@
 // aboard) (Devlin, 2026-10-10). Pure maths over the projection, no drawing.
 import type { CarPose } from '@train-robber/sim';
 import { boxCorners } from './draw';
-import { depthOf, isoX, isoY } from '../projection';
+import { depthOf, isoX, isoY } from '../../../projection';
 
 type Pt = [number, number];
 /** A car's ground rectangle, or a slice of one. */

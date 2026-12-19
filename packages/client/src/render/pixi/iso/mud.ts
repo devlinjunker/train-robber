@@ -5,8 +5,8 @@
 import { Graphics } from 'pixi.js';
 import { groundEllipse, shade, oval } from './draw';
 import { MUD_COLOUR } from './terrain';
-import { depthOf, isoX, isoY, TILE_H } from '../projection';
-import type { ActorPose } from '../interp';
+import { depthOf, isoX, isoY, TILE_H } from '../../../projection';
+import type { ActorPose } from '../../../interp';
 
 const CLOD_COLOUR = shade(MUD_COLOUR, 0.6);
 const PRINT_COLOUR = shade(MUD_COLOUR, 0.45);

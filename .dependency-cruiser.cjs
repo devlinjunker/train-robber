@@ -59,11 +59,11 @@ module.exports = {
     },
     {
       name: 'pixi-only-in-renderer-files',
-      comment: 'A ratchet: only these client files may import pixi.js. Later steps move them under render/pixi/ and shrink the list; never add a file outside render/pixi/ to it (renderer-decoupling-audit.md).',
+      comment: 'Only render/pixi/ may import pixi.js (renderer-decoupling-audit.md).',
       severity: 'error',
       from: {
         path: '^packages/client/src/',
-        pathNot: '^packages/client/src/(render/pixi/|iso/|topdown/|(gameClient|camp|carScene|screenOverlay|minimap|lowResPass)\\.ts$)',
+        pathNot: '^packages/client/src/render/pixi/',
       },
       to: { path: '(^|node_modules/)pixi\\.js(/|$)' },
     },

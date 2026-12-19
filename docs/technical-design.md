@@ -917,10 +917,10 @@ The client turns sim state into pixels and device input into commands, and does 
 
 ### Render pipeline
 
-- **Inputs to the renderer.** The live read-only `sim.state`, plus the `SimEvent[]` from each tick for one-shot effects such as muzzle flashes, hit flashes, screen shake and sounds.
+- **Inputs to the renderer.** `gameClient` derives a renderer-neutral `RenderFrame` from the live read-only `sim.state`, interpolation and presentation state. `present/events.ts` turns sim events into notice, sound and flash effects; the renderer never reads sim state.
 - **Interpolation.** After each tick the client copies positions of visible actors into a small typed-array buffer and keeps the previous one. Each frame draws a lerp between them using the accumulator remainder. The client never clones whole state.
-- **Projection.** One pure module, `projection.ts`, with `worldToScreen(x, y, layer)` and `screenToWorld`. The default is 2:1 isometric with placeholder 64×32 px tiles, and both functions take the camera zoom.
-- **Draw order.** Sort by depth (`x + y`, plus a per-layer offset) using Pixi's sortable containers. Static pieces that sort (hills, mesas, boulders, trees) sit in their own sorted render group under the moving things, so Pixi packs them once; where one is in front of a moving thing, a copy clipped to that thing's screen box is drawn over it (`packages/client/src/iso/overdraw.ts`). In continuous mode, roof sprites fade out while the player's layer is `interior` inside that car. Occlusion is a list of rules in client config, so more can be added after the roof fade: the first extra is an x-ray silhouette for the player behind walls.
+- **Projection.** `projection.ts` provides renderer-neutral isometric and top-down projections (`worldToScreen`, `screenToWorld`, `keyDirToWorld`). The Pixi backend owns anchor projection and scene transforms. `Renderer.screenToWorld` may return `null` when a view cannot map a screen point onto the ground, as a 3D camera may miss the world; the client then skips pointer aiming for that frame.
+- **Draw order.** The Pixi implementation sorts by depth (`x + y`, plus a per-layer offset) using sortable containers. Static pieces that sort (hills, mesas, boulders, trees) sit in their own sorted render group under the moving things, so Pixi packs them once; where one is in front of a moving thing, a copy clipped to that thing's screen box is drawn over it (`packages/client/src/render/pixi/iso/overdraw.ts`). In continuous mode, roof sprites fade out while the player's layer is `interior` inside that car.
 - **Placeholder art.** Shapes drawn once into textures through a `DrawableFactory` keyed by entity kind. Pixel art swaps in by changing the manifest. A 3D renderer implements the same factory idea.
 - **Camera.** Fixed angle, zoom levels from config (for example three steps), smoothed follow on the player. In separate mode it follows the car frame.
 
@@ -998,7 +998,7 @@ The alpha builds none of these features, but a small set of structural choices k
 **Do now**
 
 - The sim is logical 2D plus layers. A 3D renderer maps `(x, y, layer)` to a position in 3D space and uses the same events.
-- The renderer sits behind a narrow interface (`init`, `applyView`, `handleEvents`, `resize`, `dispose`) plus `screenToWorld`. The Pixi implementation is the first; a Three.js one can be added in `client` or a sibling package. Not built yet: [docs/architecture/renderer-decoupling-audit.md](architecture/renderer-decoupling-audit.md) has the audit and the step-by-step plan. So far the host holds only a `RenderView` (`packages/client/src/render/types.ts`) and runs its loop from `onFrame`; `pixi.js` imports are fenced by depcruise.
+- The renderer implements `Renderer` (`packages/client/src/render/types.ts`): it accepts a `RenderFrame`, maps pointer coordinates, exposes debug lines and disposes its listeners. The game client receives a `RendererFactory`; the host selects `createPixiRenderer`, while `PixiView` owns the canvas and frame timing. Pixi implementation files live under `packages/client/src/render/pixi/`; `pixi.js` imports stay fenced by depcruise.
 - Aim commands are world-space directions, so camera rotation does not affect the sim. The input mapper asks the active renderer for `screenToWorld`.
 - Animation timing belongs to the renderer. The sim exposes an action state and the tick it started, and melee hit timing never depends on an animation frame.
 

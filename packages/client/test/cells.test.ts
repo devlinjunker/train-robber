@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Graphics } from 'pixi.js';
-import { BuildPacer, DepthBands, LazyChunks, setWarmUp, type BuildSteps, type Chunk, type LazyUnit } from '../src/iso/cells';
+import { BuildPacer, DepthBands, LazyChunks, setWarmUp, type BuildSteps, type Chunk, type LazyUnit } from '../src/render/pixi/iso/cells';
 
 const at = (z: number) => { const g = new Graphics(); g.zIndex = z; return g; };
 

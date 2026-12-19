@@ -1,6 +1,7 @@
 // How the countdown and heat read on the HUD and sound through the AudioBus: pure functions of
 // sim state, so they can be tested without a page.
-import { heatBandIndex, type HeatCause, type SimConfig } from '@train-robber/sim';
+import { heatBandIndex, type SimConfig } from '@train-robber/sim';
+export { HEAT_CAUSE_TEXT, heatNotice } from './present/events';
 
 /** The countdown bar's colour step for the share of time left (0 to 1). */
 export type ClockStep = 'calm' | 'low' | 'critical';
@@ -29,14 +30,6 @@ export function clockText(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-
-/** Readable names for heat causes in the per-gain notices. */
-export const HEAT_CAUSE_TEXT: Readonly<Record<HeatCause, string>> = {
-  shotFired: 'shot fired', alarmRaised: 'alarm raised', playerSpotted: 'spotted', actorKilled: 'killed someone',
-  lootTaken: 'loot taken', debug: 'debug key', witnessed: 'the town saw you board',
-};
-
-export const heatNotice = (delta: number, cause: HeatCause) => `+${Number.isInteger(delta) ? delta : delta.toFixed(1)} heat: ${HEAT_CAUSE_TEXT[cause] ?? cause}`;
 
 /** When the countdown ticks (`audio` in game.json): every `tickEverySec` countdown seconds, then every `finalTickEverySec` in the last `finalCountdownSec`. 0 turns that part off. */
 export interface TickPlan { tickEverySec: number; finalCountdownSec: number; finalTickEverySec: number }

@@ -50,6 +50,24 @@ export interface RendererDebugStats {
   capFps: number;
 }
 
+export class FrameTimes {
+  private readonly ms: number[] = [];
+  private at = 0;
+  constructor(private readonly keep = 300) {}
+  add(ms: number): void {
+    if (this.ms.length < this.keep) this.ms.push(ms); else this.ms[this.at] = ms;
+    this.at = (this.at + 1) % this.keep;
+  }
+  stats(longMs = 33): { median: number; worst: number; long: number; frames: number } {
+    const sorted = [...this.ms].sort((a, b) => a - b);
+    return { median: sorted[sorted.length >> 1] ?? 0, worst: sorted[sorted.length - 1] ?? 0, long: sorted.filter((v) => v > longMs).length, frames: sorted.length };
+  }
+  text(longMs = 33): string {
+    const s = this.stats(longMs);
+    return `frames: usual ${s.median.toFixed(1)} ms  worst ${s.worst.toFixed(0)}  over ${longMs} ms: ${s.long}/${s.frames}`;
+  }
+}
+
 export function rendererDebugLines(r: RendererDebugStats): string[] {
   return [
     r.frames,

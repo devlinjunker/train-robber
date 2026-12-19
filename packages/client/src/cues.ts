@@ -1,6 +1,7 @@
 // Readouts the view shows beside the horse, as pure functions of what the sim reports.
 import type { BoardingCheck } from '@train-robber/sim';
 import type { ObstacleKind } from './present/obstacle';
+export { collisionNotice, GOOD_COLOUR, HIT_COLOUR, HIT_FLASH_SEC, landingCue, PERFECT_COLOUR, SCRAPE_FLASH_SEC } from './present/events';
 
 /** The too fast / too slow / matched readout: the sim's verdict in range, the same reading by speed out of it. */
 export function speedLabel(check: BoardingCheck, tolerance: number): { text: string; colour: number } {
@@ -11,21 +12,8 @@ export function speedLabel(check: BoardingCheck, tolerance: number): { text: str
   return { text: `${state.toUpperCase()} ${sign}`, colour: 0xff9f43 };
 }
 
-/** How long the landing banner shows above the player, and the red hit flash lasts, in seconds. */
+/** How long the landing banner shows above the player in seconds. */
 export const LANDING_CUE_SEC = 1.6;
-export const HIT_FLASH_SEC = 1.2;
-export const PERFECT_COLOUR = 0x6bff8a, GOOD_COLOUR = 0xffb02e, HIT_COLOUR = 0xff3b30;
-
-/**
- * A perfect landing and a good one read differently at a glance (Devlin, 2026-10-10): perfect is
- * a big green PERFECT with a ring burst at the feet, good is a smaller amber GOOD with the stumble
- * spelled out, and the player flashes amber while the stumble lasts.
- */
-export function landingCue(result: 'perfect' | 'good'): { title: string; detail: string; colour: number; size: number; notice: string } {
-  return result === 'perfect'
-    ? { title: 'PERFECT!', detail: 'clean landing', colour: PERFECT_COLOUR, size: 40, notice: 'PERFECT LANDING: clean, full speed' }
-    : { title: 'GOOD', detail: 'stumbling', colour: GOOD_COLOUR, size: 28, notice: 'Good landing: stumbling, slowed for a moment' };
-}
 
 /**
  * Which train is which during a run (Devlin, switch-train playtests, 2026-10-12 and 13): the
@@ -40,20 +28,6 @@ export interface TrainFocus {
   committed: string | null;
   candidate: string | null;
   switchAge: number | null;
-}
-
-/** A scrape flashes red only briefly; a crash for HIT_FLASH_SEC. */
-export const SCRAPE_FLASH_SEC = 0.4;
-
-/**
- * The notice for a crash or a scrape; `obstacle` names what blocked ground was drawn as. `onLedge`:
- * the player was scraped standing on a car's side ledge, not riding, so the notice says so (the
- * riderless horse never hurts you, issue #60).
- */
-export function collisionNotice(against: 'train' | 'obstacle', kind: 'crash' | 'scrape', amount: number, obstacle: ObstacleKind = 'rock', onLedge = false): string {
-  const what = against === 'train' ? 'the train' : `a ${obstacle}`;
-  if (onLedge) return `Scraped ${what} on the ledge: -${Math.round(amount)} health. Step inside to stay clear`;
-  return `${kind === 'scrape' ? 'Scraped' : 'Crashed into'} ${what}: -${Math.round(amount)} health`;
 }
 
 /** On/off for a flash at `hz` blinks per second, `ageSec` after it started. */

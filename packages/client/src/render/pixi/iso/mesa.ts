@@ -13,8 +13,8 @@ import { CHUNK_TILES } from '@train-robber/config';
 import type { MapDef } from '@train-robber/config';
 import { facesViewer, mix, shade } from './draw';
 import { hash } from './terrain';
-import { depthOf, isoX, isoY } from '../projection';
-import { LEVEL_TILES, type HeightField, type Plateau } from '../present/heightField';
+import { depthOf, isoX, isoY } from '../../../projection';
+import { LEVEL_TILES, type HeightField, type Plateau } from '../../../present/heightField';
 
 /** Sandstone strata by height, the same on every mesa so the layers line up across the map. */
 const STRATA = [0xb86a40, 0xcf9a62, 0xa85a38, 0xd9b07a, 0xc07848, 0x9a5236, 0xd2a06a, 0xb37046];

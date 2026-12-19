@@ -3,8 +3,9 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import type { BoardingCheck } from '@train-robber/sim';
 import { drawCamp } from './camp';
-import type { ApproachCue } from './approach';
-import { COMMITTED_COLOUR, GOOD_COLOUR, landingCue, LANDING_CUE_SEC, speedLabel, SWITCH_CANDIDATE_COLOUR } from './cues';
+import type { ApproachCue } from '../../approach';
+import { COMMITTED_COLOUR, GOOD_COLOUR, landingCue, LANDING_CUE_SEC, speedLabel, SWITCH_CANDIDATE_COLOUR } from '../../cues';
+import type { MeterView } from '../types';
 
 /**
  * Meter size in screen pixels, the same at every zoom. It matches PR #6's widened top-down meter
@@ -27,14 +28,6 @@ export interface TownPointer {
   sx: number;
   sy: number;
   distanceTiles: number;
-}
-
-export interface MeterView {
-  position: number;
-  perfect: [number, number];
-  good: [number, number];
-  sweeping: boolean;
-  matched: boolean;
 }
 
 export interface TrainPointer {

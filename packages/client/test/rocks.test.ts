@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MapDef } from '@train-robber/config';
-import { placeBoulders, ROCK_MAX_HEIGHT } from '../src/iso/rocks';
+import { placeBoulders, ROCK_MAX_HEIGHT } from '../src/render/pixi/iso/rocks';
 
 /** A 10 × 8 map with a blocked rim (the map edge) and a 3 × 2 block of rock at (4, 3). */
 const COLS = 10, ROWS = 8;

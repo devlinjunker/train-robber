@@ -1,12 +1,12 @@
 // Top-down debug view of the sim's trains and horse, in tile units like the map overlay. The
 // isometric view is the game's; V switches to this one to check what the sim really holds.
 import { Container, Graphics } from 'pixi.js';
-import { COMMITTED_COLOUR, flashOn, SWITCH_CANDIDATE_COLOUR, SWITCH_FLASH_SEC, type TrainFocus } from '../cues';
-import { HORSE_RADIUS, WALKER_RADIUS, carEntryPoints, carTemplate, type BoardingCheck, type BoardingState, type CarPose } from '@train-robber/sim';
-import type { SceneContent } from '../iso/worldScene';
+import { COMMITTED_COLOUR, flashOn, SWITCH_CANDIDATE_COLOUR, SWITCH_FLASH_SEC } from '../../../cues';
+import { HORSE_RADIUS, WALKER_RADIUS, carEntryPoints, carTemplate, type BoardingState, type CarPose } from '@train-robber/sim';
+import type { SceneContent, ViewInput } from '../../types';
 import { CATEGORY_COLOURS } from '../iso/interior';
-import { colourOf } from '../present/carLayout';
-import { GUARD_STATE_COLOURS, type ConeView, type GuardView } from '../guards';
+import { colourOf } from '../../../present/carLayout';
+import { GUARD_STATE_COLOURS } from '../../../guards';
 import { drawEar, drawEye, drawQuestion, drawTalk } from '../iso/worldScene';
 
 /** The debug view colours every cell by its catalog colour, so the layout the sim walks is what shows. */
@@ -31,36 +31,6 @@ function drawCar(content: SceneContent, template: string): Graphics {
   // A notch at the front so the direction of travel reads at a glance.
   g.poly([hl - 1.5, -1, hl - 0.3, 0, hl - 1.5, 1]).fill({ color: 0xffffff, alpha: 0.6 });
   return g;
-}
-
-/** What the view draws besides the cars, read from the sim each frame. */
-export interface ViewInput {
-  /** The horse, unless it is abstract (its rider is aboard). */
-  horse: { x: number; y: number; hx: number; hy: number } | null;
-  /** The boarding rule against the committed train, or the nearest one while idle. */
-  check: BoardingCheck | null;
-  rangeTiles: number;
-  /** The player's world position while aboard. */
-  aboard: { x: number; y: number } | null;
-  /** Loot lying in the committed train, by car index in its frame. */
-  loot?: readonly { car: number; x: number; y: number; item: string; hidden: boolean }[];
-  trainId?: string | null;
-  /** Flash colours: the horse red after a crash, the player amber while stumbling; null draws the usual colour. */
-  horseFlash?: number | null;
-  playerFlash?: number | null;
-  /** Crouching aboard: the player dot is drawn smaller. */
-  crouched?: boolean;
-  /** Up on a roof: the player dot is drawn bigger, nearer the camera. */
-  onRoof?: boolean;
-  /** Outlines on the committed train and the one Tab would switch to. */
-  focus?: TrainFocus;
-  /** The run's guards in the world, and their sight cones (debug), if shown. */
-  guards?: readonly GuardView[];
-  cones?: readonly ConeView[] | null;
-  /** How far the player's footsteps carry aboard, or null when silent. */
-  noise?: { x: number; y: number; r: number; running: boolean } | null;
-  /** Trains whose doors a cash-out shut: their doors show red and have no boarding zone. */
-  closedTrains?: ReadonlySet<string>;
 }
 
 export interface WorldView {
