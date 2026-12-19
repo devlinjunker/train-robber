@@ -19,7 +19,7 @@ export type BotKind = 'idle' | 'random' | 'chaser';
 export const BOT_KINDS: readonly BotKind[] = ['idle', 'random', 'chaser'];
 // The carry flags, train mixes, guard catch and handling models alternate with the combos, so every
 // option of those groups is swept without doubling the runs.
-export const VARIANT_COMBOS = ['screen', 'heading', 'snap'].flatMap((steering) => ['hold', 'coast', 'cruise'].map((throttleModel) => ({ steering, throttleModel })))
+export const VARIANT_COMBOS = ['screen', 'heading', 'snap', 'camera'].flatMap((steering) => ['hold', 'coast', 'cruise'].map((throttleModel) => ({ steering, throttleModel })))
   .map((v, i) => ({
     ...v, lootCarry: i % 2 ? 'unlimited' : 'limit-and-slowdown', trainMix: Math.floor(i / 2) % 2 ? 'mixed' : 'map',
     guardCatch: i % 2 ? 'thrown-off' : 'heat-only', handlingModel: i % 3 === 2 ? 'arcade' : 'arcade-boost',

@@ -144,6 +144,20 @@ describe('input mapper', () => {
     expect(m.commands(snap(['ArrowLeft']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }]);
   });
 
+  it('camera steering: arrows or WASD only steer toward that screen direction; let go keeps the heading; Ctrl rides', () => {
+    const m = new InputMapper();
+    const ctx = iso({ steering: 'camera', snapDiagonals: 'screen', snapGoKey: 'ControlLeft', keyDirToWorld: (dx, dy, d) => d === 'screen' ? screenDirToWorld(dx, dy) : keyDirToWorld(dx, dy) });
+    // W steers up on screen without riding.
+    expect(m.commands(snap(['KeyW']), ctx)).toEqual([{ type: 'steer', x: -90, y: -90 }]);
+    // Let go: the turn stops where it got to.
+    expect(m.commands(snap([]), ctx)).toEqual([{ type: 'steer', x: 0, y: 0 }]);
+    // Either Ctrl rides forward on that heading.
+    expect(m.commands(snap(['ControlRight']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }]);
+    // A + S steers down-left on screen while riding.
+    expect(m.commands(snap(['ControlLeft', 'KeyA', 'KeyS']), ctx)).toEqual([{ type: 'steer', x: 40, y: 120 }]);
+    expect(m.commands(snap(['KeyA', 'KeyS']), ctx)).toEqual([{ type: 'move', x: 0, y: 0 }]);
+  });
+
   it('aboard: WASD walk in the car frame at half axis, Shift runs', () => {
     const m = new InputMapper();
     const ctx = iso({ aboard: true });

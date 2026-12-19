@@ -959,11 +959,12 @@ export const GameSchema = z.object({
     turnRateDegPerSec: positive,
     /**
      * steering variant group: direction keys set a screen heading (`screen`), A/D turn the horse
-     * (`heading`), or arrows/WASD snap the horse to face that way and ride on while held (`snap`).
+     * (`heading`), arrows/WASD snap the horse to face that way and ride on while held (`snap`), or
+     * arrows/WASD only steer toward that screen direction and a separate go key rides (`camera`, Devlin 2026-12-19).
      */
-    steering: z.enum(['screen', 'heading', 'snap']),
+    steering: z.enum(['screen', 'heading', 'snap', 'camera']),
     // dev-only: options menu (snap vs heading steering) or merge whichever steering wins; see docs/before-release.md.
-    /** The `snap` steering variant: a direction key faces the horse that way on screen, and holding it rides that way. */
+    /** The `snap` and `camera` steering variants: how a direction key turns the horse toward that way on screen (`camera` uses instant, turnDegPerSec, diagonals and goKey). */
     snap: z.object({
       /** Face the pressed direction at once. False (default, Devlin 2026-12-19: a little more gradual): turn toward it at `turnDegPerSec`. */
       instant: z.boolean(),
@@ -983,6 +984,8 @@ export const GameSchema = z.object({
        * `aim` turns to face the keys' direction again. A different key always aims.
        */
       repress: z.enum(['keep', 'aim']),
+      /** The `camera` steering variant's go key, as a KeyboardEvent code (ControlLeft also takes ControlRight, ShiftLeft ShiftRight, and so on). */
+      goKey: z.string().min(1),
       /** With repress `keep`: pressing a key twice within this long aims straight that way and makes it the key you ride with at once (0: off). */
       doubleTapSec: z.number().min(0),
     }).strict(),

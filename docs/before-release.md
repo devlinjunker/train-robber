@@ -93,7 +93,7 @@ All of these go away in release with one switch: the release build ignores the q
 |---|---|---|
 | #70 set pieces | experiment `line-set-pieces` | Dev flag |
 | #71 boarding plan | P drops a meet-here marker (real), Shift+P clears all markers | Keep P, **dev flag** Shift+P |
-| snap steering | variant `steering:snap` (`?v=steering:snap`), `horse.snap.*` config (instant, turnDegPerSec, diagonals), experiment `snap-steering` | **Options menu** if snap is kept as a choice next to heading, otherwise **Merge** whichever steering wins and drop the rest |
+| snap/camera steering | variants `steering:snap` and `steering:camera` (`?v=steering:camera`), `horse.snap.*` config (instant, turnDegPerSec, diagonals, release, repress, doubleTapSec, goKey), experiment `snap-steering` | **Options menu** if snap is kept as a choice next to heading, otherwise **Merge** whichever steering wins and drop the rest |
 | #99 renderer step 7 | splits the debug readout into game, view and renderer lines | Makes the readout easy to strip |
 
 ## The release build

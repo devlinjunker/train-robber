@@ -700,7 +700,7 @@ export interface WorldState {
   lineSkipTicks?: number;
 }
 
-export type Steering = 'screen' | 'heading' | 'snap';
+export type Steering = 'screen' | 'heading' | 'snap' | 'camera';
 /** guardCatch variant group: `heat-only` guards only raise heat; `thrown-off` alert guards chase and throw the player off. */
 export type GuardCatch = 'heat-only' | 'thrown-off';
 export type ThrottleModel = 'hold' | 'coast' | 'cruise';

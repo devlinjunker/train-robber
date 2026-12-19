@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "snap-steering",
-  "title": "Snap steering",
-  "question": "From a friend's playtest (heading steering felt like steering a tank): does turning the horse quickly toward the pressed screen direction, and riding on while the key is held, make riding easier? How fast should it turn (instant, 360°/s default, 300°/s), and should two keys ride the screen diagonal or the tile edge?",
+  "title": "Camera steering",
+  "question": "From a friend's playtest (heading steering felt like steering a tank): is riding easier when arrows or WASD steer the horse toward that way on screen? Compare camera (direction keys only steer, Ctrl rides) with snap (holding a direction key rides that way).",
   "pr": 110,
   "setups": [
     {
@@ -10,30 +10,27 @@
       "name": "Heading (default)"
     },
     {
+      "id": "camera",
+      "name": "Camera: WASD steer, Ctrl rides",
+      "variants": {
+        "steering": "camera"
+      }
+    },
+    {
       "id": "snap",
-      "name": "Snap, 360°/s turn",
+      "name": "Snap: holding a key rides",
       "variants": {
         "steering": "snap"
       }
     },
     {
-      "id": "snap-instant",
-      "name": "Snap, instant",
+      "id": "camera-instant",
+      "name": "Camera, instant turn",
       "variants": {
-        "steering": "snap"
+        "steering": "camera"
       },
       "set": {
         "horse.snap.instant": true
-      }
-    },
-    {
-      "id": "snap-slow",
-      "name": "Snap, 300°/s turn",
-      "variants": {
-        "steering": "snap"
-      },
-      "set": {
-        "horse.snap.turnDegPerSec": 300
       }
     }
   ],
