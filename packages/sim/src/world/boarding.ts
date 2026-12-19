@@ -1,7 +1,7 @@
 // Committing to a train and the boarding rule: who can commit, who may jump, and the meter.
 // The client only reads these; the decisions are the sim's.
 import { nextU32 } from '../rng';
-import type { BoardingResult, BoardingTargetKind, CommitRejection, GameState, HorseState, MeterState, SimConfig, SwitchRejection, TrainState } from '../types';
+import type { BoardingResult, BoardingTargetKind, CommitRejection, GameState, HorseState, MeterState, PersistentState, SimConfig, SwitchRejection, TrainState } from '../types';
 import { carCatalog, carTemplate, entryPointWorld, type CarPose, type Side } from './cars';
 import { distanceToBox } from './collide';
 import { trainSideLadders } from './guards';
@@ -46,10 +46,51 @@ export function sideOf(car: CarPose, x: number, y: number): Side {
 /** How far outside the long wall a rider on a side ladder hangs, in tiles: beyond the ladder's rails, so the view sorts them in front of it on the near side and behind it on the far side. */
 export const SIDE_LADDER_OUT = 0.3;
 
-/** The meter zone widths a jump at this target uses: a side ladder takes only the perfect zone with `boarding.ladderPerfectOnly` (Devlin, PR #65). */
-export function targetZoneWidths(config: SimConfig, target: BoardingTargetKind | null): readonly [number, number] {
-  const b = config.values.boarding, w = b.meter.zoneWidths;
-  return target === 'ladder' && b.ladderPerfectOnly ? [w[0], w[0]] : w;
+type EaseCounts = Pick<PersistentState, 'boardingsLanded' | 'lifeBoardingsAtStart'>;
+
+/**
+ * How much of `boarding.ease` is left, from 1 before the first landed jump down to 0 after
+ * `boardings` of them (friend's playtest, 2026-12-19). Scope `save` counts the whole save's landings,
+ * `life` only the current outlaw's. 0 when the ease is off or no counts are given.
+ */
+export function boardingEase(config: SimConfig, counts: EaseCounts | undefined): number {
+  const e = config.values.boarding.ease;
+  if (!e.enabled || !counts) return 0;
+  const landed = (counts.boardingsLanded ?? 0) - (e.scope === 'life' ? counts.lifeBoardingsAtStart ?? 0 : 0);
+  return Math.max(0, Math.min(1, 1 - Math.max(0, landed) / e.boardings));
+}
+
+/** A `boarding.ease` scale with `share` of the ease left: `scale` at 1, normal (1) at 0. */
+export function easeScale(scale: number, share: number): number {
+  return 1 + (scale - 1) * share;
+}
+
+/** The boarding meter's zone widths with the ease left in `counts` (the good zone at most 90% of the track). */
+export function boardingZoneWidths(config: SimConfig, counts?: EaseCounts): readonly [number, number] {
+  const w = config.values.boarding.meter.zoneWidths;
+  const share = boardingEase(config, counts);
+  if (share <= 0) return w;
+  const k = easeScale(config.values.boarding.ease.zoneScale, share);
+  const good = Math.min(0.9, w[1] * k);
+  return [Math.min(good, w[0] * k), good];
+}
+
+/** The meter's sweep periods with the ease left in `counts`: slower while it lasts. */
+export function boardingSweepPeriods(config: SimConfig, counts?: EaseCounts): { sweepPeriodTicks: number; matchedSweepPeriodTicks: number } {
+  const m = config.values.boarding.meter;
+  const share = boardingEase(config, counts);
+  if (share <= 0) return m;
+  const k = easeScale(config.values.boarding.ease.sweepScale, share);
+  return { sweepPeriodTicks: Math.round(m.sweepPeriodTicks * k), matchedSweepPeriodTicks: Math.round(m.matchedSweepPeriodTicks * k) };
+}
+
+/**
+ * The meter zone widths a jump at this target uses: a side ladder takes only the perfect zone with
+ * `boarding.ladderPerfectOnly` (Devlin, PR #65). With `counts`, `boarding.ease` widens them.
+ */
+export function targetZoneWidths(config: SimConfig, target: BoardingTargetKind | null, counts?: EaseCounts): readonly [number, number] {
+  const w = boardingZoneWidths(config, counts);
+  return target === 'ladder' && config.values.boarding.ladderPerfectOnly ? [w[0], w[0]] : w;
 }
 
 /**

@@ -119,6 +119,31 @@ export const GameSchema = z.object({
       /** A guard within this many tiles of a side door on your side shows while you ride beside the train (0: off). */
       nearOpeningTiles: z.number().min(0),
     }).strict(),
+    /**
+     * Easing new players in (friend's playtest, 2026-12-19): with `enabled`, the first `boardings`
+     * landed jumps get help that fades out evenly, one step per landing, to the normal game. Each
+     * scale is its value at the very first jump: meter zones are `zoneScale` times wider, the
+     * meter sweeps `sweepScale` times slower, and a failed jump and a train-car crash cost
+     * `failDamageScale` and `trainHitScale` of their usual health. `scope` `save` counts landings over
+     * the whole save (a one-time on-ramp); `life` starts the ease again with every new outlaw.
+     */
+    // dev-only: playtest switch (PR #111); after playtest merge into onboarding (on, scope save) or remove.
+    ease: z.object({
+      /** Ease the first boardings (off: every jump is the normal game). */
+      enabled: z.boolean(),
+      /** `save`: landings over the whole save count; `life`: only the current outlaw's. */
+      scope: z.enum(['save', 'life']),
+      /** Landed jumps until the ease has faded out completely. */
+      boardings: z.number().int().positive(),
+      /** Meter zone widths at the first jump, times normal (the good zone is capped at 90% of the track). */
+      zoneScale: z.number().min(1),
+      /** Meter sweep periods at the first jump, times normal (above 1: slower). */
+      sweepScale: z.number().min(1),
+      /** Health a failed jump costs at the first jump, times normal. */
+      failDamageScale: fraction,
+      /** Health a train-car crash or scrape costs before the first landing, times normal (fading out like the rest). */
+      trainHitScale: fraction,
+    }).strict(),
   }).strict(),
   health: z.object({
     /** Full health; damage values elsewhere are fractions of this. */

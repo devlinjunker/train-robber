@@ -120,6 +120,7 @@ export function testConfig(horse: Partial<Horse> = {}, hash = 'test0001', more: 
         targets: { doors: true, platforms: 'none', sideLadders: false },
         ladderPerfectOnly: true,
         doorPeek: { enabled: false, rangeTiles: 6, coneHalfAngleDeg: 45, coneCos: Math.cos(Math.PI / 4), sightTiles: 10, nearOpeningTiles: 0 },
+        ease: { enabled: false, scope: 'save', boardings: 6, zoneScale: 2.5, sweepScale: 1.5, failDamageScale: 0.5, trainHitScale: 0.5 },
       },
       health: { max: 100, scope: 'day' },
       life: { mode: 'day', trainsPerDay: 0, days: 0, tickets: [] },

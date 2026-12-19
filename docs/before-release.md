@@ -93,6 +93,7 @@ All of these go away in release with one switch: the release build ignores the q
 |---|---|---|
 | #70 set pieces | experiment `line-set-pieces` | Dev flag |
 | #71 boarding plan | P drops a meet-here marker (real), Shift+P clears all markers | Keep P, **dev flag** Shift+P |
+| #111 boarding ease | `boarding.ease.*` config (off by default; wider, slower meter and softer fails and train hits for the first landed jumps, per save or per life), experiment `boarding-ease`, `ease N%` in the debug readout | Decide after playtest: **merge** into onboarding (on, scope save) or **remove**; the readout goes with the debug readout |
 | #99 renderer step 7 | splits the debug readout into game, view and renderer lines | Makes the readout easy to strip |
 
 ## The release build

@@ -83,6 +83,11 @@ describe('LocalStorageStore', () => {
     expect('data' in r && r.data.leaderboard).toEqual([entry(5)]);
   });
 
+  it('keeps the boarding ease landing counts, dropping bad ones', () => {
+    const r = parseSave(JSON.stringify({ version: 1, saveId: 's', persistent: { wantedLevel: 0, bank: 0, lifetimeEarned: 0, boardingsLanded: 7, lifeBoardingsAtStart: 'x' } }));
+    expect('data' in r && r.data.persistent).toEqual({ wantedLevel: 0, bank: 0, lifetimeEarned: 0, boardingsLanded: 7 });
+  });
+
   it('reset backs up the old save and starts fresh', async () => {
     const { m, s } = store();
     await s.save({ version: 2, saveId: 'old', persistent: { wantedLevel: 4, bank: 10, lifetimeEarned: 10 }, leaderboard: [], life: LIFE, posters: [], endings: [] });
