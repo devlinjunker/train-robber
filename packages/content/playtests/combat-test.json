@@ -3,6 +3,7 @@
   "id": "combat-test",
   "title": "Combat test",
   "question": "A revolver aboard (click or T fires, Y reloads, right click throws a rock) and guards who shoot back once you fire or heat is high. Is shooting fun in this camera, does it sit beside sneaking or replace it, and is a gunfight a real risk to the day's health without being an instant loss?",
+  "pr": 109,
   "base": {
     "preset": "combat-test"
   },
