@@ -369,7 +369,8 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     // Aboard (a car frame) WASD walks; on the horse it rides. Extracting is aboard too.
     get aboard() { return sim.state.players[0]!.placement.frame !== 'world'; },
     // The active view's projection says which way a key points in the world.
-    keyDirToWorld: (dx, dy) => renderer.screenDirToWorld(dx, dy, lastCamera, mode),
+    keyDirToWorld: (dx, dy, diagonals) => renderer.screenDirToWorld(dx, dy, lastCamera, mode, diagonals),
+    get snapDiagonals() { return horseCfg.snap.diagonals; },
     keyDirToCar(dx, dy) {
       // Both views show the car at its real angle in the world, so turn the key's world direction into the car's axes.
       const car = carOf(sim.state.players[0]!.placement.frame);
@@ -625,7 +626,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   const variantText = Object.entries(config.variants).map(([g, id]) => `${g}:${id}`).join(' ');
   const TERRAIN_NAMES = { [Terrain.Open]: 'open', [Terrain.Slow]: 'slow', [Terrain.Blocked]: 'blocked', [Terrain.Water]: 'water', [Terrain.Deep]: 'deep' };
   const controls = replay ? `replay  ·  ${opts.replayControls}  ·  Q/Z zoom  ·  V view  ·  O map  ·  M minimap  ·  B zones  ·  \` debug` : [
-    horseCfg.steering === 'screen' ? 'arrows steer, W/S throttle' : 'A/D steer, W/S throttle',
+    horseCfg.steering === 'screen' ? 'arrows steer, W/S throttle' : horseCfg.steering === 'snap' ? 'arrows or WASD: face and ride that way' : 'A/D steer, W/S throttle',
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
     'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.verbs.throw.perRun > 0 ? ['Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), ...(config.values.bank.atCamp ? ['C hold on horse: make camp'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),

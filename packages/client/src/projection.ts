@@ -129,9 +129,15 @@ export interface ViewProjection {
   worldToScreen(x: number, y: number, z: number): { x: number; y: number };
   /** Screen pixels to the world point on the ground (z = 0) under them. */
   screenToWorld(sx: number, sy: number): { x: number; y: number };
-  /** A key direction on screen (-1..1 per axis) as a unit world direction. Zero in, zero out. */
-  keyDirToWorld(dx: number, dy: number): [number, number];
+  /**
+   * A key direction on screen (-1..1 per axis) as a unit world direction. Zero in, zero out.
+   * `diagonals`: `tile` (default) lands two-key diagonals on the tile edges, `screen` keeps them on the screen diagonal.
+   */
+  keyDirToWorld(dx: number, dy: number, diagonals?: KeyDiagonals): [number, number];
 }
+
+/** Where two-key diagonals point: along the tile edges, or exactly along the screen diagonal. */
+export type KeyDiagonals = 'tile' | 'screen';
 
 /** The isometric view through `cam`. */
 export function isoProjection(cam: Camera): ViewProjection {
@@ -139,7 +145,7 @@ export function isoProjection(cam: Camera): ViewProjection {
     mode: 'iso',
     worldToScreen: (x, y, z) => worldToScreen(x, y, z, cam),
     screenToWorld: (sx, sy) => screenToWorld(sx, sy, cam),
-    keyDirToWorld,
+    keyDirToWorld: (dx, dy, diagonals = 'tile') => diagonals === 'screen' ? screenDirToWorld(dx, dy) : keyDirToWorld(dx, dy),
   };
 }
 

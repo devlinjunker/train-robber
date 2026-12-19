@@ -8,7 +8,7 @@ import type { TrainFocus } from '../cues';
 import type { ConeView, GuardView } from '../guards';
 import type { ActorPose } from '../interp';
 import type { WorldFacts } from '../present/worldFacts';
-import type { Camera } from '../projection';
+import type { Camera, KeyDiagonals } from '../projection';
 
 /** One displayed frame's timing, from the renderer's display loop. */
 export interface FrameTiming {
@@ -205,7 +205,7 @@ export interface Renderer {
   size(): { width: number; height: number };
   render(frame: RenderFrame): void;
   screenToWorld(x: number, y: number, camera: Camera, view: RenderFrame['view']): { x: number; y: number } | null;
-  screenDirToWorld(dx: number, dy: number, camera: Camera, view: RenderFrame['view']): [number, number];
+  screenDirToWorld(dx: number, dy: number, camera: Camera, view: RenderFrame['view'], diagonals?: KeyDiagonals): [number, number];
   onPointer(listener: (input: PointerInput) => void): () => void;
   debugLines(): string[];
   dispose(): void;

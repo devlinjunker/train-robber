@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { actionFor, InputMapper, WALK_AXIS, worldDirToCar, type GameAction, type MapContext } from '../src/input';
-import { keyDirToWorld } from '../src/projection';
+import { keyDirToWorld, screenDirToWorld } from '../src/projection';
 
 const snap = (held: string[], actions: GameAction[] = []) => ({ held: new Set(held), actions });
 const iso = (over: Partial<MapContext> = {}): MapContext => ({
@@ -66,6 +66,21 @@ describe('input mapper', () => {
     expect(m.commands(snap(['ArrowRight', 'ArrowUp']), ctx)).toEqual([{ type: 'steer', x: 0, y: -127 }]);
     // A/D do nothing under screen steering; W still throttles.
     expect(m.commands(snap(['ArrowRight', 'ArrowUp', 'KeyA', 'KeyW']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }]);
+  });
+
+  it('snap steering: arrows or WASD face that way and holding rides on; two keys ride the screen diagonal', () => {
+    const m = new InputMapper();
+    const ctx = iso({ steering: 'snap', snapDiagonals: 'screen', keyDirToWorld: (dx, dy, d) => d === 'screen' ? screenDirToWorld(dx, dy) : keyDirToWorld(dx, dy) });
+    // Up on screen is world (-1, -1) / sqrt 2, at full throttle.
+    expect(m.commands(snap(['ArrowUp']), ctx)).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: -90, y: -90 }]);
+    // W is the same key; holding it sends nothing new.
+    expect(m.commands(snap(['KeyW']), ctx)).toEqual([]);
+    // Left + down is down-left on screen: world (1, 3) / sqrt 10.
+    expect(m.commands(snap(['KeyA', 'ArrowDown']), ctx)).toEqual([{ type: 'steer', x: 40, y: 120 }]);
+    // Opposite keys cancel; nothing held lets go of the throttle and keeps the heading.
+    expect(m.commands(snap(['KeyA', 'KeyD']), ctx)).toEqual([{ type: 'move', x: 0, y: 0 }, { type: 'steer', x: 0, y: 0 }]);
+    // Tile diagonals: up + right rides the tile edge (world -y), as screen steering does.
+    expect(m.commands(snap(['ArrowUp', 'ArrowRight']), iso({ steering: 'snap', snapDiagonals: 'tile' }))).toEqual([{ type: 'move', x: 0, y: -127 }, { type: 'steer', x: 0, y: -127 }]);
   });
 
   it('aboard: WASD walk in the car frame at half axis, Shift runs', () => {

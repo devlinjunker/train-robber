@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "snap-steering",
+  "title": "Snap steering",
+  "question": "From a friend's playtest (heading steering felt like steering a tank): does snapping the horse to the pressed screen direction, and riding on while the key is held, make riding easier? Should two keys ride the screen diagonal or the tile edge, and should the snap be instant or a quick turn?",
+  "pr": 110,
+  "setups": [
+    {
+      "id": "heading",
+      "name": "Heading (default)"
+    },
+    {
+      "id": "snap",
+      "name": "Snap, screen diagonals",
+      "variants": {
+        "steering": "snap"
+      }
+    },
+    {
+      "id": "snap-tile",
+      "name": "Snap, tile diagonals",
+      "variants": {
+        "steering": "snap"
+      },
+      "set": {
+        "horse.snap.diagonals": "tile"
+      }
+    },
+    {
+      "id": "snap-turn",
+      "name": "Snap with a quick turn (720°/s)",
+      "variants": {
+        "steering": "snap"
+      },
+      "set": {
+        "horse.snap.instant": false
+      }
+    }
+  ],
+  "numbers": [
+    "toBoard",
+    "aboard",
+    "jumps",
+    "damage"
+  ],
+  "status": "open"
+}

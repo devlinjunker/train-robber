@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "snap",
+  "group": "steering",
+  "label": "Snap to direction",
+  "help": "Arrows or WASD face the horse that way on screen at once, and holding the key rides that way. Two keys ride the diagonal.",
+  "question": "Does snapping to the pressed direction feel better than turning the horse?",
+  "patch": { "horse": { "steering": "snap" } }
+}

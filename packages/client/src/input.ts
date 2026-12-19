@@ -110,7 +110,9 @@ export interface MapContext {
   steering: Steering;
   aboard: boolean;
   /** A key direction on screen as a unit world direction, as the active view draws the world. */
-  keyDirToWorld(dx: number, dy: number): [number, number];
+  keyDirToWorld(dx: number, dy: number, diagonals?: 'tile' | 'screen'): [number, number];
+  /** Snap steering: whether two keys ride the screen diagonal or the tile edge (`horse.snap.diagonals`). Tile when absent. */
+  snapDiagonals?: 'tile' | 'screen';
   /**
    * Aboard: a key direction on screen as a unit direction in the car's frame, [toward the front,
    * toward the right side], as the active view draws the car. Null when not aboard.
@@ -168,9 +170,18 @@ export class InputMapper {
     } else {
       // W/S throttle in both variants. Heading-relative: A/D turn the horse. Screen-relative:
       // the arrows give a screen direction, sent as the world direction the horse turns to face.
-      y = axis('KeyS', 'KeyW') * FULL;
+      // dev-only: options menu or merge (steering variants, incl. snap); see docs/before-release.md.
+      if (ctx.steering === 'snap') {
+        // Snap: arrows or WASD face the horse that way on screen, and holding any of them rides on.
+        // Nothing held lets go of the throttle (what that does is the throttle model's).
+        const dx = Math.sign(axis('ArrowRight', 'ArrowLeft') + axis('KeyD', 'KeyA'));
+        const dy = Math.sign(axis('ArrowDown', 'ArrowUp') + axis('KeyS', 'KeyW'));
+        const [wx, wy] = ctx.keyDirToWorld(dx, dy, ctx.snapDiagonals ?? 'tile');
+        sx = q(wx * FULL); sy = q(wy * FULL);
+        y = dx || dy ? -FULL : 0;
+      } else y = axis('KeyS', 'KeyW') * FULL;
       if (ctx.steering === 'heading') x = axis('KeyD', 'KeyA') * FULL;
-      else {
+      else if (ctx.steering === 'screen') {
         const [wx, wy] = ctx.keyDirToWorld(axis('ArrowRight', 'ArrowLeft'), axis('ArrowDown', 'ArrowUp'));
         sx = q(wx * FULL); sy = q(wy * FULL);
       }
