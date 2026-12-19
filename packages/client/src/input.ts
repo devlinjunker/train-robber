@@ -41,6 +41,7 @@ export function actionFor(code: string, shift: boolean): Action | undefined {
   return code === 'KeyH' && shift ? 'alarm' : BINDINGS[code];
 }
 // Tab would move focus off the canvas.
+const CTRL_STEER = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
 const NO_SCROLL = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab']);
 
 export interface InputSnapshot {
@@ -63,6 +64,9 @@ export class KeyboardSource {
       ['keydown', (e) => {
         this.held.add(e.code);
         if (NO_SCROLL.has(e.code)) e.preventDefault();
+        // Ctrl is the snap steering go key: keep Ctrl+S/D/A from saving, bookmarking or selecting.
+        // (The browser keeps Ctrl+W, which closes the tab on Windows and Linux.)
+        if (e.ctrlKey && CTRL_STEER.has(e.code)) e.preventDefault();
         const a = actionFor(e.code, e.shiftKey);
         if (!a || e.repeat) return;
         if (GAME_ACTIONS.has(a)) this.queued.push(a as GameAction);
@@ -110,7 +114,17 @@ export interface MapContext {
   steering: Steering;
   aboard: boolean;
   /** A key direction on screen as a unit world direction, as the active view draws the world. */
-  keyDirToWorld(dx: number, dy: number): [number, number];
+  keyDirToWorld(dx: number, dy: number, diagonals?: 'tile' | 'screen'): [number, number];
+  /** Snap steering: whether two keys ride the screen diagonal or the tile edge (`horse.snap.diagonals`). Tile when absent. */
+  snapDiagonals?: 'tile' | 'screen';
+  /** Snap steering: letting go of one of several keys stops the turn (`stop`) or turns toward the rest (`snap`, `horse.snap.release`). Snap when absent. */
+  snapRelease?: 'stop' | 'snap';
+  /** Snap steering: pressing the same keys again after letting go keeps the heading (`keep`) or aims again (`aim`, `horse.snap.repress`). Aim when absent. */
+  snapRepress?: 'keep' | 'aim';
+  /** Snap steering: two presses of the key you ride with this many ticks apart or fewer aim straight again (`horse.snap.doubleTapSec`). Off when absent. */
+  snapDoubleTapTicks?: number;
+  /** Camera steering: the go key that rides forward, as a KeyboardEvent code (`horse.snap.goKey`). ControlLeft when absent. */
+  snapGoKey?: string;
   /**
    * Aboard: a key direction on screen as a unit direction in the car's frame, [toward the front,
    * toward the right side], as the active view draws the car. Null when not aboard.
@@ -146,15 +160,31 @@ const FULL = 127;
 
 const q = (v: number) => Math.round(Math.max(-FULL, Math.min(FULL, v))) || 0; // never -0
 
+/** Whether the go key is held; a Left/Right key also takes its other-side twin (ControlLeft takes ControlRight). */
+function goHeld(k: ReadonlySet<string>, code: string): boolean {
+  if (k.has(code)) return true;
+  const twin = code.endsWith('Left') ? `${code.slice(0, -4)}Right` : code.endsWith('Right') ? `${code.slice(0, -5)}Left` : null;
+  return twin !== null && k.has(twin);
+}
+
 export class InputMapper {
   private lastMove = { x: 0, y: 0 };
   private lastSteer = { x: 0, y: 0 };
   private eDown = false;
   private cDown = false;
   private campDown = false;
+  /** Snap steering: the screen directions held last tick (up, down, left, right), and whether a release is holding the heading. */
+  private snapHeld = [false, false, false, false];
+  private snapHolding = false;
+  /** Snap steering: the keys you were riding with, held when everything was last let go. */
+  private snapLast = [false, false, false, false];
+  /** Snap steering: the tick each direction was last pressed, for the double tap; `commands` runs once a tick. */
+  private snapPressedAt = [-Infinity, -Infinity, -Infinity, -Infinity];
+  private tick = 0;
 
   /** Commands for one tick. Intents are only sent when they change, which keeps the log small. */
   commands(snap: InputSnapshot, ctx: MapContext): Command[] {
+    this.tick += 1;
     const k = snap.held;
     const axis = (pos: string, neg: string) => (k.has(pos) ? 1 : 0) - (k.has(neg) ? 1 : 0);
     let x = 0, y = 0, sx = 0, sy = 0;
@@ -168,9 +198,48 @@ export class InputMapper {
     } else {
       // W/S throttle in both variants. Heading-relative: A/D turn the horse. Screen-relative:
       // the arrows give a screen direction, sent as the world direction the horse turns to face.
-      y = axis('KeyS', 'KeyW') * FULL;
+      // dev-only: options menu (steering picker: heading, screen, snap, camera); see docs/before-release.md.
+      if (ctx.steering === 'snap' || ctx.steering === 'camera') {
+        // Snap: arrows or WASD face the horse that way on screen, and holding any of them rides on.
+        // Nothing held lets go of the throttle (what that does is the throttle model's).
+        const held = [k.has('ArrowUp') || k.has('KeyW'), k.has('ArrowDown') || k.has('KeyS'), k.has('ArrowLeft') || k.has('KeyA'), k.has('ArrowRight') || k.has('KeyD')];
+        if (ctx.steering === 'camera') {
+          // Go key: the direction keys only steer. Held, the horse turns toward that way on screen;
+          // nothing held keeps the heading it reached (steer 0, 0). The go key alone is the throttle.
+          const dx = (held[3] ? 1 : 0) - (held[2] ? 1 : 0), dy = (held[1] ? 1 : 0) - (held[0] ? 1 : 0);
+          const [wx, wy] = ctx.keyDirToWorld(dx, dy, ctx.snapDiagonals ?? 'tile');
+          sx = q(wx * FULL); sy = q(wy * FULL);
+          y = goHeld(k, ctx.snapGoKey ?? 'ControlLeft') ? -FULL : 0;
+        } else {
+        const pressed = held.some((h, i) => h && !this.snapHeld[i]);
+        const released = held.some((h, i) => !h && this.snapHeld[i]);
+        const any = held.some(Boolean);
+        // Release `stop`: letting go of one key while others are held keeps the heading where the turn
+        // got to (steer 0, 0), so a short tap of a second key sets an in-between angle. A new press aims again.
+        // Repress `keep`: the keys you were riding with (held when you last let go of everything)
+        // keep the heading when pressed again, and stop a turn another key started. Any other key aims.
+        const wasNone = !this.snapHeld.some(Boolean);
+        const fresh = held.map((h, i) => h && !this.snapHeld[i]);
+        // A double tap of any key aims straight that way and makes it the key you ride with at once.
+        const doubleTap = fresh.some((f, i) => f && this.tick - this.snapPressedAt[i]! <= (ctx.snapDoubleTapTicks ?? 0));
+        fresh.forEach((f, i) => { if (f) this.snapPressedAt[i] = this.tick; });
+        const resume = ctx.snapRepress === 'keep' && pressed && !doubleTap && fresh.every((f, i) => !f || this.snapLast[i]);
+        if (resume) this.snapHolding = true;
+        else if (pressed || !any) this.snapHolding = false;
+        else if (released && ctx.snapRelease === 'stop') this.snapHolding = true;
+        if (!any && !wasNone) this.snapLast = this.snapHeld;
+        if (doubleTap && ctx.snapRepress === 'keep') this.snapLast = held;
+        this.snapHeld = held;
+        const dx = (held[3] ? 1 : 0) - (held[2] ? 1 : 0), dy = (held[1] ? 1 : 0) - (held[0] ? 1 : 0);
+        if (!this.snapHolding) {
+          const [wx, wy] = ctx.keyDirToWorld(dx, dy, ctx.snapDiagonals ?? 'tile');
+          sx = q(wx * FULL); sy = q(wy * FULL);
+        }
+        y = any && (dx || dy || this.snapHolding) ? -FULL : 0;
+        }
+      } else y = axis('KeyS', 'KeyW') * FULL;
       if (ctx.steering === 'heading') x = axis('KeyD', 'KeyA') * FULL;
-      else {
+      else if (ctx.steering === 'screen') {
         const [wx, wy] = ctx.keyDirToWorld(axis('ArrowRight', 'ArrowLeft'), axis('ArrowDown', 'ArrowUp'));
         sx = q(wx * FULL); sy = q(wy * FULL);
       }

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "snap-steering",
+  "title": "Camera steering",
+  "question": "From a friend's playtest (heading steering felt like steering a tank): is riding easier when arrows or WASD steer the horse toward that way on screen? Compare camera (direction keys only steer, Ctrl rides) with snap (holding a direction key rides that way).",
+  "pr": 110,
+  "setups": [
+    {
+      "id": "heading",
+      "name": "Heading (default)"
+    },
+    {
+      "id": "camera",
+      "name": "Camera: WASD steer, Ctrl rides",
+      "variants": {
+        "steering": "camera"
+      }
+    },
+    {
+      "id": "snap",
+      "name": "Snap: holding a key rides",
+      "variants": {
+        "steering": "snap"
+      }
+    },
+    {
+      "id": "camera-instant",
+      "name": "Camera, instant turn",
+      "variants": {
+        "steering": "camera"
+      },
+      "set": {
+        "horse.snap.instant": true
+      }
+    }
+  ],
+  "numbers": [
+    "toBoard",
+    "aboard",
+    "jumps",
+    "damage"
+  ],
+  "status": "open"
+}

@@ -8,7 +8,7 @@ import { createMinimap } from './minimap';
 import { pixiApp, WORLD_BACKGROUND } from './view';
 import { rendererDebugLines, FrameTimes, type RendererDebugStats } from '../../present/debug';
 import { isoProjection, isoX, isoY, TOPDOWN_PX, viewProjection } from '../../projection';
-import type { Camera } from '../../projection';
+import type { Camera, KeyDiagonals } from '../../projection';
 import type { MinimapInput, OverlayFrame, PointerInput, RenderFrame, RenderWorldSetup, Renderer, RenderView, WorldSceneInput } from '../types';
 
 const FAR_FPS_ZOOM = 0.7;
@@ -109,8 +109,8 @@ export class PixiRenderer implements Renderer {
     return viewProjection(view, camera).screenToWorld(x, y);
   }
 
-  screenDirToWorld(dx: number, dy: number, camera: Camera, view: RenderFrame['view']): [number, number] {
-    return viewProjection(view, camera).keyDirToWorld(dx, dy);
+  screenDirToWorld(dx: number, dy: number, camera: Camera, view: RenderFrame['view'], diagonals?: KeyDiagonals): [number, number] {
+    return viewProjection(view, camera).keyDirToWorld(dx, dy, diagonals);
   }
 
   onPointer(listener: (input: PointerInput) => void): () => void {

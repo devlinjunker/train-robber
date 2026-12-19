@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "camera",
+  "group": "steering",
+  "label": "Camera-relative, go key",
+  "help": "Arrows or WASD turn the horse toward that way on screen; let go and it keeps the heading it reached. Ctrl rides forward.",
+  "question": "Does steering toward a screen direction with a separate go key feel better than turning the horse?",
+  "patch": { "horse": { "steering": "camera" } }
+}
