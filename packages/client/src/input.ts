@@ -115,6 +115,8 @@ export interface MapContext {
   snapDiagonals?: 'tile' | 'screen';
   /** Snap steering: letting go of one of several keys stops the turn (`stop`) or turns toward the rest (`snap`, `horse.snap.release`). Snap when absent. */
   snapRelease?: 'stop' | 'snap';
+  /** Snap steering: pressing the same keys again after letting go keeps the heading (`keep`) or aims again (`aim`, `horse.snap.repress`). Aim when absent. */
+  snapRepress?: 'keep' | 'aim';
   /**
    * Aboard: a key direction on screen as a unit direction in the car's frame, [toward the front,
    * toward the right side], as the active view draws the car. Null when not aboard.
@@ -159,6 +161,8 @@ export class InputMapper {
   /** Snap steering: the screen directions held last tick (up, down, left, right), and whether a release is holding the heading. */
   private snapHeld = [false, false, false, false];
   private snapHolding = false;
+  /** Snap steering: the keys you were riding with, held when everything was last let go. */
+  private snapLast = [false, false, false, false];
 
   /** Commands for one tick. Intents are only sent when they change, which keeps the log small. */
   commands(snap: InputSnapshot, ctx: MapContext): Command[] {
@@ -185,8 +189,15 @@ export class InputMapper {
         const any = held.some(Boolean);
         // Release `stop`: letting go of one key while others are held keeps the heading where the turn
         // got to (steer 0, 0), so a short tap of a second key sets an in-between angle. A new press aims again.
-        if (pressed || !any) this.snapHolding = false;
+        // Repress `keep`: the keys you were riding with (held when you last let go of everything)
+        // keep the heading when pressed again, and stop a turn another key started. Any other key aims.
+        const wasNone = !this.snapHeld.some(Boolean);
+        const fresh = held.map((h, i) => h && !this.snapHeld[i]);
+        const resume = ctx.snapRepress === 'keep' && pressed && fresh.every((f, i) => !f || this.snapLast[i]);
+        if (resume) this.snapHolding = true;
+        else if (pressed || !any) this.snapHolding = false;
         else if (released && ctx.snapRelease === 'stop') this.snapHolding = true;
+        if (!any && !wasNone) this.snapLast = this.snapHeld;
         this.snapHeld = held;
         const dx = (held[3] ? 1 : 0) - (held[2] ? 1 : 0), dy = (held[1] ? 1 : 0) - (held[0] ? 1 : 0);
         if (!this.snapHolding) {

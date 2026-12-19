@@ -977,6 +977,12 @@ export const GameSchema = z.object({
        * again to snap back); `snap` turns on toward the keys still held.
        */
       release: z.enum(['stop', 'snap']),
+      /**
+       * Pressing again, after letting go of everything, the same keys you last held: `keep` (default,
+       * Devlin 2026-12-19: tap to shed speed, then pick it back up) rides on along the current heading;
+       * `aim` turns to face the keys' direction again. A different key always aims.
+       */
+      repress: z.enum(['keep', 'aim']),
     }).strict(),
     /** throttleModel variant group: what releasing W does. */
     throttleModel: z.enum(['hold', 'coast', 'cruise']),
