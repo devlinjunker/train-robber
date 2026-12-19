@@ -4,7 +4,7 @@
 // puddles with a wet glint so it reads as mud, not sand. Boulders on blocked ground are in rocks.ts.
 import { Container, Graphics } from 'pixi.js';
 import { trackPieces, type MapDef, type Zone } from '@train-robber/config';
-import { mapTiles, type MapTiles } from '../tiles';
+import { mapTiles, type MapTiles } from '../present/tiles';
 import { isoPoly, shade, oval } from './draw';
 import { addChunks, Cells, cullChunks, LazyChunks, regionUnits, type BuildBudget, type BuildSteps, type Chunk, type TileBox } from './cells';
 import { isoX, isoY, TILE_H, TILE_W } from '../projection';

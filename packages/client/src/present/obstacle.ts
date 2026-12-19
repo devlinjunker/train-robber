@@ -1,6 +1,6 @@
 // What the horse (or a player on a ledge) ran into, for the crash notice. The sim only knows
 // blocked ground; the view draws it as a boulder, a tree (forest, scenery.ts forestTiles) or a mesa
-// (a plateau, iso/height.ts). Devlin, 2026-10-28: crashing into a tree or mesa still said "a rock".
+// (a plateau, present/heightField.ts). Devlin, 2026-10-28: crashing into a tree or mesa still said "a rock".
 
 export type ObstacleKind = 'rock' | 'tree' | 'mesa' | 'building';
 

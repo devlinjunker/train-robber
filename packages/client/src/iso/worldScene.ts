@@ -9,12 +9,13 @@ import { drawIsoMapOverlay, drawTerrain } from './terrain';
 import { carHides, sliceSpans } from './occlusion';
 import { createMesas } from './mesa';
 import { createSceneryLayers } from './scenery';
-import { mapTiles, type MapTiles } from '../tiles';
+import type { MapTiles } from '../present/tiles';
 import { createGroundCover } from './groundCover';
 import { createRocks } from './rocks';
 import { BuildPacer, DepthBands, regionSize, setWarmUp, type Chunk, type TileBox } from './cells';
 import { Overdraw, type Mover } from './overdraw';
-import { createHeightField, createHeightLayer } from './height';
+import { createHeightLayer } from './height';
+import { createWorldFacts, type WorldFacts } from '../present/worldFacts';
 import { createMud } from './mud';
 import { createDust } from './dust';
 import { drawTowns } from './towns';
@@ -24,7 +25,7 @@ import { COMMITTED_COLOUR, flashOn, GOOD_COLOUR, HIT_COLOUR, PERFECT_COLOUR, SWI
 import { drawInterior, type InteriorLoot } from './interior';
 import { drawCarOutside, drawLadder, drawSideLadder, type OutsideDims } from './outside';
 import { GUARD_STATE_COLOURS, type ConeView, type GuardView } from '../guards';
-import { obstacleNear, type ObstacleKind, type ObstacleTiles } from '../obstacle';
+import type { ObstacleKind } from '../present/obstacle';
 
 const PERFECT_RING_SEC = 0.8;
 
@@ -217,11 +218,15 @@ export interface WorldScene {
   root: Container;
   mapOverlay: Container;
   zoneOverlay: Graphics;
-  /** Ground height under a world point, in tiles of z (0 on maps without elevation). */
+  /**
+   * @deprecated Read these from the WorldFacts the scene was built with (present/worldFacts.ts).
+   * Kept until step 4 of docs/architecture/renderer-decoupling-audit.md so open branches that
+   * still call them keep compiling.
+   */
   groundZ(x: number, y: number): number;
-  /** The map's tiles as the scene reads them (streamed on a generated line, tiles.ts). */
+  /** @deprecated See `groundZ`. */
   tiles: MapTiles;
-  /** What the blocked ground nearest a world point, within `reach` tiles, is drawn as: for the crash notice. */
+  /** @deprecated See `groundZ`. */
   obstacleAt(x: number, y: number, reach: number): ObstacleKind;
   update(input: WorldSceneInput): void;
   /** The ground and the land layers, children of `root`, that the graphics level may draw at a lower resolution. */
@@ -412,7 +417,7 @@ function drawHorse(g: Graphics, h: ActorPose, flash: number | null, muddiness: n
 }
 
 /** `groundCover`: scatter grass and scrub over open ground from this seed, or none when null. */
-export function createWorldScene(map: MapDef, content: SceneContent, scenery: SceneryDef | null = null, groundCover: number | null = null, warmUp: ((ctx: GraphicsContext) => void) | null = null): WorldScene {
+export function createWorldScene(map: MapDef, content: SceneContent, scenery: SceneryDef | null = null, groundCover: number | null = null, warmUp: ((ctx: GraphicsContext) => void) | null = null, facts: WorldFacts = createWorldFacts(map, scenery)): WorldScene {
   const root = new Container();
   root.label = 'iso-world';
   // Regions built ahead of the view are triangulated before they join it (cells.ts setWarmUp).
@@ -427,9 +432,8 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
   const land = new DepthBands(urlFlag('landBands') === 'off' ? Infinity : LAND_BAND_DEPTH);
   land.label = 'iso-land';
   land.enableRenderGroup();
-  // A generated line made without its tiles streams them chunk by chunk (tiles.ts); the rest decode once.
-  const tiles = mapTiles(map, scenery);
-  const field = createHeightField(map, tiles);
+  // The map's tiles and heights come from the world facts, which the game client shares.
+  const { tiles, field } = facts;
   // Big maps (the open line) build their static drawing per region as it comes near the view and
   // drop it far behind; the rest build it all here, as before (cells.ts regionSize).
   const region = regionSize(map), lazyDraw = tiles.streamed || region < Math.max(map.size.cols, map.size.rows);
@@ -570,19 +574,12 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
 
   let culledView: TileBox | null = null, building = false;
   const pacer = new BuildPacer();
-  const blockedZone = map.zoneLegend.indexOf('blocked');
-  const obstacleTiles: ObstacleTiles = {
-    blocked: (x, y) => x >= 0 && y >= 0 && x < tiles.cols && y < tiles.rows && tiles.zone(x, y) === blockedZone,
-    forest: (x, y) => tiles.forest(x, y),
-    mesa: (x, y) => field.plateauOf(x, y) >= 0,
-    building: underBuilding,
-  };
   const scene: WorldScene = {
     farDetailZoom: 0,
     back: { ground: groundBack, land: landBack, front: frontBack },
     root, mapOverlay, zoneOverlay, tiles,
-    groundZ: field.groundZ,
-    obstacleAt: (x, y, reach) => obstacleNear(obstacleTiles, x, y, reach),
+    groundZ: facts.groundZ,
+    obstacleAt: facts.obstacleAt,
     update(input) {
       frameNo++;
       // How long this frame may spend building (and triangulating) regions near the view but not on

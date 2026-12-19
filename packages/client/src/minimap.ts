@@ -7,7 +7,7 @@ import { decodeZones, SOLID_SCENERY, type MapChunk, type MapDef, type SceneryDef
 import type { CarPose } from '@train-robber/sim';
 import { forestTiles } from './iso/scenery';
 import { TILE_H, TILE_W } from './projection';
-import type { MapTiles } from './tiles';
+import type { MapTiles } from './present/tiles';
 
 /** Width of the minimap in screen pixels; its height follows the map. */
 export const MINIMAP_W = 280;

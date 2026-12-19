@@ -12,6 +12,14 @@ export default tseslint.config(
   { files: ['**/*.cjs'], languageOptions: { globals: globals.node, sourceType: 'commonjs' } },
   ...tseslint.configs.recommended,
   {
+    // present/ is renderer-free and DOM-free, so any renderer (or a headless tool) can use it
+    // (docs/architecture/renderer-decoupling-audit.md). depcruise fences its imports; this fences globals.
+    files: ['packages/client/src/present/**/*.ts'],
+    rules: {
+      'no-restricted-globals': ['error', 'window', 'document', 'location', 'localStorage', 'sessionStorage', 'navigator', 'requestAnimationFrame', 'HTMLElement', 'CanvasRenderingContext2D'],
+    },
+  },
+  {
     // Determinism rules: the sim must not touch time, DOM, randomness or transcendental Math.
     files: ['packages/sim/src/**/*.ts'],
     rules: {

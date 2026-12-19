@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { obstacleNear, type ObstacleTiles } from '../src/obstacle';
+import { obstacleNear, type ObstacleTiles } from '../src/present/obstacle';
 
 /** A strip of map: R rock, T forest, M mesa, . open. */
 function tiles(rows: string[]): ObstacleTiles {

@@ -27,6 +27,14 @@ describe('renderer boundaries', () => {
     expect(importsRendererLib(sources(join(ROOT, 'apps/game/src')))).toEqual([]);
   });
 
+  it('present/ imports no renderer library and nothing from the rest of the client', () => {
+    const files = sources(join(ROOT, 'packages/client/src/present'));
+    expect(files.length).toBeGreaterThan(0);
+    expect(importsRendererLib(files)).toEqual([]);
+    const outside = files.filter((f) => /from\s+['"]\.\.\//.test(readFileSync(f, 'utf8'))).map((f) => relative(ROOT, f));
+    expect(outside).toEqual([]);
+  });
+
   it('the renderer boundary types import no renderer library', () => {
     expect(importsRendererLib([join(ROOT, 'packages/client/src/render/types.ts')])).toEqual([]);
   });

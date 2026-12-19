@@ -17,6 +17,7 @@ import { Interpolator } from './interp';
 import { follow, FOLLOW_RATE, lookAheadTarget } from './camera';
 import { clampRunZoom, clampZoom, DEFAULT_ZOOM, depthOf, isoX, isoY, keyDirToWorld, RUN_ZOOM_RANGE, screenToWorld, stepRunZoom, stepZoom, worldToScreen, type Camera } from './projection';
 import { createWorldScene } from './iso/worldScene';
+import { createWorldFacts } from './present/worldFacts';
 import { AutoResolution, FRAME_CAP_FPS, frameCap, GRAPHICS_LABELS, GRAPHICS_PRESETS, graphicsLevel, nextGraphicsLevel, saveFrameCap, saveGraphicsLevel, urlRenderScale } from './graphics';
 import { LowResPass } from './lowResPass';
 import { nearestOnCar } from './iso/occlusion';
@@ -310,7 +311,9 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   // Grass and scrub land differently on every load; ?groundSeed= repeats a layout, ?groundCover=off drops it.
   // dev-only: dev flag ?groundCover=off, ?groundSeed=.
   const groundSeed = params.get('groundCover') === 'off' ? null : Number(params.get('groundSeed')) || Math.floor(Math.random() * 2 ** 32);
-  const isoWorld = createWorldScene(map, sceneContent, scenery, groundSeed, (ctx) => app.renderer.graphicsContext.updateGpuContext(ctx));
+  // What the map is (tiles, heights, obstacles), shared by every view and the cues below.
+  const worldFacts = createWorldFacts(map, scenery);
+  const isoWorld = createWorldScene(map, sceneContent, scenery, groundSeed, (ctx) => app.renderer.graphicsContext.updateGpuContext(ctx), worldFacts);
   isoWorld.farDetailZoom = GRAPHICS_PRESETS[graphics].farDetailZoom;
   const groundPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.ground, WORLD_BACKGROUND);
   const landPass = new LowResPass(app.renderer, isoWorld.root, isoWorld.back.land, null);
@@ -324,11 +327,11 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   const topdownOverlay = new Container();
   let topdownDrawn = false;
   // A streamed map's ground is drawn near the view only.
-  const overlayGround = isoWorld.tiles.streamed ? createStreamedOverlayGround(map, isoWorld.tiles, scenery) : null;
+  const overlayGround = worldFacts.tiles.streamed ? createStreamedOverlayGround(map, worldFacts.tiles, scenery) : null;
   const topdownView = createWorldView(sceneContent);
   topdown.addChild(topdownOverlay, topdownView.layer);
   const overlay = createScreenOverlay();
-  const minimap = createMinimap(map, scenery, isoWorld.tiles);
+  const minimap = createMinimap(map, scenery, worldFacts.tiles);
   // dev-only: remove ?minimap=on and the minimap from release.
   minimap.root.visible = params.get('minimap') === 'on';
   app.stage.addChild(isoWorld.root, topdown, overlay.root, minimap.root);
@@ -525,9 +528,9 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   // What the player just hit: blocked ground beside the horse, or (on a ledge) beside the player on the car.
   const obstacleHit = () => {
     const p = sim.state.players[0]!, car = carOf(p.placement.frame);
-    if (car) { const at = carToWorld(car, p.placement.x, p.placement.y); return isoWorld.obstacleAt(at.x, at.y, config.values.outside.scrape.glanceTiles + 0.5); }
+    if (car) { const at = carToWorld(car, p.placement.x, p.placement.y); return worldFacts.obstacleAt(at.x, at.y, config.values.outside.scrape.glanceTiles + 0.5); }
     const h = sim.state.world.horses[0]!;
-    return isoWorld.obstacleAt(h.x, h.y, HORSE_RADIUS + 0.25);
+    return worldFacts.obstacleAt(h.x, h.y, HORSE_RADIUS + 0.25);
   };
   let dayEndCause: 'died' | 'camp' | 'home' | 'dusk' | 'endDay' | 'nightfall' | 'life' = 'died';
   let campNight: Extract<SimEvent, { type: 'LootStashed' }> | null = null;
@@ -1108,7 +1111,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         for (const c of cars) {
           let t = byTrain.get(c.trainId);
           if (!t) { t = { id: c.trainId, points: [] }; byTrain.set(c.trainId, t); }
-          const z = iso ? 1 + isoWorld.groundZ(c.x, c.y) : 0;
+          const z = iso ? 1 + worldFacts.groundZ(c.x, c.y) : 0;
           (t.points as { x: number; y: number }[]).push(
             project(c.x + c.ux * c.halfLength, c.y + c.uy * c.halfLength, z),
             project(c.x - c.ux * c.halfLength, c.y - c.uy * c.halfLength, z));
@@ -1134,7 +1137,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
           if (!best) continue;
           const p = project(best.x, best.y, 1);
           const shutText = doorsShutText(t) ?? (t.lastTrain ? 'LAST TRAIN' : null);
-          const shutAt = shutText ? project(best.x, best.y, iso ? 4.2 + isoWorld.groundZ(best.x, best.y) : 0) : null;
+          const shutAt = shutText ? project(best.x, best.y, iso ? 4.2 + worldFacts.groundZ(best.x, best.y) : 0) : null;
           trains.push({ ...(shutText && shutAt ? { shut: { text: shutText, x: shutAt.x, y: shutAt.y - (iso ? 0 : 24) } } : {}), id: t.id, name: trainName(t.id), ...(sim.map.network && showNames ? { service: t.route ?? config.values.trains[t.type]?.route } : {}), sx: p.x, sy: p.y, distanceTiles: distanceToTrain(s, sim.map, config, t.id, horseState.x, horseState.y), committed: s.run?.trainId === t.id, candidate: candidate === t.id });
         }
       }
@@ -1146,7 +1149,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         const at = riderAlong ?? 0;
         const t = towns.find((q) => q.end !== 'start' && q.d + q.radiusTiles > at);
         if (t) {
-          const p = project(t.x, t.y, iso ? isoWorld.groundZ(t.x, t.y) : 0);
+          const p = project(t.x, t.y, iso ? worldFacts.groundZ(t.x, t.y) : 0);
           town = { name: t.name.toUpperCase(), sx: p.x, sy: p.y, distanceTiles: Math.hypot(t.x - ridden.x, t.y - ridden.y) };
         }
       }
@@ -1165,18 +1168,18 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
       const campAt = player.campedAt ?? (player.campHoldTicks > 0 && ridden ? { x: ridden.x, y: ridden.y } : null);
       let campDraw: { x: number; y: number; progress: number; scale: number; t: number } | null = null;
       if (campAt) {
-        const z = iso ? isoWorld.groundZ(campAt.x, campAt.y) : 0;
+        const z = iso ? worldFacts.groundZ(campAt.x, campAt.y) : 0;
         const a = project(campAt.x, campAt.y, z), b = project(campAt.x + 1, campAt.y, z);
         const scale = Math.max(6, Math.hypot(b.x - a.x, b.y - a.y));
         campDraw = { x: a.x + 2.2 * scale, y: a.y, progress: player.campedAt ? 1 : player.campHoldTicks / Math.max(1, campHold), scale, t: now / 1000 };
       }
       // Stretch signs near the rider: the name over the board.
       const signs: { text: string; sx: number; sy: number; colour?: number }[] = iso && hudCfg.stretchSigns ? stretchList.filter((st) => Math.hypot(st.sign.x - focusX, st.sign.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) < SIGN_LABEL_TILES)
-        .map((st) => { const p = project(st.sign.x, st.sign.y, SIGN_TOP_Z + 0.6 + isoWorld.groundZ(st.sign.x, st.sign.y)); return { text: st.name, sx: p.x, sy: p.y }; }) : [];
+        .map((st) => { const p = project(st.sign.x, st.sign.y, SIGN_TOP_Z + 0.6 + worldFacts.groundZ(st.sign.x, st.sign.y)); return { text: st.name, sx: p.x, sy: p.y }; }) : [];
       if (iso) {
         for (const sg of limitSigns) {
           if (Math.hypot(sg.x - focusX, sg.y - (ridden?.y ?? aboardAt?.y ?? cam.y)) >= SIGN_LABEL_TILES) continue;
-          const p = project(sg.x, sg.y, SIGN_TOP_Z + 0.9 + isoWorld.groundZ(sg.x, sg.y));
+          const p = project(sg.x, sg.y, SIGN_TOP_Z + 0.9 + worldFacts.groundZ(sg.x, sg.y));
           signs.push({ text: `${sg.name.toUpperCase()}\nTOWN LIMITS`, sx: p.x, sy: p.y, colour: TOWN_LIMITS_LABEL });
         }
       }
@@ -1184,7 +1187,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         camp: campDraw,
         width: W, height: H, signs,
         // The meter's anchor: the horse while riding, you aboard for the mount meter.
-        horse: ridden ? project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0)
+        horse: ridden ? project(ridden.x, ridden.y, iso ? 2.2 + worldFacts.groundZ(ridden.x, ridden.y) : 0)
           : meter && aboardAt ? project(aboardAt.x, aboardAt.y, iso ? 2.4 + playerZ : 0) : null,
         meter, check, toleranceTilesPerSec: b.speedToleranceTilesPerSec, showSpeed: phase === 'approach', trains, distanceCue,
         approach: approachCues, timeSec: now / 1000, approachStyle: approachCfg.edgeGlow,
@@ -1197,7 +1200,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         // Out on the train in town with the law aboard (town law): how long before they see you.
         townSeen: townSeenFor(config, s.run),
         lostLoot: lostLootTextOn && spilled && ridden && (now - spilled.at) / 1000 < lostLootSec
-          ? { ...project(ridden.x, ridden.y, iso ? 2.2 + isoWorld.groundZ(ridden.x, ridden.y) : 0), detail: spilled.detail, ageSec: (now - spilled.at) / 1000, sec: lostLootSec, ...(spilled.title ? { title: spilled.title } : {}) }
+          ? { ...project(ridden.x, ridden.y, iso ? 2.2 + worldFacts.groundZ(ridden.x, ridden.y) : 0), detail: spilled.detail, ageSec: (now - spilled.at) / 1000, sec: lostLootSec, ...(spilled.title ? { title: spilled.title } : {}) }
           : null,
       });
       if (minimap.root.visible) {

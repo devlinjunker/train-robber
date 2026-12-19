@@ -6,11 +6,11 @@
 import type { Container, Graphics } from 'pixi.js';
 import { cullSorted, LazyChunks, regionUnits, SortedCells, sortedAcross, type BuildBudget, type BuildSteps, type Chunk, type TileBox } from './cells';
 import { decodeZones, type MapDef } from '@train-robber/config';
-import type { MapTiles } from '../tiles';
+import type { MapTiles } from '../present/tiles';
 import { facesViewer, isoPoly, shade } from './draw';
 import { depthOf } from '../projection';
 import { hash, onEdge } from './terrain';
-import type { HeightField } from './height';
+import type { HeightField } from '../present/heightField';
 
 export const ROCK_COLOUR = 0x8b857a;
 /** Tallest boulder, in tiles: the strip culling margin. */

@@ -1,6 +1,6 @@
 // Readouts the view shows beside the horse, as pure functions of what the sim reports.
 import type { BoardingCheck } from '@train-robber/sim';
-import type { ObstacleKind } from './obstacle';
+import type { ObstacleKind } from './present/obstacle';
 
 /** The too fast / too slow / matched readout: the sim's verdict in range, the same reading by speed out of it. */
 export function speedLabel(check: BoardingCheck, tolerance: number): { text: string; colour: number } {

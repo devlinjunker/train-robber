@@ -3,7 +3,7 @@
 // view (V) draws it; the isometric view has its own overlay in iso/terrain.ts.
 import { Container, Graphics, Text } from 'pixi.js';
 import { CHUNK_TILES, SOLID_SCENERY, trackPieces, type MapDef, type SceneryDef, type Zone } from '@train-robber/config';
-import { mapTiles, type MapTiles, type TileBoxLike } from '../tiles';
+import { mapTiles, type MapTiles, type TileBoxLike } from '../present/tiles';
 
 /** Small white text in tile units. */
 function label(text: string, x: number, y: number): Text {
