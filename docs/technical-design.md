@@ -998,9 +998,13 @@ The alpha builds none of these features, but a small set of structural choices k
 **Do now**
 
 - The sim is logical 2D plus layers. A 3D renderer maps `(x, y, layer)` to a position in 3D space and uses the same events.
-- The renderer implements `Renderer` (`packages/client/src/render/types.ts`): it accepts a `RenderFrame`, maps pointer coordinates, exposes debug lines and disposes its listeners. The game client receives a `RendererFactory`; the host selects `createPixiRenderer`, while `PixiView` owns the canvas and frame timing. Pixi implementation files live under `packages/client/src/render/pixi/`; `pixi.js` imports stay fenced by depcruise.
+- The renderer implements `Renderer` (`packages/client/src/render/types.ts`): it accepts a `RenderFrame`, maps pointer coordinates, exposes debug lines and disposes its listeners. The game client receives a `RendererFactory`; the host selects `createPixiRenderer`, while `PixiView` owns the canvas and frame timing. Pixi implementation files live under `packages/client/src/render/pixi/`; dependency rules and tests keep renderer libraries out of the neutral client.
 - Aim commands are world-space directions, so camera rotation does not affect the sim. The input mapper asks the active renderer for `screenToWorld`.
 - Animation timing belongs to the renderer. The sim exposes an action state and the tick it started, and melee hit timing never depends on an animation frame.
+
+### Adding a second renderer
+
+Implement `Renderer` in a backend folder such as `packages/client/src/render/three/`, and provide its factory to `createGameClient` from the host. Pair that factory with a matching `RenderView` implementation that owns the backend's canvas and frame loop; the renderer factory receives that view and the same `RenderWorldSetup` as Pixi, then consumes the existing `RenderFrame`. Keep map facts, car layouts, event presentation and frame construction in `present/` unchanged. Implement `screenToWorld`, `screenDirToWorld`, pointer subscription, debug lines and disposal for the new backend, and add backend-specific tests. Do not import the other renderer's library or put backend-specific types in `render/types.ts`.
 
 **Deferred:** vertical movement, 3D collision, camera rotation and the occlusion problems that come with it, and 3D art.
 
