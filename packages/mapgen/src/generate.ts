@@ -290,6 +290,8 @@ export function generateLine(seed: string, given: MapGenSettings, opts: { whole?
   const version = `line${LINE_GENERATOR_VERSION}/${GENERATOR_VERSION}`;
   const source = { file: stretchesOn ? `line:${seed} stretches` : `line:${seed} ${theme} ${busyness >= 0 ? '+' : ''}${busyness}`, hash: hashString(`${version}/${seed}/${JSON.stringify(settings)}`).toString(16).padStart(8, '0') };
   const markers: Record<string, Vec> = { playerSpawn };
+  // With a yard, where the spawn would be without it: beside the track (the map checks' scripted rider starts there).
+  if (livery) markers.trackSpawn = west ? { x: mx(plan.playerSpawn.x), y: plan.playerSpawn.y } : plan.playerSpawn;
   // A marker for each town in a clearing (the end towns are off the map).
   for (const t of towns) if (!t.end) markers[t.id] = { x: t.x, y: t.y };
   const stretches = plan.stretchPlan ? lineStretches(plan, route.id, west) : undefined;

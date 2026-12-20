@@ -651,7 +651,7 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
       const half = lv.halfTiles;
       // The disc holds the corral (half + 1 each way) and the stable's ground behind it (-y).
       const ex = half + 1, ey = half + (LIVERY_STABLE_DEPTH + 1) / 2, R = Math.ceil(Math.sqrt(ex * ex + ey * ey));
-      const order = towns.filter((t) => t.radiusTiles > 0).sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y));
+      const order = towns.filter((t) => t.radiusTiles > 0).sort((a, b) => (a.x - near.x) * (a.x - near.x) + (a.y - near.y) * (a.y - near.y) - (b.x - near.x) * (b.x - near.x) - (b.y - near.y) * (b.y - near.y));
       for (const t of order) {
         const alongs: number[] = [];
         for (let a = t.radiusTiles + R + 6; a <= 200; a += 6) alongs.push(a);
@@ -681,13 +681,13 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
             const gate = ty > Math.abs(tx) ? 'y+' : tx >= 0 ? 'x+' : 'x-';
             const [gx, gy] = gate === 'y+' ? [0, 1] : gate === 'x+' ? [1, 0] : [-1, 0];
             const from = { x: x + gx * (half + 1), y: cy + gy * (half + 1) };
-            const fx = t.x - from.x, fy = t.y - from.y, fl = Math.hypot(fx, fy);
+            const fx = t.x - from.x, fy = t.y - from.y, fl = Math.sqrt(fx * fx + fy * fy);
             (t.roads ??= []).push([
               { x: r4(from.x), y: r4(from.y) },
               { x: r4(t.x - (fx / fl) * (t.radiusTiles - 2)), y: r4(t.y - (fy / fl) * (t.radiusTiles - 2)) },
             ]);
             p.livery = { x: r4(x), y: r4(cy), half, town: t.id, gate };
-            t.reachTiles = Math.max(t.reachTiles ?? t.radiusTiles, Math.hypot(x - t.x, y - t.y) + R);
+            t.reachTiles = Math.max(t.reachTiles ?? t.radiusTiles, Math.sqrt((x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)) + R);
             return;
           }
         }

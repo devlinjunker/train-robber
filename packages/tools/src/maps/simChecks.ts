@@ -96,7 +96,10 @@ export function lineRunProblems(map: MapDef, seed: string, seconds = 600, log?: 
   // before the 6-car default: the bot's simple robbing did not extract from a 6-car train on line-0
   // in 600 s. Collisions and train length have their own tests; this one checks a whole run can be played on the line.
   const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map', guardCatch: 'heat-only', collisionDamage: 'off' }, overrides: { trains: { 'mail-express': { carCount: 3 } } } });
-  const sim = createSim({ config, map, seed, playerIds: [1] });
+  // The scripted rider only rides straight at a train, so it starts beside the track rather than in
+  // the livery yard by a town (PR #112), where town buildings can stand between it and the line.
+  const start = map.markers.trackSpawn;
+  const sim = createSim({ config, map: start ? { ...map, markers: { ...map.markers, playerSpawn: start } } : map, seed, playerIds: [1] });
   const s = sim.state as GameState;
   const h = s.world.horses[0]!;
   const seen = new Set<string>();
