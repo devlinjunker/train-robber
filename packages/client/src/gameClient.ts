@@ -660,11 +660,14 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     // A replay still drains the keyboard so pressed game keys do not pile up.
     poll: () => {
       let snap = keyboard.poll();
+      // The livery yard (the sim's, by a town, or one round you for the steering test), laid out once
+      // from where the horse starts: its trough straight down or up the screen from it.
+      if (!steerTest && (opts.steeringTest || sim.map.livery)) {
+        steerTest = setUpSteeringTest(sim.state.world.horses[0]!, renderer.screenDirToWorld(0, 1, lastCamera, mode, 'screen'), horseCfg.steeringTest.troughTiles, sim.map.livery);
+      }
       if (replay) return [];
       // The livery steering test: riding keys wait until one of them answers it.
-      if (opts.steeringTest && !steerPick) {
-        const h = sim.state.world.horses[0]!;
-        steerTest ??= setUpSteeringTest(h, renderer.screenDirToWorld(0, 1, lastCamera, mode, 'screen'), horseCfg.steeringTest.troughTiles);
+      if (opts.steeringTest && steerTest && !steerPick) {
         const pick = classifySteering(snap.held, steerTest);
         if (pick) {
           steerPick = pick;
@@ -978,7 +981,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
       }
       // Aboard, the world view stays: the player's car is drawn open and they walk inside it.
       // The livery stays where you started for the session; its ring only while the test waits.
-      const livery = steerTest ? { ...steerTest.livery, ring: !steerPick } : null;
+      const livery = steerTest ? { ...steerTest.livery, ring: !!opts.steeringTest && !steerPick } : null;
       const world: RenderFrame['world'] = {
           livery,
           closedTrains,

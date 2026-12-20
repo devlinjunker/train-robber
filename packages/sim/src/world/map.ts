@@ -27,10 +27,15 @@ export interface SimMap {
   openLine?: { headwayTiles: number; headwaySpreadTiles?: number };
   /** Towns along an open line: where on which route (MapDef.towns). */
   towns?: readonly MapTown[];
+  /** The livery yard a new save starts in (MapDef.livery): view only, the sim just starts you there through playerSpawn. */
+  livery?: LiveryYard;
 }
 
 /** A town along an open line: where on which route; `end` marks the towns off the ends of the line (G6). */
 export interface MapTown { id: string; route: string; d: number; end?: 'start' | 'end' }
+
+/** The livery yard (MapDef.livery): a square corral along the world axes, its middle and half its side, beside town `town`. */
+export interface LiveryYard { x: number; y: number; half: number; town: string; gate: 'x+' | 'x-' | 'y+' }
 
 export interface MapTrain { type: string; route: string; d: number }
 
@@ -63,6 +68,8 @@ export interface WorldMap {
   openLine: { headwayTiles: number; headwaySpreadTiles?: number } | null;
   /** Town spots, sorted by distance along their route; empty on maps without towns. */
   towns: readonly MapTown[];
+  /** The livery yard a new save starts in, or null (MapDef.livery); playerSpawn is inside it. */
+  livery: LiveryYard | null;
 }
 
 /**
@@ -134,6 +141,7 @@ export function prepareMap(map: SimMap): WorldMap {
     trains: map.trains?.map((t) => ({ ...t })),
     playerSpawn: { ...map.markers.playerSpawn },
     openLine: map.openLine ? { ...map.openLine } : null,
+    livery: map.livery ? { ...map.livery } : null,
     towns: (map.towns ?? []).map(({ id, route, d, end }) => ({ id, route, d, ...(end ? { end } : {}) })).sort((a, b) => a.d - b.d),
   };
 }

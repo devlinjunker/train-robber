@@ -28,8 +28,9 @@ export const LINE_MAP_ID = 'line';
  * 4 (G10a): the line is cut into named stretches. 5: shorter stretches, fewer flats, denser timber,
  * and the stretch into each town is open flats (towns placed first). 6 (PR #92): towns get outskirts
  * (shacks, corrals, windmills, cemeteries, stock pens, hay and wagons on flat lots along the track), and town buildings are blocked ground.
+ * 7 (PR #112): a cleared livery yard beside the town nearest the spawn, and the spawn moves into it.
  */
-export const LINE_GENERATOR_VERSION = 6;
+export const LINE_GENERATOR_VERSION = 7;
 
 export interface GeneratedMap {
   /** On an open line, `terrain` builds any chunk of it on demand. */
@@ -279,7 +280,11 @@ export function generateLine(seed: string, given: MapGenSettings, opts: { whole?
   // Their buildings are solid ground (Devlin, PR #92), on the east line's tiles like everything else.
   if (l.towns.solidBuildings !== false) plan.townTiles = townBuildingTiles(eastTowns, cols, rows);
   const towns = west ? eastTowns.map((t) => mirrorTown(t, cols)) : eastTowns;
-  const playerSpawn = west ? { x: mx(plan.playerSpawn.x), y: plan.playerSpawn.y } : plan.playerSpawn;
+  // The livery yard, mirrored with the line; the spawn then sits in it, a quarter of the way in toward
+  // the top of the screen, so the steering test's trough (straight down the screen) is past its middle.
+  const livery = plan.livery ? { ...plan.livery, ...(west ? { x: mx(plan.livery.x), gate: plan.livery.gate === 'x+' ? 'x-' as const : plan.livery.gate === 'x-' ? 'x+' as const : plan.livery.gate } : {}) } : null;
+  const playerSpawn = livery ? { x: r4(Math.floor(livery.x - livery.half / 4) + 0.5), y: r4(Math.floor(livery.y - livery.half / 4) + 0.5) }
+    : west ? { x: mx(plan.playerSpawn.x), y: plan.playerSpawn.y } : plan.playerSpawn;
   const bridges = west ? plan.bridges.map((b) => ({ ...b, x: r4(cols - b.x - b.w) })) : plan.bridges;
   const settings = lineSettings(given);
   const version = `line${LINE_GENERATOR_VERSION}/${GENERATOR_VERSION}`;
@@ -293,7 +298,7 @@ export function generateLine(seed: string, given: MapGenSettings, opts: { whole?
   const parsed = MapDefSchema.parse({
     schemaVersion: 1, id: LINE_MAP_ID, source, size: { cols, rows },
     zoneLegend: [...ZONES], ...(built ? { zones: built.zones, elevation: built.elevation } : {}),
-    routes: [route], speedZones: [], towns, ...(stretches ? { stretches } : {}), markers,
+    routes: [route], speedZones: [], towns, ...(stretches ? { stretches } : {}), ...(livery ? { livery } : {}), markers,
     openLine: { headwayTiles: l.trainHeadwayTiles, ...(l.trainHeadwaySpreadTiles > 0 ? { headwaySpreadTiles: Math.min(l.trainHeadwaySpreadTiles, l.trainHeadwayTiles * 0.9) } : {}) },
     generated: { generator: LINE_MAP_ID, version, seed, settings, chunkTiles: CHUNK_TILES },
   });

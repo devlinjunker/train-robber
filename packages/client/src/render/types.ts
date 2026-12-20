@@ -17,7 +17,7 @@ export interface LiveryView {
   half: number;
   posts: readonly { x: number; y: number }[];
   rails: readonly { x0: number; y0: number; x1: number; y1: number }[];
-  buildings: readonly { kind: 'stable' | 'haystack'; x: number; y: number; ux: number; uy: number; halfLength: number; halfWidth: number; heightTiles: number }[];
+  buildings: readonly { kind: 'stable' | 'haystack' | 'shack' | 'wagon'; x: number; y: number; ux: number; uy: number; halfLength: number; halfWidth: number; heightTiles: number }[];
   hand: { x: number; y: number; fx: number; fy: number };
   trough: { x: number; y: number };
   /** Ring the trough: the test still waits for an answer. */

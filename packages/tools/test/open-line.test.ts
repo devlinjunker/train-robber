@@ -146,7 +146,7 @@ describe('open lines are deterministic', () => {
     const { map, scenery } = generateLine('pinned-line-1', settings);
     expect(sha(map)).toBe(PINNED.map);
     expect(sha(scenery)).toBe(PINNED.scenery);
-    expect(sha(map.zones)).toBe('1374c7bb2fe419e4');
+    expect(sha(map.zones)).toBe('3fb401e13e8a3f5d');
     expect(sha(map.stretches)).toBe('aec2e92262554d0f');
     expect(sha(map.routes)).toBe('69a90b6ca7b0618e');
   });
@@ -156,8 +156,9 @@ describe('open lines are deterministic', () => {
     // G6 (line generator 3) gave towns names, sizes, buildings and end towns, which moved it again;
     // G10a (4) added stretches, which move the tiles too. With stretches off the tiles, routes and
     // markers are still exactly the G3 ones. PR #92 (6) added outskirts lots and solid town
-    // buildings; with those off too it is still G3.
+    // buildings, and PR #112 (7) the livery yard; with those off too it is still G3.
     const off = resolveMapGen(defaults, { line: { stretches: { enabled: false }, towns: { solidBuildings: false, outskirts: { lots: [0, 0] } } } });
+    delete off.line.towns.livery;
     const { map, scenery } = generateLine('pinned-line-1', off);
     expect(map.stretches).toBeUndefined();
     expect(sha(map.zones)).toBe('9569c6973a0b3bb7');
@@ -172,7 +173,7 @@ describe('open lines are deterministic', () => {
 
 // The map pin also moves with the default train gap (900 ± 100 for town law, Devlin's PR #92 playtest): openLine is part of the map.
 // Line generator 6 (PR #92 round 2): outskirts and solid town buildings; round 3: more outskirts kinds and lots, gap 1,200 ± 100; round 4: roads, gap 1,400 ± 100.
-const PINNED = { map: '04b482d6bf1ca968', scenery: 'e91b70cc6b90a931' };
+const PINNED = { map: 'f4e5bfb9b07afe90', scenery: '43d1cea1908a493b' };
 
 describe('the line clock', () => {
   const { map } = generateLine('line-clock', settings);

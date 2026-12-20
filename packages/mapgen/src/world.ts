@@ -39,9 +39,16 @@ export interface TownSpot {
   lots?: { x: number; y: number; radius: number; along: number; side: 1 | -1 }[];
   /** Dirt roads (PR #92) from the outskirts lots in toward the town, each a line of points; ground within `ROAD_HALF` of them is cleared. */
   roads?: { x: number; y: number }[][];
-  /** How far from (x, y) anything of the town reaches: lots and roads included (skips far tiles fast). */
+  /** The livery yard a new save starts in (`towns.livery`), cleared like a lot: a disc of `radius` round (x, y). */
+  yard?: { x: number; y: number; radius: number };
+  /** How far from (x, y) anything of the town reaches: lots, roads and the yard included (skips far tiles fast). */
   reachTiles?: number;
 }
+
+/** The livery yard as the map gives it (MapDef.livery): the corral's middle and half its side, along the world axes. */
+export interface LiveryPlan { x: number; y: number; half: number; town: string; gate: 'x+' | 'x-' | 'y+' }
+/** Ground behind the corral (-y) cleared for its stable, tiles; the view puts the stable there. */
+export const LIVERY_STABLE_DEPTH = 7;
 
 /** Ground within this of a road is cleared flat and open (Devlin, PR #92): the road is drawn ~1.3 tiles to each side, so this leaves room to ride beside it, clear of rocks, trees and the first rise of a hill. */
 export const ROAD_HALF = 4;
@@ -117,6 +124,8 @@ export interface WorldPlan {
   /** Tiles forced open on the way from the spawn to the track. */
   spawnClear: ReadonlySet<number>;
   playerSpawn: Vec;
+  /** The livery yard by the town nearest the spawn, which then starts in it; null with `towns.livery` off or no room. */
+  livery: LiveryPlan | null;
   /** The line's stretches (G10a), or null on a loop or with stretches off. */
   stretchPlan: StretchPlan | null;
   /** Tiles under town buildings (y * cols + x), blocked ground: set once the towns are laid out (generate.ts). */
@@ -205,6 +214,7 @@ function townGap(towns: readonly TownSpot[], cx: number, cy: number): number {
     // Lots and roads only reach so far: past that the clearing's own distance is the nearest.
     if (t.reachTiles !== undefined && dc - t.reachTiles > best) continue;
     for (const l of t.lots ?? []) best = Math.min(best, Math.sqrt((cx - l.x) * (cx - l.x) + (cy - l.y) * (cy - l.y)) - l.radius);
+    if (t.yard) best = Math.min(best, Math.sqrt((cx - t.yard.x) * (cx - t.yard.x) + (cy - t.yard.y) * (cy - t.yard.y)) - t.yard.radius);
     for (const r of t.roads ?? []) for (let k = 1; k < r.length; k++) best = Math.min(best, segDist(cx, cy, r[k - 1]!, r[k]!) - ROAD_HALF);
   }
   return best;
@@ -329,7 +339,7 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
     fords: [], fordIndex: new CellIndex(STAMP_CELL),
     bridges: [], towns: [],
     puts: { x: [], y: [], minD: [] }, putIndex: new CellIndex(PUT_CELL),
-    spawnClear: new Set(), playerSpawn: { x: 0, y: 0 },
+    spawnClear: new Set(), playerSpawn: { x: 0, y: 0 }, livery: null,
     stretchPlan: !closed && o.stretches?.enabled ? planStretches(seed, o.stretches, xs, spacing, townSlots ?? []) : null,
     salts: {
       mud: salt('mud'), rocks: salt('rocks'), forest: salt('forest'), lakes: salt('lakes'), hills: salt('hills'), strips: salt('strips'),
@@ -474,6 +484,8 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
   // Town spots (open line only): a flat clearing beside the track, clear of rivers, with both lanes
   // open past it. Hills ramp down to the clearing and nothing grows in it.
   const towns = p.towns;
+  /** Set with the towns: put the livery yard by the town nearest a point (the spawn). */
+  let placeYard: ((near: Vec) => void) | null = null;
   if (o.towns) {
     const c = o.towns, r = rng(`${seed}/towns`);
     const reach = c.gapTiles + c.clearingRadiusTiles;
@@ -630,6 +642,57 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
         t.reachTiles = reach;
       }
     }
+    // The livery yard (Devlin, 2026-12-20: a larger yard, and spawn near a town): a cleared disc big
+    // enough for a square corral and the stable behind it, beside the town nearest the spawn. Past the
+    // town first (trains leaving it pass you with the next town far off), then before it; on the
+    // town's side of the track first. Clear of the clearing, the lots, the roads, the track and water.
+    const lv = c.livery;
+    if (lv) placeYard = (near: Vec) => {
+      const half = lv.halfTiles;
+      // The disc holds the corral (half + 1 each way) and the stable's ground behind it (-y).
+      const ex = half + 1, ey = half + (LIVERY_STABLE_DEPTH + 1) / 2, R = Math.ceil(Math.sqrt(ex * ex + ey * ey));
+      const order = towns.filter((t) => t.radiusTiles > 0).sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y));
+      for (const t of order) {
+        const alongs: number[] = [];
+        for (let a = t.radiusTiles + R + 6; a <= 200; a += 6) alongs.push(a);
+        for (let a = -(t.radiusTiles + R + 6); a >= -120; a -= 6) alongs.push(a);
+        for (const along of alongs) {
+          for (const side of [t.side, t.side === 1 ? -1 : 1] as const) {
+            const i = Math.round((t.d + along) / spacing);
+            if (i < 0 || i >= n || !inMap(i)) continue;
+            const tg = tangents[i]!, out = c.gapTiles + R + 2;
+            const x = xs[i]! - tg.y * out * side, y = ys[i]! + tg.x * out * side;
+            if (y < R + s.edgeTiles + 2 || y > rows - R - s.edgeTiles - 2 || x < R + 2 || x > cols - R - 2) continue;
+            if (towns.some((o) => (o.x - x) * (o.x - x) + (o.y - y) * (o.y - y) < (o.radiusTiles + R + 6) * (o.radiusTiles + R + 6))) continue;
+            if (towns.some((o) => (o.lots ?? []).some((l) => (l.x - x) * (l.x - x) + (l.y - y) * (l.y - y) < (l.radius + R + 4) * (l.radius + R + 4)))) continue;
+            if (towns.some((o) => (o.roads ?? []).some((r) => r.some((q, k) => k > 0 && segDist(x, y, r[k - 1]!, q) < R + ROAD_HALF + 1)))) continue;
+            let onTrack = false;
+            for (let j = Math.max(0, i - Math.ceil(80 / spacing)); j < Math.min(n, i + Math.ceil(80 / spacing)) && !onTrack; j++) {
+              if ((xs[j]! - x) * (xs[j]! - x) + (ys[j]! - y) * (ys[j]! - y) < (R + c.gapTiles) * (R + c.gapTiles)) onTrack = true;
+            }
+            if (onTrack || wetNear(x, y, R + 3)) continue;
+            t.yard = { x: r4(x), y: r4(y), radius: R };
+            // The corral's middle: the disc's, moved forward (+y) so the corral and the stable's ground
+            // behind it sit evenly in the disc. Its gate is in the side facing the town (never the back,
+            // where the stable is), and a road runs from the gate into town, so there is always a way
+            // out to the street and the track.
+            const cy = y + (LIVERY_STABLE_DEPTH - 1) / 2;
+            const tx = t.x - x, ty = t.y - cy;
+            const gate = ty > Math.abs(tx) ? 'y+' : tx >= 0 ? 'x+' : 'x-';
+            const [gx, gy] = gate === 'y+' ? [0, 1] : gate === 'x+' ? [1, 0] : [-1, 0];
+            const from = { x: x + gx * (half + 1), y: cy + gy * (half + 1) };
+            const fx = t.x - from.x, fy = t.y - from.y, fl = Math.hypot(fx, fy);
+            (t.roads ??= []).push([
+              { x: r4(from.x), y: r4(from.y) },
+              { x: r4(t.x - (fx / fl) * (t.radiusTiles - 2)), y: r4(t.y - (fy / fl) * (t.radiusTiles - 2)) },
+            ]);
+            p.livery = { x: r4(x), y: r4(cy), half, town: t.id, gate };
+            t.reachTiles = Math.max(t.reachTiles ?? t.radiusTiles, Math.hypot(x - t.x, y - t.y) + R);
+            return;
+          }
+        }
+      }
+    };
   }
 
   // Long mesas, stamped as shapes on top of the noise clumps: free-standing ridges, ridges that run
@@ -747,6 +810,8 @@ export function planWorld(seed: string, s: MapGenSettings, o: WorldOpts): WorldP
     x: r4(Math.floor(xs[spawn.i]! - tg.y * s.spawnDistanceTiles * spawn.side) + 0.5),
     y: r4(Math.floor(ys[spawn.i]! + tg.x * s.spawnDistanceTiles * spawn.side) + 0.5),
   };
+  // With a livery yard the player starts in it instead (generate.ts places the spawn in the corral).
+  placeYard?.(p.playerSpawn);
   return p;
 }
 

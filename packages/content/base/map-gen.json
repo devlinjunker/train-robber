@@ -47,6 +47,6 @@
       }
     },
     "towns": { "count": [1, 2], "along": [0.3, 0.9], "minGapTiles": 1200, "clearingRadiusTiles": 18, "gapTiles": 8, "sizeWeights": { "halt": 1, "village": 2, "town": 1 }, "endTowns": true,
-      "outskirts": { "lots": [5, 10], "alongTiles": [-80, 140], "outTiles": [0, 14], "lotRadiusTiles": 8, "farSideShare": 0.25 } }
+      "livery": { "halfTiles": 10 }, "outskirts": { "lots": [5, 10], "alongTiles": [-80, 140], "outTiles": [0, 14], "lotRadiusTiles": 8, "farSideShare": 0.25 } }
   }
 }

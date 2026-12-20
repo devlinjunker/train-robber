@@ -71,3 +71,16 @@ describe('livery layout', () => {
     for (const r of lv.rails) expect(Math.hypot(r.x1 - r.x0, r.y1 - r.y0)).toBeLessThanOrEqual(2.01);
   });
 });
+
+describe('livery layout in the map yard', () => {
+  it('uses the yard as given and puts the gate in the side it names', () => {
+    const yard = { x: 100, y: 60, half: 10, gate: 'x-' as const };
+    const t = setUpSteeringTest({ x: 97.5, y: 57.5, hx: 0, hy: -1 }, [Math.SQRT1_2, Math.SQRT1_2], 7, yard);
+    expect(t.livery.centre).toEqual({ x: 100, y: 60 });
+    expect(t.livery.half).toBe(10);
+    // No post in the middle of the -x side, and posts in the middle of the +x side.
+    const at = (x: number) => t.livery.posts.filter((p) => Math.abs(p.x - x) < 1e-9 && Math.abs(p.y - 60) < 1.4);
+    expect(at(90)).toHaveLength(0);
+    expect(at(110).length).toBeGreaterThan(0);
+  });
+});

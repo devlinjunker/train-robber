@@ -170,6 +170,8 @@ export function lineTowns(seed: string, spots: readonly TownSpot[], track: Track
     const { lots, roads, ...rest } = spot;
     const place = { ...rest };
     delete place.reachTiles;
+    // The livery yard goes on the map as MapDef.livery, not on the town.
+    delete place.yard;
     const r = rng(`${seed}/town/${spot.d}`);
     const size = townSize(r, s.sizeWeights);
     const i = Math.round(spot.d / route.spacing);
