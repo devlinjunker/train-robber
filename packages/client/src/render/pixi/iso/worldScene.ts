@@ -18,7 +18,7 @@ import { createHeightLayer } from './height';
 import { createWorldFacts, type WorldFacts } from '../../../present/worldFacts';
 import { createMud } from './mud';
 import { createDust } from './dust';
-import { drawTowns } from './towns';
+import { drawBuilding, drawTowns } from './towns';
 import { depthOf, isoX, isoY, TILE_H, TILE_W } from '../../../projection';
 import type { ActorPose } from '../../../interp';
 import { COMMITTED_COLOUR, flashOn, GOOD_COLOUR, HIT_COLOUR, PERFECT_COLOUR, SWITCH_CANDIDATE_COLOUR, SWITCH_FLASH_SEC } from '../../../cues';
@@ -43,6 +43,8 @@ const SHUT_DOOR_SHADE = 0.62, DOOR_BAR_COLOUR = 0x2a1d12;
 /** Slice length along a car, in tiles; each slice sorts on its own. */
 export const SLICE_TILES = 2;
 const PLAYER_COLOUR = 0x6bd3ff;
+/** The livery yard: worn corral dirt, fence posts and rails. */
+const LIVERY_DIRT = 0x9a7b50, LIVERY_POST = 0x5a4026, LIVERY_RAIL = 0x7a5a38;
 const GUARD_COLOUR = 0x2c3e66, GUARD_HAT_COLOUR = 0x1a1a22;
 /** Lawmen (town law): a long tan coat, a pale wide hat and a gold star, so they read apart from the train's guards. */
 /** A town platform's top, tiles (its building height in the town layout): where waiting lawmen stand. */
@@ -252,6 +254,17 @@ export function drawEye(g: Graphics, x: number, y: number, s = 1): void {
 }
 
 /** A guard: a dark uniform turned the way it faces, a hat with a brim toward its face, and its shadow. */
+/** The livery's stable hand: work shirt, dungarees and a wide straw hat. */
+function drawStableHand(g: Graphics, p: { x: number; y: number; fx: number; fy: number }): void {
+  const r = WALKER_RADIUS, at = (z0: number, z1: number, hl: number, hw: number, ahead = 0): Box => ({ x: p.x + p.fx * ahead, y: p.y + p.fy * ahead, ux: p.fx, uy: p.fy, halfLength: hl, halfWidth: hw, z0, z1 });
+  groundEllipse(g, p.x, p.y, r, 0).fill({ color: 0x000000, alpha: 0.3 });
+  drawBox(g, at(0, 0.8, r * 0.8, r * 0.8), 0x3f5a7a);
+  drawBox(g, at(0.8, 1.45, r, r * 0.9), 0xb8553a);
+  drawBox(g, at(1.45, 1.6, r * 0.6, r * 0.6), 0xd9a77a);
+  drawBox(g, at(1.6, 1.66, r + 0.3, r + 0.3), 0xe0c070);
+  drawBox(g, at(1.66, 1.85, r * 0.65, r * 0.65), 0xe0c070);
+}
+
 function drawGuard(g: Graphics, v: GuardView, carHeight: number): void {
   const z = v.standZ ?? figureZ(carHeight, v.roof, v.climb);
   if (v.climb == null) groundEllipse(g, v.x, v.y, WALKER_RADIUS, z).fill({ color: 0x000000, alpha: 0.3 });
@@ -696,14 +709,38 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         groundEllipse(floors, a.x, a.y, 0.45, 0.06).stroke({ width: 2, color: 0xffd060, alpha: a.atMouse ? 0.95 : 0.5 });
         groundEllipse(floors, a.x, a.y, 0.08, 0.06).fill({ color: 0xffd060, alpha: a.atMouse ? 0.95 : 0.5 });
       }
-      // The livery steering test's water trough: a plank box with water in it, and a ring to ride to.
-      if (input.trough) {
-        const t = input.trough, g = piece();
+      // The livery yard you start a first save in (steering test): a dirt corral with a rail fence, the
+      // stable behind it with hay, the trough and the stable hand. Each post, rail run and building is
+      // its own piece so the horse sorts in among them. View only: none of it stops the horse.
+      if (input.livery) {
+        const lv = input.livery, { x: cx, y: cy } = lv.centre, H = lv.half;
+        floors.poly(isoPoly([[cx - H, cy - H], [cx + H, cy - H], [cx + H, cy + H], [cx - H, cy + H]], 0.02)).fill({ color: LIVERY_DIRT, alpha: 0.55 });
+        for (const p of lv.posts) {
+          const g = piece();
+          drawBox(g, { x: p.x, y: p.y, ux: 1, uy: 0, halfLength: 0.1, halfWidth: 0.1, z0: 0, z1: 1.25 }, LIVERY_POST);
+          g.zIndex = depthOf(p.x, p.y);
+        }
+        for (const r of lv.rails) {
+          const g = piece(), len = Math.hypot(r.x1 - r.x0, r.y1 - r.y0) || 1;
+          const mx = (r.x0 + r.x1) / 2, my = (r.y0 + r.y1) / 2, ux = (r.x1 - r.x0) / len, uy = (r.y1 - r.y0) / len;
+          for (const [z0, z1] of [[0.45, 0.6], [0.9, 1.05]] as const) drawBox(g, { x: mx, y: my, ux, uy, halfLength: len / 2, halfWidth: 0.05, z0, z1 }, LIVERY_RAIL);
+          // Just behind the posts at its ends, so a post is drawn over the rail it holds.
+          g.zIndex = depthOf(mx, my) - 0.01;
+        }
+        for (const b of lv.buildings) {
+          const g = piece();
+          drawBuilding(g, b, lv.centre, 0);
+          g.zIndex = depthOf(b.x, b.y);
+        }
+        const t = lv.trough, g = piece();
         const box = (half: number, w: number, z: number) => isoPoly([[t.x - half, t.y - w], [t.x + half, t.y - w], [t.x + half, t.y + w], [t.x - half, t.y + w]], z);
         g.poly(box(0.9, 0.4, 0.45)).fill(0x7a5230).stroke({ width: 1.5, color: 0x3d2914 });
         g.poly(box(0.75, 0.28, 0.46)).fill(0x5fa8d8);
         g.zIndex = depthOf(t.x, t.y);
-        groundEllipse(floors, t.x, t.y, 1.6, 0.04).stroke({ width: 2, color: 0xfff1c0, alpha: 0.6 });
+        const h = piece();
+        drawStableHand(h, lv.hand);
+        h.zIndex = depthOf(lv.hand.x, lv.hand.y);
+        if (lv.ring) groundEllipse(floors, t.x, t.y, 1.6, 0.04).stroke({ width: 2, color: 0xfff1c0, alpha: 0.6 });
       }
       // A thrown rock: a ring spreading out where it landed.
       const rock = input.rock;

@@ -371,7 +371,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     return f ? sim.cars().find((c) => c.trainId === f.trainId && c.index === f.car) ?? null : null;
   };
   // The livery steering test: set up on the first poll, answered by the first telling keys.
-  let steerTest: SteeringTest | null = null, steerPick: SteeringPick | null = null, steerPickedAt = 0;
+  let steerTest: SteeringTest | null = null, steerPick: SteeringPick | null = null;
   const ctx: MapContext = {
     get steering() { return steerPick ?? sim.state.players[0]!.steering ?? horseCfg.steering; },
     // Aboard (a car frame) WASD walks; on the horse it rides. Extracting is aboard too.
@@ -667,7 +667,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         steerTest ??= setUpSteeringTest(h, renderer.screenDirToWorld(0, 1, lastCamera, mode, 'screen'), horseCfg.steeringTest.troughTiles);
         const pick = classifySteering(snap.held, steerTest);
         if (pick) {
-          steerPick = pick; steerPickedAt = performance.now();
+          steerPick = pick;
           queued.push({ type: 'setSteering', steering: pick });
           show(STABLE_HAND.done(pick), 'info', 6000);
           opts.steeringTest.onPick(pick);
@@ -977,9 +977,10 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         if (w) lawmenWaiting.set(w.town, Math.max(lawmenWaiting.get(w.town) ?? 0, w.waiting));
       }
       // Aboard, the world view stays: the player's car is drawn open and they walk inside it.
-      const trough = steerTest && (!steerPick || now - steerPickedAt < 8000) ? steerTest.trough : null;
+      // The livery stays where you started for the session; its ring only while the test waits.
+      const livery = steerTest ? { ...steerTest.livery, ring: !steerPick } : null;
       const world: RenderFrame['world'] = {
-          trough,
+          livery,
           closedTrains,
           loot: aboardCar ? lootLeft.filter((l) => l.car === aboardCar.index) : [], searching: searching?.loot ?? null, inReach: reachLoot?.id ?? null,
           cars, horse, riderless, stunned: horseState.stunTicks > 0, hitAge, stumbling, crouched, perfectAge, check, trainId: readTrain, rangeTiles: b.rangeTiles, timeSec: now / 1000, frameMs: host.elapsedMs,
