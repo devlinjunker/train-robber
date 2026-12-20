@@ -23,6 +23,11 @@ export const GameSchema = z.object({
     /** Event allowlist for the events log. */
     events: z.array(z.string()),
   }).strict(),
+  /** Starting in the livery yard by a town (generated lines, MapDef.livery; Devlin, 2026-12-20). */
+  livery: z.object({
+    /** At the start the line's timetable moves on until a train's engine is this far short of the yard's town, so one comes in soon after you set out. 0: the timetable starts as it would. */
+    trainBeforeTownTiles: z.number().min(0),
+  }).strict(),
   player: z.object({
     /** The player's running speed aboard a car (walking is half). */
     speedTilesPerSec: positive,
@@ -988,6 +993,17 @@ export const GameSchema = z.object({
       goKey: z.string().min(1),
       /** With repress `keep`: pressing a key twice within this long aims straight that way and makes it the key you ride with at once (0: off). */
       doubleTapSec: z.number().min(0),
+    }).strict(),
+    /**
+     * The livery steering test (Devlin, 2026-12-20): on a first visit with no steering in the URL, the
+     * horse waits facing up or down the screen with a water trough straight the other way; the first
+     * keys you press pick camera (the key toward the trough) or heading (A/D) steering, which is saved.
+     */
+    steeringTest: z.object({
+      /** Run the test on a first visit. */
+      enabled: z.boolean(),
+      /** How far the trough stands from the horse. */
+      troughTiles: positive,
     }).strict(),
     /** throttleModel variant group: what releasing W does. */
     throttleModel: z.enum(['hold', 'coast', 'cruise']),

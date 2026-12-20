@@ -16,6 +16,11 @@ export type Command =
    */
   | { type: 'steer'; x: number; y: number }
   /**
+   * This player's steering from now on, in place of `horse.steering` (the livery steering test picks
+   * it on a first visit). Logged like any command, so a replay switches at the same tick.
+   */
+  | { type: 'setSteering'; steering: Steering }
+  /**
    * E: commit to the train in range when idle (as `startRun` with no id). Aboard, E is held to
    * search a loot slot: the client sends `held: true` on press and `held: false` on release.
    */
@@ -594,6 +599,8 @@ export interface PlayerState {
   commitTimer: { trainId: string; ticks: number } | null;
   /** The train an in-place cancel or an extraction just left: only E commits to it until the rider leaves its commit range. */
   commitHold: string | null;
+  /** Steering chosen this session by `setSteering` (the livery steering test), in place of `horse.steering`. Absent until then. */
+  steering?: Steering;
   /** The train whose commit prompt Esc declined (Devlin, 2026-12-11): held like `commitHold`, and the prompt hides until you ride out of range. */
   commitDeclined?: string;
   /**
@@ -713,6 +720,8 @@ export interface SimConfig {
   hash: string;
   values: {
     sim: { tickRateHz: number };
+    /** Starting in the livery yard by a town (MapDef.livery): a train this far short of that town at the start; 0 leaves the timetable alone. */
+    livery?: { trainBeforeTownTiles: number };
     player: { speedTilesPerTick: number; crouch: { speedScale: number } };
     world: { mode: 'separate' | 'continuous' };
     /**

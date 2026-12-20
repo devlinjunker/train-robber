@@ -137,6 +137,13 @@ export const MapDefSchema = z.object({
     /** Where its sign stands beside the track, at its start. */
     sign: point,
   }).strict()).optional(),
+  /**
+   * The livery yard a new save starts in (generated lines with `towns.livery`): a square corral along
+   * the world axes, (x, y) its middle and `half` to each side, beside town `town`; playerSpawn is in
+   * it, and its gate is in side `gate` (a road runs from there into town). View only: the view draws
+   * the fence, stable, hay, stable hand and trough, none of it solid.
+   */
+  livery: z.object({ x: z.number(), y: z.number(), half: z.number().positive(), town: z.string(), gate: z.enum(['x+', 'x-', 'y+']) }).strict().optional(),
   /** The player starts mounted at playerSpawn; there is no separate horse spawn. */
   markers: z.object({ playerSpawn: point }).catchall(point),
   /**

@@ -11,6 +11,19 @@ import type { WorldFacts } from '../present/worldFacts';
 import type { Camera, KeyDiagonals } from '../projection';
 
 /** One displayed frame's timing, from the renderer's display loop. */
+/** The livery yard as the view draws it; world tiles. */
+export interface LiveryView {
+  centre: { x: number; y: number };
+  half: number;
+  posts: readonly { x: number; y: number }[];
+  rails: readonly { x0: number; y0: number; x1: number; y1: number }[];
+  buildings: readonly { kind: 'stable' | 'haystack' | 'shack' | 'wagon'; x: number; y: number; ux: number; uy: number; halfLength: number; halfWidth: number; heightTiles: number }[];
+  hand: { x: number; y: number; fx: number; fy: number };
+  trough: { x: number; y: number };
+  /** Ring the trough: the test still waits for an answer. */
+  ring: boolean;
+}
+
 export interface FrameTiming {
   /** Milliseconds since the last frame, as the display loop reports it for animation (Pixi's `deltaMS`). */
   deltaMs: number;
@@ -44,6 +57,11 @@ export interface WorldSceneInput {
   noise?: { x: number; y: number; r: number; running: boolean; roof?: boolean } | null;
   hatches?: readonly { x: number; y: number; ux: number; uy: number; open: boolean }[];
   aim?: { x: number; y: number; atMouse: boolean } | null;
+  /**
+   * The livery yard you start a first save in (the steering test): corral fence, stable, hay, the
+   * stable hand and the trough, with a ring at the trough while the test waits for an answer.
+   */
+  livery?: LiveryView | null;
   rock?: { x: number; y: number; age: number } | null;
   gap?: { trainId: string; index: number; x: number; y: number; distance: number } | null;
   view: { x0: number; y0: number; x1: number; y1: number };

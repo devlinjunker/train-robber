@@ -147,6 +147,12 @@ describe('steering', () => {
     expect([h.hx, h.hy]).toEqual([0, 1]);
   });
 
+  it('setSteering switches this player from heading to camera steering', () => {
+    const { run } = rider({ steering: 'heading' });
+    const h = run(1, { type: 'setSteering', steering: 'camera' }, { type: 'steer', x: 0, y: 127 });
+    expect([h.hx, h.hy]).toEqual([0, 1]);
+  });
+
   it('keeps the heading a unit vector over many turns', () => {
     const { run } = rider({ steering: 'heading' });
     const h = run(5000, { type: 'move', x: 127, y: -127 });

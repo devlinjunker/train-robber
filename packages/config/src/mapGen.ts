@@ -232,6 +232,12 @@ export const MapGenSchema = z.object({
        * may sit; `outTiles`: how far past the clearing's gap from the track; `farSideShare`: the share
        * on the other side of the track. Absent: no outskirts.
        */
+      /**
+       * The livery yard a new save starts in (Devlin, 2026-12-20): a cleared square corral, `halfTiles`
+       * from its middle to each side, with room for a stable behind it, beside the town nearest the
+       * line's spawn; the player starts in it. Absent: no yard, the spawn stays beside the track.
+       */
+      livery: z.object({ halfTiles: z.number().min(4).max(20) }).strict().optional(),
       /** Town buildings (all but the platform) are blocked ground you can run into (PR #92). false: view only, as G6 shipped. Absent: true. */
       solidBuildings: z.boolean().optional(),
       outskirts: z.object({

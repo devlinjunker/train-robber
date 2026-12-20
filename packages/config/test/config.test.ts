@@ -5,6 +5,7 @@ const base = {
   schemaVersion: 1,
   sim: { tickRateHz: 60 },
   logging: { hashEverySec: 1, events: [] },
+  livery: { trainBeforeTownTiles: 250 },
   player: { speedTilesPerSec: 8, crouch: { speedScale: 0.25 } },
   commit: { rangeTiles: 12, timerSec: 2, closeRangeTiles: 4, promptSwitch: true, switchTimerSec: 3, cancelInPlace: true, switchRangeTiles: 30, autoSwitch: false, autoSwitchMarginTiles: 4 },
   boarding: {
@@ -25,7 +26,7 @@ const base = {
   playtest: { quickRetry: true, quickRetryGapTiles: 60, debugHeatStep: 10, initialLifetimeEarned: null, edgeGuards: false, endDayKey: true, startAboard: false },
   horse: {
     maxSpeed: 14, accel: 8, brake: 12, dragTilesPerSec2: 4, cruiseTargetRateTilesPerSec2: 10,
-    slowZoneSpeedScale: 0.5, waterSpeedScale: 0.25, turnRateDegPerSec: 120, steering: 'screen', snap: { instant: true, turnDegPerSec: 720, diagonals: 'screen', release: 'stop', repress: 'keep', doubleTapSec: 0.3, goKey: 'ControlLeft' }, throttleModel: 'hold', runOffSec: 3,
+    slowZoneSpeedScale: 0.5, waterSpeedScale: 0.25, turnRateDegPerSec: 120, steering: 'screen', steeringTest: { enabled: false, troughTiles: 5 }, snap: { instant: true, turnDegPerSec: 720, diagonals: 'screen', release: 'stop', repress: 'keep', doubleTapSec: 0.3, goKey: 'ControlLeft' }, throttleModel: 'hold', runOffSec: 3,
     boost: { enabled: true, durationSec: 1.5, topSpeedScale: 1.4, cooldownSec: 6, accelTilesPerSec2: 20 },
     shy: { enabled: true, steer: true, turnTicks: 1, lookaheadSec: 0.25, minLookTiles: 1.5, safeSpeedTilesPerSec: 5, brakeTilesPerSec2: 25 },
   },

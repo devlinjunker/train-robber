@@ -37,7 +37,7 @@ function drawSorted(g: Graphics, parts: readonly [Box, number][]): void {
 }
 
 /** One building: its walls, then what makes it read as that kind (a false front, a steeple, a tank). */
-export function drawBuilding(g: Graphics, b: TownBuilding, town: Town, z: number): void {
+export function drawBuilding(g: Graphics, b: TownBuilding, town: Pick<Town, 'x' | 'y'>, z: number): void {
   const wall = WALLS[b.kind], h = b.heightTiles;
   // Which way the building faces: toward the street through the town's middle.
   const nx = -b.uy, ny = b.ux;

@@ -35,9 +35,10 @@ const content = loadContent({
 export interface Setup { config: ResolvedConfig; seed: string }
 
 // dev-only: dev flag ?preset=, ?v=, ?set=, ?wanted=, ?seed= (release loads one baked config).
-export function setupFromUrl(search = location.search): Setup {
+export function setupFromUrl(search = location.search, savedSteering: string | null = null): Setup {
   const q = new URLSearchParams(search);
-  const variants: Record<string, string> = {};
+  // The livery steering test's saved pick, unless the URL names a steering (below, ?v= wins).
+  const variants: Record<string, string> = savedSteering ? { steering: savedSteering } : {};
   for (const v of q.getAll('v')) {
     const [group, id] = v.split(':');
     if (group && id) variants[group] = id;

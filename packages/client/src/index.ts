@@ -13,3 +13,4 @@ export type { FrameTiming, RenderView } from './render/types';
 export { createPixiView } from './render/pixi/view';
 export { createPixiRenderer } from './render/pixi/renderer';
 export type { RenderFrame, Renderer, RendererFactory, RenderWorldSetup } from './render/types';
+export * from './steeringTest';

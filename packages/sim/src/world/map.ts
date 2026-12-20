@@ -27,22 +27,31 @@ export interface SimMap {
   openLine?: { headwayTiles: number; headwaySpreadTiles?: number };
   /** Towns along an open line: where on which route (MapDef.towns). */
   towns?: readonly MapTown[];
+  /** The livery yard a new save starts in (MapDef.livery): view only, the sim just starts you there through playerSpawn. */
+  livery?: LiveryYard;
 }
 
 /** A town along an open line: where on which route; `end` marks the towns off the ends of the line (G6). */
 export interface MapTown { id: string; route: string; d: number; end?: 'start' | 'end' }
 
+/** The livery yard (MapDef.livery): a square corral along the world axes, its middle and half its side, beside town `town`. */
+export interface LiveryYard { x: number; y: number; half: number; town: string; gate: 'x+' | 'x-' | 'y+' }
+
 export interface MapTrain { type: string; route: string; d: number }
 
+/** The livery yard's gate, tiles wide, in the middle of its `gate` side (the view leaves the same gap in the fence). */
+export const LIVERY_GATE_TILES = 3;
+
 /**
- * How a tile affects the horse. Slow ground (mud) and water slow it, water more; blocked ground
- * and deep water stop it, and only blocked ground hurts to run into.
+ * How a tile affects the horse. Slow ground (mud) and water slow it, water more; blocked ground,
+ * deep water and the livery yard's fence stop it, and only blocked ground hurts to run into
+ * (Devlin, 2026-12-20: the fence is a wall that doesn't hurt you).
  */
-export const Terrain = { Open: 0, Slow: 1, Blocked: 2, Water: 3, Deep: 4 } as const;
+export const Terrain = { Open: 0, Slow: 1, Blocked: 2, Water: 3, Deep: 4, Fence: 5 } as const;
 export type Terrain = (typeof Terrain)[keyof typeof Terrain];
 
 /** True for terrain nothing can move through. */
-export const isSolid = (t: Terrain): boolean => t === Terrain.Blocked || t === Terrain.Deep;
+export const isSolid = (t: Terrain): boolean => t === Terrain.Blocked || t === Terrain.Deep || t === Terrain.Fence;
 
 /** A map prepared for lookups. Built once per sim; never part of state. */
 export interface WorldMap {
@@ -63,6 +72,10 @@ export interface WorldMap {
   openLine: { headwayTiles: number; headwaySpreadTiles?: number } | null;
   /** Town spots, sorted by distance along their route; empty on maps without towns. */
   towns: readonly MapTown[];
+  /** The livery yard a new save starts in, or null (MapDef.livery); playerSpawn is inside it. */
+  livery: LiveryYard | null;
+  /** The yard's fence tiles (y * cols + x) and their bounding box: Terrain.Fence, over whatever ground is there. */
+  fence: { x0: number; y0: number; x1: number; y1: number; tiles: ReadonlySet<number> } | null;
 }
 
 /**
@@ -134,13 +147,37 @@ export function prepareMap(map: SimMap): WorldMap {
     trains: map.trains?.map((t) => ({ ...t })),
     playerSpawn: { ...map.markers.playerSpawn },
     openLine: map.openLine ? { ...map.openLine } : null,
+    livery: map.livery ? { ...map.livery } : null,
+    fence: map.livery ? fenceOf(map.livery, cols) : null,
     towns: (map.towns ?? []).map(({ id, route, d, end }) => ({ id, route, d, ...(end ? { end } : {}) })).sort((a, b) => a.d - b.d),
   };
+}
+
+/**
+ * The tiles under the livery yard's fence: every tile the square's sides pass through, but for the
+ * gate (`LIVERY_GATE_TILES` and half a tile either side, so the horse fits through) in the middle of
+ * its `gate` side.
+ */
+export function fenceOf(l: LiveryYard, cols: number): NonNullable<WorldMap['fence']> {
+  const tiles = new Set<number>();
+  const { x: cx, y: cy, half } = l;
+  const sides: [string, number, number, number, number][] = [
+    ['y-', cx - half, cy - half, 1, 0], ['x+', cx + half, cy - half, 0, 1], ['y+', cx + half, cy + half, -1, 0], ['x-', cx - half, cy + half, 0, -1],
+  ];
+  for (const [name, sx, sy, ux, uy] of sides) {
+    for (let a = 0; a <= 2 * half; a += 0.25) {
+      if (name === l.gate && Math.abs(a - half) < LIVERY_GATE_TILES / 2 + 0.5) continue;
+      tiles.add(Math.floor(sy + uy * a) * cols + Math.floor(sx + ux * a));
+    }
+  }
+  return { x0: Math.floor(cx - half), y0: Math.floor(cy - half), x1: Math.floor(cx + half), y1: Math.floor(cy + half), tiles };
 }
 
 /** Terrain of the tile containing (x, y); outside the map counts as blocked. */
 export function terrainAt(map: WorldMap, x: number, y: number): Terrain {
   const c = Math.floor(x), r = Math.floor(y);
   if (c < 0 || r < 0 || c >= map.cols || r >= map.rows) return Terrain.Blocked;
+  const f = map.fence;
+  if (f && c >= f.x0 && c <= f.x1 && r >= f.y0 && r <= f.y1 && f.tiles.has(r * map.cols + c)) return Terrain.Fence;
   return map.terrain ? map.terrain[r * map.cols + c] as Terrain : map.chunks!.at(c, r);
 }

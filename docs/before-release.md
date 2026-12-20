@@ -94,6 +94,7 @@ All of these go away in release with one switch: the release build ignores the q
 | #70 set pieces | experiment `line-set-pieces` | Dev flag |
 | #71 boarding plan | P drops a meet-here marker (real), Shift+P clears all markers | Keep P, **dev flag** Shift+P |
 | snap/camera steering | variants `steering:snap` and `steering:camera` (`?v=steering:camera`), `horse.snap.*` config (instant, turnDegPerSec, diagonals, release, repress, doubleTapSec, goKey), experiment `snap-steering` | **Options menu**: a steering picker (heading, screen, snap, camera) with its settings (Devlin, 2026-12-19) |
+| livery steering test | `?steeringTest=on` (run the test again over a saved pick) and `?steeringTest=off` (skip it); config `horse.steeringTest` | **Dev flag** for the URL option; the test itself is a real first-visit feature (moves into the hideout stable with step 10a) |
 | #99 renderer step 7 | splits the debug readout into game, view and renderer lines | Makes the readout easy to strip |
 
 ## The release build

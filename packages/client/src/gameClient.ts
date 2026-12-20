@@ -36,6 +36,7 @@ import { rendererOptions } from './clientOptions';
 
 export { FrameTimes } from './present/debug';
 import { createTicketPanel } from './poster';
+import { classifySteering, RIDING_KEYS, setUpSteeringTest, STABLE_HAND, type SteeringPick, type SteeringTest } from './steeringTest';
 
 export type ViewMode = 'iso' | 'topdown';
 
@@ -136,6 +137,11 @@ export interface GameClientOptions {
   replayControls?: string;
   /** The host's local leaderboard, best first, for the end-of-run summary. */
   bestRuns?(): readonly BestRun[];
+  /**
+   * Run the livery steering test (a first visit with no steering in the URL): riding waits until the
+   * first keys pick camera or heading steering, which goes to the sim as `setSteering` and to `onPick`.
+   */
+  steeringTest?: { onPick(pick: SteeringPick): void };
   /** Buttons shown with the debug overlay (`), e.g. Reset save. */
   debugActions?: readonly { label: string; run(): void }[];
   rendererFactory: RendererFactory;
@@ -364,8 +370,10 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     const f = parseCarFrame(frame);
     return f ? sim.cars().find((c) => c.trainId === f.trainId && c.index === f.car) ?? null : null;
   };
+  // The livery steering test: set up on the first poll, answered by the first telling keys.
+  let steerTest: SteeringTest | null = null, steerPick: SteeringPick | null = null;
   const ctx: MapContext = {
-    get steering() { return horseCfg.steering; },
+    get steering() { return steerPick ?? sim.state.players[0]!.steering ?? horseCfg.steering; },
     // Aboard (a car frame) WASD walks; on the horse it rides. Extracting is aboard too.
     get aboard() { return sim.state.players[0]!.placement.frame !== 'world'; },
     // The active view's projection says which way a key points in the world.
@@ -628,15 +636,16 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   let zoneSec = 0, bestZoneSec = 0;
   const routeText = map.routes.map((r) => `${r.id} ${r.length.toFixed(0)} tiles`).join(', ');
   const variantText = Object.entries(config.variants).map(([g, id]) => `${g}:${id}`).join(' ');
-  const TERRAIN_NAMES = { [Terrain.Open]: 'open', [Terrain.Slow]: 'slow', [Terrain.Blocked]: 'blocked', [Terrain.Water]: 'water', [Terrain.Deep]: 'deep' };
-  const controls = replay ? `replay  ·  ${opts.replayControls}  ·  Q/Z zoom  ·  V view  ·  O map  ·  M minimap  ·  B zones  ·  \` debug` : [
-    horseCfg.steering === 'screen' ? 'arrows steer, W/S throttle' : horseCfg.steering === 'camera' ? `arrows or WASD steer, ${horseCfg.snap.goKey.replace(/(Left|Right)$/, '').replace(/^Key/, '')} ride` : horseCfg.steering === 'snap' ? 'arrows or WASD: face and ride that way' : 'A/D steer, W/S throttle',
+  const TERRAIN_NAMES = { [Terrain.Open]: 'open', [Terrain.Slow]: 'slow', [Terrain.Blocked]: 'blocked', [Terrain.Water]: 'water', [Terrain.Deep]: 'deep', [Terrain.Fence]: 'fence' };
+  const controlsFor = (steering: string) => replay ? `replay  ·  ${opts.replayControls}  ·  Q/Z zoom  ·  V view  ·  O map  ·  M minimap  ·  B zones  ·  \` debug` : [
+    // While the livery steering test waits, the hint names no keys so it can't tip the answer.
+    steering === 'test' ? '' : steering === 'screen' ? 'arrows steer, W/S throttle' : steering === 'camera' ? `arrows or WASD steer, ${horseCfg.snap.goKey.replace(/(Left|Right)$/, '').replace(/^Key/, '')} ride` : steering === 'snap' ? 'arrows or WASD: face and ride that way' : 'A/D steer, W/S throttle',
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
     'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.verbs.throw.perRun > 0 ? ['Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), ...(config.values.bank.atCamp ? ['C hold on horse: make camp'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),
     ...(config.values.playtest.endDayKey ? ['K end day (debug, off a run)'] : []),
     'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics', 'J frame cap',
-  ].join('  ·  ');
+  ].filter(Boolean).join('  ·  ');
 
   /** What holding E on this loot will do. */
   const lootPrompt = (item: string, hidden: boolean): string => {
@@ -650,8 +659,26 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     releaseKeys: () => keyboard.release(),
     // A replay still drains the keyboard so pressed game keys do not pile up.
     poll: () => {
-      const snap = keyboard.poll();
+      let snap = keyboard.poll();
+      // The livery yard (the sim's, by a town, or one round you for the steering test), laid out once
+      // from where the horse starts: its trough straight down or up the screen from it.
+      if (!steerTest && (opts.steeringTest || sim.map.livery)) {
+        steerTest = setUpSteeringTest(sim.state.world.horses[0]!, renderer.screenDirToWorld(0, 1, lastCamera, mode, 'screen'), horseCfg.steeringTest.troughTiles, sim.map.livery);
+      }
       if (replay) return [];
+      // The livery steering test: riding keys wait until one of them answers it.
+      if (opts.steeringTest && steerTest && !steerPick) {
+        const pick = classifySteering(snap.held, steerTest);
+        if (pick) {
+          steerPick = pick;
+          queued.push({ type: 'setSteering', steering: pick });
+          show(STABLE_HAND.done(pick), 'info', 6000);
+          opts.steeringTest.onPick(pick);
+        } else {
+          show(STABLE_HAND.ask, 'info', 1000);
+          snap = { ...snap, held: new Set([...snap.held].filter((k) => !RIDING_KEYS.has(k))) };
+        }
+      }
       const out = [...queued, ...mapper.commands(snap, ctx)];
       queued = [];
       return out;
@@ -953,7 +980,10 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         if (w) lawmenWaiting.set(w.town, Math.max(lawmenWaiting.get(w.town) ?? 0, w.waiting));
       }
       // Aboard, the world view stays: the player's car is drawn open and they walk inside it.
+      // The livery stays where you started for the session; its ring only while the test waits.
+      const livery = steerTest ? { ...steerTest.livery, ring: !!opts.steeringTest && !steerPick } : null;
       const world: RenderFrame['world'] = {
+          livery,
           closedTrains,
           loot: aboardCar ? lootLeft.filter((l) => l.car === aboardCar.index) : [], searching: searching?.loot ?? null, inReach: reachLoot?.id ?? null,
           cars, horse, riderless, stunned: horseState.stunTicks > 0, hitAge, stumbling, crouched, perfectAge, check, trainId: readTrain, rangeTiles: b.rangeTiles, timeSec: now / 1000, frameMs: host.elapsedMs,
@@ -1261,7 +1291,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         commitAsk,
         notice: now < noticeUntil ? notice : '',
         noticeKind,
-        controls,
+        controls: controlsFor(opts.steeringTest && !steerPick ? 'test' : ctx.steering),
         sun: !dayClockOn(config) ? null : timelapseNow !== null ? timelapseView(lapse!.from, config.values.day.dawnHour, config.values.day.nightfallHour, timelapseNow)
           : sunView(dayClock(config, player), config.values.day.duskSec, !!s.run?.players[player.id]),
         eta: showTownEta ? townEta({

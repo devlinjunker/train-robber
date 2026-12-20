@@ -2,7 +2,7 @@ import { seedRng } from './rng';
 import { hashState } from './hash';
 import type { DayState, GameState, InputFrame, PersistentState, PlayerId, SimConfig, SimEvent, TickResult } from './types';
 import { prepareMap, type SimMap, type WorldMap } from './world/map';
-import { advanceTrains, allCarPoses, trainSpeedNow, spawnInitialTrains } from './world/trains';
+import { advanceTrains, allCarPoses, trainSpeedNow, spawnInitialTrains, startTrainByLivery } from './world/trains';
 import { ride } from './world/riding';
 import { couplingBoxes, type CarPose } from './world/cars';
 import { createWorldModel, walkAboard, type WorldModel } from './world/separate';
@@ -67,6 +67,7 @@ export function createSim(opts: SimOptions): Sim {
       placement: { frame: 'world', x: spawn.x, y: spawn.y, layer: 'ground' },
     })),
   };
+  startTrainByLivery(state, map, opts.config);
   spawnInitialTrains(state, map, opts.config);
   return wrap(state, opts.config, map);
 }
@@ -110,6 +111,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
           } else if (c.type === 'steer') {
             p.steer.x = quantize(c.x);
             p.steer.y = quantize(c.y);
+          } else if (c.type === 'setSteering') {
+            p.steering = c.steering;
           } else if (c.type === 'startRun') {
             startRun(ctx, p, c.trainId, 'startRun');
           } else if (c.type === 'interact') {
