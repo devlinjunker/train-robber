@@ -8,7 +8,7 @@ import { carCatalog, carSpacing, placeCars, trainLength, type CarPose } from './
 import { earnedThisLife, pickTrainCars, trainCarsSeed } from './generate';
 import type { MapTrain, WorldMap } from './map';
 import { junctionSystem } from './junctions';
-import { lineTrainAt, lineTrainsAtStart, lineTrainsSettingOut, lineTrainType } from './timetable';
+import { lineTrainAt, lineTrainDepartingFrom, lineTrainsAtStart, lineTrainsSettingOut, lineTrainType } from './timetable';
 import { wrapDistance, type TrackRoute } from './track';
 import { advanceAlongLine, speedPerTickAt } from './yard';
 
@@ -43,7 +43,7 @@ export function spawnTrain(state: GameState, map: WorldMap, config: SimConfig, t
 export function initialTrains(state: GameState, map: WorldMap, config: SimConfig): MapTrain[] {
   const mix = config.values.trainMix;
   const mail = config.values.trains[mix.mailTrain]!;
-  if (map.openLine) return lineSlots(state.seed, map, config);
+  if (map.openLine) return lineSlots(state, map, config);
   if (mix.mode === 'map') return map.trains ? map.trains.map((t) => ({ ...t })) : [{ type: mix.mailTrain, route: mail.route, d: 0 }];
   let slots: MapTrain[];
   if (map.trains) slots = map.trains.map((t) => ({ ...t }));
@@ -75,9 +75,30 @@ function lineRoute(map: WorldMap, config: SimConfig) {
  * On an open line, the timetable's trains already on the line at tick 0 (G6): train 0 half a
  * headway in, the others a seeded gap apart ahead of it, each of the type the timetable gives it.
  */
-function lineSlots(seed: string, map: WorldMap, config: SimConfig): MapTrain[] {
-  const route = lineRoute(map, config);
-  return lineTrainsAtStart(map, config, seed, route.length).map((k) => ({ type: lineTrainType(config, seed, k), route: route.id, d: lineTrainAt(map, config, seed, k, 0) }));
+function lineSlots(state: GameState, map: WorldMap, config: SimConfig): MapTrain[] {
+  const route = lineRoute(map, config), seed = state.seed, at = lineTime(state);
+  return lineTrainsAtStart(map, config, seed, route.length, at).map((k) => ({ type: lineTrainType(config, seed, k), route: route.id, d: lineTrainAt(map, config, seed, k, at) }));
+}
+
+/**
+ * Starting in the livery yard by a town (Devlin, 2026-12-20: a train should come into the town you
+ * start by, or just before it): move the line's timetable on, as a night does, until a train's engine
+ * is `livery.trainBeforeTownTiles` short of that town. Call before the first trains are placed.
+ */
+export function startTrainByLivery(state: GameState, map: WorldMap, config: SimConfig): void {
+  const lead = config.values.livery?.trainBeforeTownTiles ?? 0;
+  const town = map.livery && map.towns.find((t) => t.id === map.livery!.town);
+  if (!map.openLine || !town || !(lead > 0)) return;
+  const target = town.d - lead;
+  if (target <= 0) return;
+  // The train nearest behind that spot at tick 0 (higher numbers are further along the line).
+  let k = lineTrainDepartingFrom(map, config, state.seed, 0);
+  while (lineTrainAt(map, config, state.seed, k + 1, 0) <= target) k++;
+  // When it gets there: distance only grows with time, so halve the wait down to a tick.
+  let lo = 0, hi = 1;
+  while (lineTrainAt(map, config, state.seed, k, hi) < target) hi *= 2;
+  while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (lineTrainAt(map, config, state.seed, k, mid) < target) lo = mid; else hi = mid; }
+  state.world.lineSkipTicks = (state.world.lineSkipTicks ?? 0) + hi;
 }
 
 /** At load: the trains `initialTrains` lists. */

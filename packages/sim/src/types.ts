@@ -720,6 +720,8 @@ export interface SimConfig {
   hash: string;
   values: {
     sim: { tickRateHz: number };
+    /** Starting in the livery yard by a town (MapDef.livery): a train this far short of that town at the start; 0 leaves the timetable alone. */
+    livery?: { trainBeforeTownTiles: number };
     player: { speedTilesPerTick: number; crouch: { speedScale: number } };
     world: { mode: 'separate' | 'continuous' };
     /**

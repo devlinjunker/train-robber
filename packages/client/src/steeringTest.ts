@@ -5,6 +5,8 @@
 // round means heading steering (neck reining). W and the side arrows tell nothing, so they wait.
 // Client-only: the pick reaches the sim as a logged `setSteering` command.
 
+import { LIVERY_GATE_TILES } from '@train-robber/sim';
+
 /** The two steering schemes the corral chooses between. */
 export type SteeringPick = 'heading' | 'camera';
 
@@ -44,7 +46,7 @@ export interface LiveryYardAt { x: number; y: number; half: number; gate?: 'x+' 
 /** Room left round the horse and the trough inside the fence, tiles. */
 const CORRAL_MARGIN = 3;
 /** Fence posts at most this far apart, tiles; the gate is this wide. */
-const POST_GAP = 2, GATE_WIDTH = 3;
+const POST_GAP = 2, GATE_WIDTH = LIVERY_GATE_TILES;
 
 /**
  * Lay out the livery round the horse and the trough: a square corral along the world axes (the map's

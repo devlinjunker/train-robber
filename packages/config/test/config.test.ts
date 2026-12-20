@@ -5,6 +5,7 @@ const base = {
   schemaVersion: 1,
   sim: { tickRateHz: 60 },
   logging: { hashEverySec: 1, events: [] },
+  livery: { trainBeforeTownTiles: 250 },
   player: { speedTilesPerSec: 8, crouch: { speedScale: 0.25 } },
   commit: { rangeTiles: 12, timerSec: 2, closeRangeTiles: 4, promptSwitch: true, switchTimerSec: 3, cancelInPlace: true, switchRangeTiles: 30, autoSwitch: false, autoSwitchMarginTiles: 4 },
   boarding: {

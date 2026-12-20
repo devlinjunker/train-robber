@@ -95,7 +95,7 @@ export function lineRunProblems(map: MapDef, seed: string, seconds = 600, log?: 
   // its own train on a curve until it dies (line-0 since G6 moved the trains). 3-car trains, as
   // before the 6-car default: the bot's simple robbing did not extract from a 6-car train on line-0
   // in 600 s. Collisions and train length have their own tests; this one checks a whole run can be played on the line.
-  const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map', guardCatch: 'heat-only', collisionDamage: 'off' }, overrides: { trains: { 'mail-express': { carCount: 3 } } } });
+  const config = loadConfig({ preset: 'alpha-default', variants: { trainMix: 'map', guardCatch: 'heat-only', collisionDamage: 'off' }, overrides: { trains: { 'mail-express': { carCount: 3 } }, livery: { trainBeforeTownTiles: 0 } } });
   // The scripted rider only rides straight at a train, so it starts beside the track rather than in
   // the livery yard by a town (PR #112), where town buildings can stand between it and the line.
   const start = map.markers.trackSpawn;

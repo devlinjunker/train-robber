@@ -23,6 +23,11 @@ export const GameSchema = z.object({
     /** Event allowlist for the events log. */
     events: z.array(z.string()),
   }).strict(),
+  /** Starting in the livery yard by a town (generated lines, MapDef.livery; Devlin, 2026-12-20). */
+  livery: z.object({
+    /** At the start the line's timetable moves on until a train's engine is this far short of the yard's town, so one comes in soon after you set out. 0: the timetable starts as it would. */
+    trainBeforeTownTiles: z.number().min(0),
+  }).strict(),
   player: z.object({
     /** The player's running speed aboard a car (walking is half). */
     speedTilesPerSec: positive,

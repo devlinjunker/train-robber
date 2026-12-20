@@ -115,7 +115,8 @@ function passes(map: MapDef, seed: string, config: ReturnType<typeof loadConfig>
 }
 
 describe('seeded timetables', () => {
-  const config = loadConfig({ preset: 'alpha-default' });
+  // The livery train (PR #112) moves the timetable on at the start; these compare against tick 0.
+  const config = loadConfig({ preset: 'alpha-default', overrides: { livery: { trainBeforeTownTiles: 0 } } });
   const seed = 'timetable-1';
   const { map } = lazyLine(seed);
 
@@ -175,7 +176,7 @@ describe('seeded timetables', () => {
     const gaps = departs.slice(1).map((d, j) => Math.round(d - departs[j]!));
     expect(new Set(gaps).size).toBeGreaterThan(20);
     expect(lineMinGap(map, config)).toBeGreaterThan(0);
-    const off = loadConfig({ preset: 'alpha-default', overrides: { townLaw: { quietAfterSec: 0 } } });
+    const off = loadConfig({ preset: 'alpha-default', overrides: { townLaw: { quietAfterSec: 0 }, livery: { trainBeforeTownTiles: 0 } } });
     expect(lineMinGap(map, off)).toBe(0);
     expect(lineDepartTick(map, off, seed, 3)).toBeCloseTo(-lineStartOffset(map, seed, 3) / v, 9);
   });

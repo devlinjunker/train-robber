@@ -636,7 +636,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   let zoneSec = 0, bestZoneSec = 0;
   const routeText = map.routes.map((r) => `${r.id} ${r.length.toFixed(0)} tiles`).join(', ');
   const variantText = Object.entries(config.variants).map(([g, id]) => `${g}:${id}`).join(' ');
-  const TERRAIN_NAMES = { [Terrain.Open]: 'open', [Terrain.Slow]: 'slow', [Terrain.Blocked]: 'blocked', [Terrain.Water]: 'water', [Terrain.Deep]: 'deep' };
+  const TERRAIN_NAMES = { [Terrain.Open]: 'open', [Terrain.Slow]: 'slow', [Terrain.Blocked]: 'blocked', [Terrain.Water]: 'water', [Terrain.Deep]: 'deep', [Terrain.Fence]: 'fence' };
   const controlsFor = (steering: string) => replay ? `replay  ·  ${opts.replayControls}  ·  Q/Z zoom  ·  V view  ·  O map  ·  M minimap  ·  B zones  ·  \` debug` : [
     // While the livery steering test waits, the hint names no keys so it can't tip the answer.
     steering === 'test' ? '' : steering === 'screen' ? 'arrows steer, W/S throttle' : steering === 'camera' ? `arrows or WASD steer, ${horseCfg.snap.goKey.replace(/(Left|Right)$/, '').replace(/^Key/, '')} ride` : steering === 'snap' ? 'arrows or WASD: face and ride that way' : 'A/D steer, W/S throttle',
