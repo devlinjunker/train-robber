@@ -696,6 +696,15 @@ export function createWorldScene(map: MapDef, content: SceneContent, scenery: Sc
         groundEllipse(floors, a.x, a.y, 0.45, 0.06).stroke({ width: 2, color: 0xffd060, alpha: a.atMouse ? 0.95 : 0.5 });
         groundEllipse(floors, a.x, a.y, 0.08, 0.06).fill({ color: 0xffd060, alpha: a.atMouse ? 0.95 : 0.5 });
       }
+      // The livery steering test's water trough: a plank box with water in it, and a ring to ride to.
+      if (input.trough) {
+        const t = input.trough, g = piece();
+        const box = (half: number, w: number, z: number) => isoPoly([[t.x - half, t.y - w], [t.x + half, t.y - w], [t.x + half, t.y + w], [t.x - half, t.y + w]], z);
+        g.poly(box(0.9, 0.4, 0.45)).fill(0x7a5230).stroke({ width: 1.5, color: 0x3d2914 });
+        g.poly(box(0.75, 0.28, 0.46)).fill(0x5fa8d8);
+        g.zIndex = depthOf(t.x, t.y);
+        groundEllipse(floors, t.x, t.y, 1.6, 0.04).stroke({ width: 2, color: 0xfff1c0, alpha: 0.6 });
+      }
       // A thrown rock: a ring spreading out where it landed.
       const rock = input.rock;
       if (rock && rock.age < 1.2) {

@@ -1,3 +1,4 @@
+import { forgetSteering, runsSteeringTest, savedSteering, saveSteering } from './steeringChoice';
 import { createCarScene, createGameClient, createPixiRenderer, createPixiView, createPosterPanel, fullName } from '@train-robber/client';
 import { commandLogWriter, createSim, eventLogWriter, mapHash, type LogKind, type RunHeader, type SimEvent } from '@train-robber/sim';
 import { GAME_VERSION } from './version';
@@ -48,7 +49,7 @@ async function resetSaveFromUrl(store: LocalStorageStore): Promise<boolean> {
   if (q.get('resetSave') !== '1') return false;
   q.delete('resetSave');
   history.replaceState(null, '', `${location.pathname}${q.size ? `?${q}` : ''}${location.hash}`);
-  if (!confirm('Reset save? This sets wanted level, bank and lifetime earned back to 0, clears the local leaderboard and the poster wall, and starts a new outlaw.')) return false;
+  if (!confirm('Reset save? This sets wanted level, bank and lifetime earned back to 0, clears the local leaderboard and the poster wall, forgets your steering, and starts a new outlaw.')) return false;
   await store.reset();
   return true;
 }
@@ -70,7 +71,7 @@ async function boot() {
   const tag = experimentTag();
   let setup: ReturnType<typeof setupFromUrl>;
   try {
-    setup = setupFromUrl();
+    setup = setupFromUrl(location.search, new URLSearchParams(location.search).get('steeringTest') === 'on' ? null : savedSteering());
   } catch (e) {
     // A typo in ?preset=, ?v= or ?set= names the bad value on screen instead of a blank page.
     view.showFatal(`Bad setup in the URL: ${(e as Error).message}`);
@@ -188,15 +189,19 @@ async function boot() {
 
   // The client draws the sim and turns keys into commands; this loop only steps the sim at a fixed rate.
   const resetSave = () => {
-    if (!confirm('Reset save? This sets wanted level, bank and lifetime earned back to 0, clears the local leaderboard and the poster wall, and starts a new outlaw. The page reloads.')) return;
+    if (!confirm('Reset save? This sets wanted level, bank and lifetime earned back to 0, clears the local leaderboard and the poster wall, forgets your steering, and starts a new outlaw. The page reloads.')) return;
     // Nothing more is saved from this page: the reload starts from the empty save.
     saving = false;
+    // A reset save is a new player too: the livery steering test runs again.
+    forgetSteering();
     void store.reset().then(() => location.reload());
   };
   const client = createGameClient(view, {
     rendererFactory: createPixiRenderer,
     sim, map, scenery, config, onExportLogs: exportLogs, onAddNote: addNote,
     bestRuns: () => save.leaderboard, debugActions: [{ label: 'Reset save', run: resetSave }],
+    // The livery steering test on a first visit; its pick is kept for later visits.
+    ...(runsSteeringTest(location.search, config.values.horse.steeringTest.enabled, savedSteering()) ? { steeringTest: { onPick: saveSteering } } : {}),
   });
   if (loaded.problem) {
     client.notify(`Your save ${loaded.problem === 'newer' ? 'is from a newer version of the game' : 'could not be read'}: it was backed up (${loaded.backupKey}) and reset`, 'bad', 8000);

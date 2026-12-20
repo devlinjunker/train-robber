@@ -223,8 +223,8 @@ export function ride(
     const stunned = h.stunTicks > 0;
     if (stunned) h.stunTicks -= 1;
     else if (intent) steerToward(h, intent.tx - h.x, intent.ty - h.y, cfg.turnRateCosPerTick, cfg.turnRateSinPerTick);
-    else if (cfg.steering === 'heading') steerHeading(h, axis(p.move.x), cfg.turnRateCosPerTick, cfg.turnRateSinPerTick);
-    else if (cfg.steering === 'snap' || cfg.steering === 'camera') steerSnap(h, p.steer.x, p.steer.y, cfg.snap);
+    else if ((p.steering ?? cfg.steering) === 'heading') steerHeading(h, axis(p.move.x), cfg.turnRateCosPerTick, cfg.turnRateSinPerTick);
+    else if ((p.steering ?? cfg.steering) === 'snap' || (p.steering ?? cfg.steering) === 'camera') steerSnap(h, p.steer.x, p.steer.y, cfg.snap);
     else steerToward(h, p.steer.x, p.steer.y, cfg.turnRateCosPerTick, cfg.turnRateSinPerTick);
 
     // A boost (handlingModel arcade-boost) raises the top speed and pushes toward it; its

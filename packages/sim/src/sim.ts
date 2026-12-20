@@ -110,6 +110,8 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
           } else if (c.type === 'steer') {
             p.steer.x = quantize(c.x);
             p.steer.y = quantize(c.y);
+          } else if (c.type === 'setSteering') {
+            p.steering = c.steering;
           } else if (c.type === 'startRun') {
             startRun(ctx, p, c.trainId, 'startRun');
           } else if (c.type === 'interact') {

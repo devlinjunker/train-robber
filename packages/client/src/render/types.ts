@@ -44,6 +44,8 @@ export interface WorldSceneInput {
   noise?: { x: number; y: number; r: number; running: boolean; roof?: boolean } | null;
   hatches?: readonly { x: number; y: number; ux: number; uy: number; open: boolean }[];
   aim?: { x: number; y: number; atMouse: boolean } | null;
+  /** The livery steering test's water trough, while it waits for an answer and a few seconds after. */
+  trough?: { x: number; y: number } | null;
   rock?: { x: number; y: number; age: number } | null;
   gap?: { trainId: string; index: number; x: number; y: number; distance: number } | null;
   view: { x0: number; y0: number; x1: number; y1: number };

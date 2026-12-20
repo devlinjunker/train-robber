@@ -989,6 +989,17 @@ export const GameSchema = z.object({
       /** With repress `keep`: pressing a key twice within this long aims straight that way and makes it the key you ride with at once (0: off). */
       doubleTapSec: z.number().min(0),
     }).strict(),
+    /**
+     * The livery steering test (Devlin, 2026-12-20): on a first visit with no steering in the URL, the
+     * horse waits facing up or down the screen with a water trough straight the other way; the first
+     * keys you press pick camera (the key toward the trough) or heading (A/D) steering, which is saved.
+     */
+    steeringTest: z.object({
+      /** Run the test on a first visit. */
+      enabled: z.boolean(),
+      /** How far the trough stands from the horse. */
+      troughTiles: positive,
+    }).strict(),
     /** throttleModel variant group: what releasing W does. */
     throttleModel: z.enum(['hold', 'coast', 'cruise']),
     /** After boarding, the riderless horse runs off for this long and then leaves the world (U4). */
