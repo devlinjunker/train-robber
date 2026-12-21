@@ -6,7 +6,7 @@ import type { Command, Steering } from '@train-robber/sim';
 /** One-shot actions, queued on key press. Game actions go to the sim; view actions stay in the client. */
 /** 1 to 9 drop that item from the open inventory (I). */
 export type SlotAction = `slot${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
-export type GameAction = 'commit' | 'jump' | 'cancel' | 'retry' | 'switch' | 'drop' | 'heat' | 'alarm' | 'endDay' | 'boost' | 'crouch' | 'cashOut' | SlotAction;
+export type GameAction = 'commit' | 'jump' | 'cancel' | 'retry' | 'switch' | 'drop' | 'heat' | 'alarm' | 'endDay' | 'boost' | 'crouch' | 'cashOut' | 'reload' | SlotAction;
 export type ViewAction = 'zoomIn' | 'zoomOut' | 'toggleView' | 'toggleMapOverlay' | 'toggleZones' | 'toggleDebug' | 'toggleMinimap' | 'toggleInventory' | 'exportLogs' | 'addNote' | 'toggleMute' | 'cycleGraphics' | 'toggleFrameCap' | 'tickets';
 export type Action = GameAction | ViewAction;
 
@@ -31,10 +31,12 @@ export const BINDINGS: Readonly<Record<string, Action>> = {
   KeyT: 'tickets',
   // I shows what you carry; with it open, 1 to 9 drop that item.
   KeyI: 'toggleInventory',
+  // Y aboard reloads the combat test's revolver early (T or a click fires it: see gameClient).
+  KeyY: 'reload',
   ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`Digit${i + 1}`, `slot${i + 1}` as SlotAction])),
 };
 const SLOT_ACTIONS = Array.from({ length: 9 }, (_, i) => `slot${i + 1}` as SlotAction);
-const GAME_ACTIONS = new Set<Action>(['commit', 'jump', 'cancel', 'retry', 'switch', 'drop', 'heat', 'alarm', 'endDay', 'boost', 'crouch', 'cashOut', ...SLOT_ACTIONS]);
+const GAME_ACTIONS = new Set<Action>(['commit', 'jump', 'cancel', 'retry', 'switch', 'drop', 'heat', 'alarm', 'endDay', 'boost', 'crouch', 'cashOut', 'reload', ...SLOT_ACTIONS]);
 
 /** The action a key press means; Shift+H is the alarm debug key. */
 export function actionFor(code: string, shift: boolean): Action | undefined {
@@ -230,6 +232,7 @@ export class InputMapper {
         if (ctx.inventoryOpen() && slot < ctx.carriedCount()) out.push({ type: 'drop', slot });
       }
       else if (a === 'retry') out.push({ type: 'quickRetry' });
+      else if (a === 'reload') { if (ctx.aboard) out.push({ type: 'reload' }); }
     }
     return out;
   }

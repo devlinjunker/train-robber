@@ -14,7 +14,7 @@
 // cars, so a guard can chase through them and see along a corridor that does not pass a door.
 import { nextInt, type StreamName } from '../rng';
 import { runWantedLevel } from '../rules/outcome';
-import type { CarEnd, GameState, GuardAwareness, GuardState, PlayerState, SearchSpot, SimConfig, SimEvent, TrainState } from '../types';
+import type { CarEnd, GameState, GuardAwareness, GuardState, PlayerState, SearchSpot, ShotHeardFar, SimConfig, SimEvent, TrainState } from '../types';
 import { carCatalog, carTemplate, type CarCatalog } from './cars';
 import { curvePull } from './curve';
 import { parseCarFrame } from './frames';
@@ -961,7 +961,7 @@ export function alertGuardsToFall(ctx: GuardCtx, p: PlayerState): void {
   // Just outside the car body on the side they went over: the ledge there.
   const y = p.placement.y < rows / 2 ? -0.05 : rows + 0.05;
   for (const g of run.guards) {
-    if (g.state === 'alert' || Math.abs(g.car - at.car) > fa.cars) continue;
+    if (g.down || g.state === 'alert' || Math.abs(g.car - at.car) > fa.cars) continue;
     if (g.state === 'unaware') setState(ctx, g, 'suspicious', 'noise');
     g.lastKnown = { car: at.car, x: at.x, y, roof: false };
     g.calmTicks = -fa.checkTicks;
@@ -979,7 +979,7 @@ export function hearDistraction(ctx: GuardCtx, grid: TrainGrid, lx: number, y: n
   const at = fromTrain(grid, lx);
   let heard = 0;
   for (const g of run.guards) {
-    if (g.state === 'alert' || g.roof || g.climb || g.jump) continue;
+    if (g.down || g.state === 'alert' || g.roof || g.climb || g.jump) continue;
     const gx = toTrain(grid, g.car, g.x);
     if ((gx - lx) ** 2 + (g.y - y) ** 2 > radius * radius) continue;
     if (g.state === 'unaware') setState(ctx, g, 'suspicious', 'noise');
@@ -1003,7 +1003,7 @@ export function alertGuardsToLanding(ctx: GuardCtx, car: number, x: number, y: n
   const run = ctx.state.run;
   if (!fa.enabled || !fa.landedCar || !run) return;
   for (const g of run.guards) {
-    if (g.state === 'alert' || g.car !== car) continue;
+    if (g.down || g.state === 'alert' || g.car !== car) continue;
     if (g.state === 'unaware') setState(ctx, g, 'suspicious', 'noise');
     g.lastKnown = { car, x, y, roof: false };
     g.calmTicks = -fa.checkTicks;
@@ -1021,13 +1021,48 @@ export function lawmenSeeOutside(ctx: GuardCtx, town: string, car: number, x: nu
   if (!run) return 0;
   let n = 0;
   for (const g of run.guards) {
-    if (g.law !== town) continue;
+    if (g.law !== town || g.down) continue;
     if (g.state !== 'alert') { setState(ctx, g, 'alert', 'sight'); n += 1; }
     g.lastKnown = { car, x, y, roof };
     g.calmTicks = 0;
     g.lostTicks = 0;
   }
   return n;
+}
+
+/**
+ * A gunshot (combat test) from train point (lx, y): every guard still in the robbery within `radius`
+ * of it, on the roofs or below, goes alert and knows where the shooter (`from`, car frame) is.
+ * The rest of the train's guards follow `far` (`combat.shot.restOfTrain`): with `remember` they
+ * remember you (red eye, wider sight and hearing); `respond` says whether they also come, suspicious
+ * (the ear shows, they search where it was fired) or alert. Returns how many went alert.
+ */
+export function hearShot(ctx: GuardCtx, grid: TrainGrid, lx: number, y: number, radius: number, from: { car: number; x: number; y: number; roof: boolean }, far: ShotHeardFar = { remember: false, respond: 'none' }): number {
+  const run = ctx.state.run;
+  if (!run) return 0;
+  let heard = 0;
+  for (const g of run.guards) {
+    if (g.down) continue;
+    const gx = toTrain(grid, g.car, g.x);
+    const near = (gx - lx) ** 2 + (g.y - y) ** 2 <= radius * radius;
+    if (!near && far.remember && ctx.config.values.ai.guardMemory.enabled) g.remembers = true;
+    if (!near && far.respond === 'none') continue;
+    if (!near && far.respond === 'suspicious') {
+      if (g.state === 'alert') continue;
+      if (g.state === 'unaware') setState(ctx, g, 'suspicious', 'noise');
+      g.lastKnown = { ...from };
+      const s = ctx.config.values.ai.search;
+      g.search = s.enabled ? { from: { ...from }, phase: 'reach', ticks: 0, spots: [], spot: 0, peek: -1, done: false } : null;
+      continue;
+    }
+    setState(ctx, g, 'alert', 'noise');
+    g.lastKnown = { ...from };
+    g.search = null;
+    g.calmTicks = 0;
+    g.lostTicks = 0;
+    heard += 1;
+  }
+  return heard;
 }
 
 /** Whether `g`'s search (if any) is for the spot it last knew the player at. */
@@ -1191,6 +1226,8 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
   }
   let caught: { guard: GuardState; player: PlayerState } | null = null;
   for (const g of run.guards) {
+    // Knocked out (combat test): out of the robbery.
+    if (g.down) continue;
     const w: Walker = { lx: toTrain(grid, g.car, g.x), y: g.y, fx: g.fx, fy: g.fy };
     // Heat band and memory (M6b), read before this tick's awareness changes.
     const tune = tuningFor(config, run, g);
@@ -1223,6 +1260,8 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
       ctx.emit({ type: 'PlayerSpotted', tick: state.tick, player: target.p.id, guard: g.id, car: g.car });
       raiseHeatFor(ctx, 'playerSpotted');
     }
+    // Combat test: seeing the revolver in your hand (`combat.guards.alertOnDrawnGun`) alerts it at once.
+    if (sees && target && g.state !== 'alert' && config.values.combat.enabled && config.values.combat.guards.alertOnDrawnGun && run.players[target.p.id]?.gun?.hand === 'revolver') setState(ctx, g, 'alert', 'sight');
     if (g.state === 'unaware') {
       if (sees) setState(ctx, g, 'suspicious', 'sight');
       else if (hears) setState(ctx, g, 'suspicious', 'noise');
@@ -1248,7 +1287,9 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
     // Action. A guard never walks into the player: a step that ends closer than two walker radii is undone.
     const fromX = w.lx, fromY = w.y, fromRoof = g.roof;
     const known = g.lastKnown ? { lx: toTrain(grid, g.lastKnown.car, g.lastKnown.x), y: g.lastKnown.y, roof: g.lastKnown.roof } : null;
-    if (g.jump) {
+    if (g.gun && g.gun.aimTicks > 0) {
+      // Aiming (combat test, rules/combat.ts): it stands still and the combat system turns it.
+    } else if (g.jump) {
       // In the air over the gap: then on the next roof, or short on the platform.
       const j = g.jump;
       j.ticks -= 1;
@@ -1386,7 +1427,7 @@ function startTalk(ctx: GuardCtx, grid: TrainGrid, guards: readonly GuardState[]
   const t = ctx.config.values.ai.talk;
   if (!t.enabled || g.roof || g.climb || g.jump || g.talkCooldownTicks > 0 || !g.rounds || g.law !== undefined) return;
   for (const o of guards) {
-    if (o === g || o.law !== undefined || o.state !== 'unaware' || o.roof || o.climb || o.jump || o.talk || o.talkCooldownTicks > 0) continue;
+    if (o === g || o.down || o.law !== undefined || o.state !== 'unaware' || o.roof || o.climb || o.jump || o.talk || o.talkCooldownTicks > 0) continue;
     const dx = toTrain(grid, o.car, o.x) - w.lx, dy = o.y - w.y;
     if (dx * dx + dy * dy > t.rangeTiles * t.rangeTiles) continue;
     const ticks = Math.max(1, t.durationTicks);

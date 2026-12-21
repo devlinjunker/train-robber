@@ -1,5 +1,6 @@
 // The run lifecycle (idle, approach, boarding, aboard, extracting, ended) and tick system 4, boarding.
 // Phase 1 has one player per run, so the run's phase is that player's phase.
+import { freshGun } from './rules/combat';
 import { nextInt, runSeed, seedRng } from './rng';
 import { applyOutcome, decayWanted, isPractice, lootMultiplier, runWantedLevel } from './rules/outcome';
 import { bankSaddlebag, campStashes, emptySaddlebag, loseSaddlebag, riderPos, spillSaddlebag, stageTown, stash, stashSaddlebag } from './rules/bank';
@@ -118,6 +119,9 @@ export function startRun(ctx: RunCtx, p: PlayerState, trainId: string | undefine
     meter: { phase: 0, zoneCentre: 0 }, boardingAttempts: 0, stumbleTicks: 0,
     carried: [], search: null, searchLatched: false, crouched: false, throwsUsed: 0, whistleTicks: 0, ...freshRoofState(),
   };
+  // The combat test's revolver, loaded (absent with combat off, so the default game's state is unchanged).
+  const gun = freshGun(config);
+  if (gun) Object.assign(rp, { gun });
   // A health bar per run refills at every commit; a day's bar carries on (Devlin, 2026-10-28).
   if (config.values.health.scope === 'run') p.health = config.values.health.max;
   rollMeterZones(state, rp.meter, config.values.boarding.meter.zoneWidths);

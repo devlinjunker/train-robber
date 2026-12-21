@@ -28,6 +28,7 @@ export const EXPERIMENT_NUMBERS = {
   spotted: 'Average times a guard spotted you',
   thrownOff: 'Average times a guard threw you off',
   mounts: 'Average mount jumps and perfect / good / fail',
+  combat: 'Combat test: average shots you fired / guards knocked out / shots that hit you',
 } as const;
 export type ExperimentNumber = keyof typeof EXPERIMENT_NUMBERS;
 const numberId = z.enum(Object.keys(EXPERIMENT_NUMBERS) as [ExperimentNumber, ...ExperimentNumber[]]);

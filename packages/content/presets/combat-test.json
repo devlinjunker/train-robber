@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "combat-test",
+  "extends": "alpha-default",
+  "variants": {
+    "trainMix": "all-mail"
+  },
+  "values": {
+    "combat": { "enabled": true }
+  }
+}

@@ -88,7 +88,7 @@ export function summarize(runs: readonly RunRecord[]): SetupSummary[] {
 
 const CSV_COLUMNS = [
   'startedAt', 'tester', 'preset', 'variants', 'seed', 'mapId', 'trainId', 'runNumber', 'outcome', 'durationSec',
-  'boardingAttempts', 'perfect', 'good', 'fail', 'furthestPhase', 'commitToAboardSec', 'damageTaken', 'countdownLeftSec', 'heatAtEnd', 'heatRollChance', 'heatRollHit', 'lootValue', 'lootItems', 'cashOut', 'lootLeftValue', 'lootLeftItems', 'exp', 'setup', 'pr', 'lootLost', 'spotted', 'thrownOff', 'wantedLevel', 'wantedAfter', 'bankAfter', 'practice', 'saveId', 'day', 'resumedFrom', 'stashed', 'stashFate', 'bankedAt', 'lifeId', 'lifeScore', 'rejections', 'notes', 'gameVersion', 'configHash', 'url', 'session',
+  'boardingAttempts', 'perfect', 'good', 'fail', 'furthestPhase', 'commitToAboardSec', 'damageTaken', 'countdownLeftSec', 'heatAtEnd', 'heatRollChance', 'heatRollHit', 'lootValue', 'lootItems', 'cashOut', 'lootLeftValue', 'lootLeftItems', 'exp', 'setup', 'pr', 'lootLost', 'spotted', 'thrownOff', 'wantedLevel', 'wantedAfter', 'bankAfter', 'practice', 'saveId', 'day', 'resumedFrom', 'stashed', 'stashFate', 'bankedAt', 'lifeId', 'lifeScore', 'shots', 'shotHits', 'guardsDowned', 'shotAt', 'hitsTaken', 'rejections', 'notes', 'gameVersion', 'configHash', 'url', 'session',
 ] as const;
 
 function csvCell(v: unknown): string {
@@ -104,6 +104,7 @@ export function toCsv(runs: readonly RunRecord[]): string {
       notes: r.notes.map((n) => n.text).join(' | '), countdownLeftSec: r.countdownLeftSec, heatAtEnd: r.heatAtEnd, heatRollChance: r.heatRoll ? Math.round(r.heatRoll.chance * 100) / 100 : '', heatRollHit: r.heatRoll ? (r.heatRoll.skipped ? 'skipped' : r.heatRoll.hit) : '', lootValue: r.lootValue, lootItems: r.lootItems,
       cashOut: r.cashOut, lootLeftValue: r.lootLeftValue, lootLeftItems: r.lootLeftItems, exp: r.exp, setup: r.setup, pr: r.pr, lootLost: r.lootLost, spotted: r.spotted, thrownOff: r.thrownOff, wantedLevel: r.wantedLevel, wantedAfter: r.wantedAfter, bankAfter: r.bankAfter, practice: r.practice, saveId: r.saveId, day: r.day, resumedFrom: r.resumedFrom,
       stashed: r.stashed, stashFate: r.stashFate, bankedAt: r.bankedAt, lifeId: r.life?.id, lifeScore: r.life?.score,
+      shots: r.combat?.shots, shotHits: r.combat?.hits, guardsDowned: r.combat?.downed, shotAt: r.combat?.shotAt, hitsTaken: r.combat?.hitsTaken,
     };
     return CSV_COLUMNS.map((c) => csvCell(flat[c])).join(',');
   });
@@ -250,6 +251,11 @@ export function experimentNumber(n: ExperimentNumber, rs: readonly RunRecord[]):
     }
     case 'spotted': { const n = avgOf(rs, (r) => r.spotted); return n == null ? '–' : n.toFixed(1); }
     case 'thrownOff': { const n = avgOf(rs, (r) => r.thrownOff); return n == null ? '–' : n.toFixed(1); }
+    case 'combat': {
+      // A run with no gunfire counts as none of each.
+      const of = (k: 'shots' | 'downed' | 'hitsTaken') => (avgOf(rs, (r) => r.combat?.[k] ?? 0) ?? 0).toFixed(1);
+      return `${of('shots')} / ${of('downed')} / ${of('hitsTaken')}`;
+    }
   }
 }
 
@@ -257,7 +263,7 @@ export function experimentNumber(n: ExperimentNumber, rs: readonly RunRecord[]):
 export const NUMBER_LABELS: Record<ExperimentNumber, string> = {
   outcomes: 'Ended', length: 'Avg length', lootCarried: 'Avg carried', banked: 'Avg banked', lootLeft: 'Avg left on train', lootLost: 'Avg lost on the way', wanted: 'Wanted (start → after)',
   timeLeft: 'Avg time left', heat: 'Avg heat', heatRoll: 'Heat roll (chance, hits)', aboard: 'Got aboard', toBoard: 'Median to board', jumps: 'Jumps (P / G / F)',
-  damage: 'Avg damage', whistles: 'Avg whistles', spotted: 'Avg spotted', thrownOff: 'Avg thrown off', mounts: 'Mounts (P / G / F)',
+  damage: 'Avg damage', whistles: 'Avg whistles', spotted: 'Avg spotted', thrownOff: 'Avg thrown off', mounts: 'Mounts (P / G / F)', combat: 'Shots / KOs / hit by',
 };
 export { EXPERIMENT_NUMBERS };
 

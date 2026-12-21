@@ -2,12 +2,12 @@
 // doc: Minimum feedback). Real sound files replace the synth later by changing only this file.
 // Browsers start audio suspended until a key or click, so the bus resumes on the first one.
 
-export type SoundId = 'tick' | 'tickFast' | 'heat' | 'alarm' | 'expired' | 'whistle' | 'hoof' | 'trainWhistle';
+export type SoundId = 'tick' | 'tickFast' | 'heat' | 'alarm' | 'expired' | 'whistle' | 'hoof' | 'trainWhistle' | 'gunshot' | 'reload';
 
 interface Tone { type: OscillatorType; from: number; to: number; sec: number; gain: number; repeat?: number }
 
 /** Each sound as one or more tones: a frequency sweep with a quick decay. */
-const TONES: Record<Exclude<SoundId, 'trainWhistle'>, Tone> = {
+const TONES: Record<Exclude<SoundId, 'trainWhistle' | 'gunshot'>, Tone> = {
   tick: { type: 'square', from: 1100, to: 1100, sec: 0.03, gain: 0.05 },
   tickFast: { type: 'square', from: 1600, to: 1600, sec: 0.03, gain: 0.07 },
   heat: { type: 'triangle', from: 520, to: 780, sec: 0.12, gain: 0.12 },
@@ -18,7 +18,36 @@ const TONES: Record<Exclude<SoundId, 'trainWhistle'>, Tone> = {
   whistle: { type: 'sine', from: 1400, to: 2300, sec: 0.18, gain: 0.12, repeat: 2 },
   // One hoofbeat, a low thud; the client plays them in a gallop rhythm while the horse is close.
   hoof: { type: 'triangle', from: 140, to: 70, sec: 0.06, gain: 0.12 },
+  // The combat test: the cylinder clicking shut after a reload.
+  reload: { type: 'square', from: 2400, to: 1800, sec: 0.025, gain: 0.08, repeat: 2 },
 };
+
+/** A gunshot (combat test): a burst of noise through a falling lowpass, with a low thump under it. */
+function gunshot(ctx: AudioContext, volume: number, out: AudioNode): void {
+  const t = ctx.currentTime, sec = 0.35;
+  const src = ctx.createBufferSource();
+  src.buffer = whiteNoise(ctx, sec);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(5000, t);
+  lp.frequency.exponentialRampToValueAtTime(300, t + sec);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(Math.max(0.0002, 0.35 * volume), t);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + sec);
+  src.connect(lp).connect(amp).connect(out);
+  src.start(t);
+  src.stop(t + sec + 0.02);
+  const thump = ctx.createOscillator(), tAmp = ctx.createGain();
+  thump.type = 'sine';
+  thump.frequency.setValueAtTime(120, t);
+  thump.frequency.exponentialRampToValueAtTime(40, t + 0.15);
+  tAmp.gain.setValueAtTime(Math.max(0.0002, 0.3 * volume), t);
+  tAmp.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+  thump.connect(tAmp).connect(out);
+  thump.start(t);
+  thump.stop(t + 0.17);
+}
+
 
 /**
  * A distant steam chime whistle (`trainWhistle`): three pipes sounding a minor chord, each a soft
@@ -201,6 +230,7 @@ export function createAudioBus(target: Pick<Window, 'addEventListener'> = window
     play(id, volume = 1, pan = 0) {
       if (bus.muted || volume <= 0 || !ctx || ctx.state !== 'running') return;
       if (id === 'trainWhistle') { steamWhistle(ctx, volume, output(ctx, pan)); return; }
+      if (id === 'gunshot') { gunshot(ctx, volume, output(ctx, pan)); return; }
       const t = TONES[id];
       for (let i = 0; i < (t.repeat ?? 1); i++) {
         const start = ctx.currentTime + i * t.sec;

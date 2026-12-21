@@ -118,3 +118,40 @@ describe('configDiff', () => {
     expect(configDiff({ a: { b: 1, c: 2 }, d: [1] }, { a: { b: 1, c: 3 }, d: [1], e: true })).toEqual(['a.c: log 2, current 3', 'e: log missing, current true']);
   });
 });
+
+describe('the combat test in the log', () => {
+  it('a run with shots fired aboard replays in sync', () => {
+    const overrides = overridesFromSet(['playtest.startAboard=true']);
+    const config = loadConfig({ preset: 'combat-test', overrides });
+    expect(config.values.combat.enabled).toBe(true);
+    const map = loadMapDef();
+    const header: RunHeader = {
+      gameVersion: gameVersion(), configHash: config.hash, preset: config.preset, variants: config.variants, overrides: config.overrides,
+      seed: 'combat-replay', mapId: map.id, mapHash: mapHash(map), tickRateHz: 60, playerIds: [1], persistentAtStart: { wantedLevel: 0, bank: 0, lifetimeEarned: 0 }, startedAt: 'T',
+    };
+    const lines: string[] = [];
+    const log = commandLogWriter(header, (l) => lines.push(l), { hashEveryTicks: 30 });
+    const sim = createSim({ config, map, seed: header.seed, playerIds: [1] });
+    const events: SimEvent[] = [];
+    let t = 0;
+    const play = (commands: InputFrame['commands']) => { const f = [{ player: 1, commands }]; log.step(t, f); events.push(...sim.step(f).events); t++; log.checkpoint(t, () => sim.hash()); };
+    while (t < 600 && !(sim.state.run?.phase === 'aboard')) play([]);
+    expect(sim.state.run?.phase).toBe('aboard');
+    // Take the revolver from the item wheel and wait out the draw.
+    play([{ type: 'equip', item: 'revolver' }]);
+    for (let i = 0; i < config.values.combat.player.drawTicks; i++) play([]);
+    // Fire along the car every 20 ticks (first at a guard if there is one in this car), reload once, then wait.
+    for (let i = 0; i < 400 && sim.state.run; i++) {
+      const p = sim.state.players[0]!.placement;
+      const g = sim.state.run.guards.find((gd) => !gd.down);
+      const target = g ? { x: g.x, y: g.y } : { x: p.x + 5, y: p.y };
+      play(i === 250 ? [{ type: 'reload' }] : i % 20 === 0 ? [{ type: 'fire', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 }] : []);
+    }
+    log.end(t, sim.hash());
+    expect(events.filter((e) => e.type === 'ShotFired').length).toBeGreaterThan(3);
+    const r = replayText(lines.join('\n'));
+    expect(r.warnings).toEqual([]);
+    expect(r.mismatches).toEqual([]);
+    expect(r.ok).toBe(true);
+  });
+});

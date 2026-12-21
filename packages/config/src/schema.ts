@@ -621,6 +621,74 @@ export const GameSchema = z.object({
       overFurniture: z.boolean(),
     }).strict(),
   }).strict(),
+  /**
+   * The combat test (a spike pulled forward from Phase 3, preset combat-test): the player's revolver
+   * aboard, and mail train guards who shoot back once `combat.guards` says they may. Off in base, so
+   * the default game is unchanged.
+   */
+  // dev-only: merge (combat test switch; combat becomes a mechanic or is dropped after the test)
+  combat: z.object({
+    /** The whole feature: the revolver aboard and guards who shoot back. Off, a click throws a rock as before. */
+    enabled: z.boolean(),
+    /** The player's revolver: picked on the item wheel (T aboard), a click fires at the mouse, Y reloads early. */
+    player: z.object({
+      /** What is in hand at the start of a robbery: the rocks (a click throws, as with combat off), empty hands or the revolver. */
+      startHand: z.enum(['rock', 'hands', 'revolver']),
+      /** Rounds in the cylinder. */
+      rounds: z.number().int().positive(),
+      /** Spare rounds carried into each robbery for reloads; null is unlimited (Devlin, PR #109: limited ammo). */
+      spareRounds: z.number().int().min(0).nullable(),
+      /** How long drawing the revolver takes (picking it on the wheel) before it can fire; putting it away is instant. */
+      drawSec: z.number().min(0),
+      /** The least time between two shots. */
+      shotGapSec: z.number().min(0),
+      /** How long a reload takes; it starts on its own when the cylinder is empty. */
+      reloadSec: z.number().min(0),
+      /** How far off the aim a shot can go, as a whole cone width in degrees, walking or standing. */
+      spreadDeg: z.number().min(0).max(90),
+      /** The same while running (Shift). */
+      runSpreadDeg: z.number().min(0).max(90),
+    }).strict(),
+    /** Every shot, the player's and the guards'. */
+    shot: z.object({
+      /** How fast a shot flies. */
+      speedTilesPerSec: positive,
+      /** How far a shot flies before it drops. */
+      rangeTiles: positive,
+      /** Every guard within this many tiles of the shooter hears a player's shot and goes alert. */
+      hearTiles: z.number().min(0),
+      /** What a player's shot does to the guards on the train beyond `hearTiles` (Devlin, PR #109). */
+      restOfTrain: z.object({
+        /** They remember you, as an alerted guard does: the red eye, and `ai.guardMemory`'s wider sight and hearing. Needs `ai.guardMemory.enabled`. */
+        remember: z.boolean(),
+        /** Whether they also come: `none` (stay at their posts), `suspicious` (the ear shows and they search where it was fired) or `alert` (as if close by). */
+        respond: z.enum(['none', 'suspicious', 'alert']),
+      }).strict(),
+      /** How close a shot passes to someone to hit them. */
+      hitRadiusTiles: positive,
+    }).strict(),
+    /** Guards: when they draw, how they shoot, and what a hit on them does. */
+    guards: z.object({
+      /** A guard who sees you with the revolver in hand goes alert at once (no suspicious step). */
+      alertOnDrawnGun: z.boolean(),
+      /** Hits that knock a guard out for the rest of the robbery. */
+      hitPoints: z.number().int().positive(),
+      /** Guards draw once heat reaches this band (0 low, 1 mid, 2 high); null: never because of heat. */
+      atHeatBand: z.number().int().min(0).max(2).nullable(),
+      /** Guards draw once the player has fired this robbery. */
+      afterPlayerFires: z.boolean(),
+      /** An alert guard that may shoot fires at a player it sees within this range. */
+      rangeTiles: positive,
+      /** How long a guard stands and aims, its red aim line showing, before it fires: the warning to duck. */
+      aimSec: z.number().min(0),
+      /** After a shot, how long a guard goes on chasing before it can aim again. */
+      cooldownSec: z.number().min(0),
+      /** Day health a guard's hit takes off (health.max is 100). Hits are spaced by collision.cooldownSec. */
+      damage: z.number().min(0),
+      /** How far off a guard's shot can go, as a whole cone width in degrees. */
+      spreadDeg: z.number().min(0).max(90),
+    }).strict(),
+  }).strict(),
   /** HUD options that presets may set. */
   hud: z.object({
     /** Show train names on the off-screen arrows. */

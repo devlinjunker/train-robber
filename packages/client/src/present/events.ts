@@ -17,7 +17,7 @@ export function collisionNotice(against: 'train' | 'obstacle', kind: 'crash' | '
 }
 
 export const HEAT_CAUSE_TEXT: Readonly<Record<HeatCause, string>> = {
-  shotFired: 'shot fired', alarmRaised: 'alarm raised', playerSpotted: 'spotted', actorKilled: 'killed someone',
+  shotFired: 'shot fired', alarmRaised: 'alarm raised', playerSpotted: 'spotted', actorKilled: 'guard knocked out',
   lootTaken: 'loot taken', debug: 'debug key', witnessed: 'the town saw you board',
 };
 
@@ -91,6 +91,12 @@ export function presentationEvents(event: SimEvent, context: PresentationContext
         context.collision.onLedge ? 2500 : event.kind === 'scrape' ? 1000 : 2000),
     ];
   }
+  // The combat test: a guard's shot, and a guard you knocked out.
+  if (event.type === 'DamageDealt' && event.cause === 'shot') return [
+    { type: 'flash', target: 'hit', durationSec: HIT_FLASH_SEC, restart: true },
+    notice(`Shot! -${Math.round(event.amount)} health`, 'bad', 1500),
+  ];
+  if (event.type === 'GuardDowned') return [notice('Guard down: out of this robbery', 'good', 1800)];
   if (event.type === 'RunStarted') {
     return [
       { type: 'flash', target: 'train' },
@@ -163,6 +169,13 @@ export function presentationEvents(event: SimEvent, context: PresentationContext
   }
   if (event.type === 'RunEnded' && event.outcome !== 'caught') return [notice(event.outcome === 'died' ? 'You died - back to the spawn' : event.retry ? 'Quick retry: catch the train' : 'Run cancelled', event.outcome === 'died' ? 'bad' : 'info', 2500)];
   if (event.type === 'CommandRejected' && event.reason === 'nightfall') return [notice('Night has fallen: no more trains today. Make camp', 'warn', 2000)];
+  // Clicking faster than the hammer comes back, or reloading a full gun, needs no notice.
+  if (event.type === 'CommandRejected' && (event.command === 'fire' || event.command === 'reload')) {
+    if (event.reason === 'reloading') return [notice('Reloading...', 'info', 800)];
+    if (event.reason === 'drawing') return [notice('Drawing...', 'info', 600)];
+    if (event.reason === 'out of ammo') return [notice('Out of ammo', 'warn', 1500)];
+    return event.reason === 'not aboard' ? [notice('The revolver is for aboard the train', 'info', 1500)] : [];
+  }
   if (event.type === 'CommandRejected' && event.command !== 'camp' && event.command !== 'buyTicket') {
     return [notice(`${event.command}: ${event.reason}`, 'bad', 1500)];
   }

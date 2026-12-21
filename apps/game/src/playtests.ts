@@ -429,6 +429,8 @@ async function main() {
       { head: 'Left on train', num: true, cell: (r) => loot(r.lootLeftValue, r.lootLeftItems) },
       { head: 'Wanted', num: true, cell: (r) => wantedCell(r) },
       { head: 'Bank', num: true, cell: (r) => (r.bankAfter === undefined || r.practice ? '–' : money(r.bankAfter)) },
+      // The combat test: shots fired and hit, guards knocked out, and shots that hit you.
+      { head: 'Gunfight', num: true, cell: (r) => (r.combat ? `${r.combat.hits}/${r.combat.shots} hit · ${r.combat.downed} KO<div class="muted">hit ${r.combat.hitsTaken}×</div>` : '–') },
     ],
     boarding: [
       { head: 'When', cell: (r) => esc(when(r.startedAt)) },
@@ -472,6 +474,7 @@ async function main() {
       ['Commit to aboard', duration(r.commitToAboardSec)], ['Damage taken', String(r.damageTaken)],
       ['Whistles', String(r.whistles ?? '–')], ['Mount jumps', r.mounts ? `${r.mountAttempts} (${r.mounts.perfect} / ${r.mounts.good} / ${r.mounts.fail})` : String(r.mountAttempts ?? '–')],
       ['Spotted by guards', String(r.spotted ?? '–')], ['Thrown off by guards', String(r.thrownOff ?? '–')],
+      ['Gunfight (combat test)', r.combat ? `you fired ${r.combat.shots}, ${r.combat.hits} hit, ${r.combat.downed} guard${r.combat.downed === 1 ? '' : 's'} knocked out; guards fired ${r.combat.shotAt}, ${r.combat.hitsTaken} hit you` : '–'],
       ['Refused commands', Object.entries(r.rejections ?? {}).map(([k, n]) => `${k} ×${n}`).join(', ') || '–'],
     ];
     const notes = r.notes.length
