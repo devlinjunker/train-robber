@@ -53,7 +53,7 @@ function aboardAt(cfg: SimConfig, x: number, y: number, gx = 12.5, gy = 1.5, see
 describe('the revolver', () => {
   it('is loaded at commit with combat on, and absent with it off', () => {
     const sim = aboardAt(config(), 3, 1.5);
-    expect(S(sim).run!.players[1]!.gun).toEqual({ rounds: 6, gapTicks: 0, reloadTicks: 0, fired: 0, hits: 0 });
+    expect(S(sim).run!.players[1]!.gun).toEqual({ hand: 'revolver', drawTicks: 0, rounds: 6, gapTicks: 0, reloadTicks: 0, fired: 0, hits: 0 });
     const off = aboardAt(config({ enabled: false }), 3, 1.5);
     expect(S(off).run!.players[1]!.gun).toBeUndefined();
     expect(ofType(step(off, { type: 'fire', x: 10, y: 1.5 }), 'CommandRejected')[0]?.reason).toBe('disabled');
@@ -76,6 +76,46 @@ describe('the revolver', () => {
     expect(ofType(sus.ev, 'GuardStateChanged')[0]).toMatchObject({ to: 'suspicious', cause: 'noise' });
     expect(sus.g.lastKnown).toMatchObject({ car: 1, x: 3, y: 1.5 });
     expect(far('alert').g.state).toBe('alert');
+  });
+
+  it('the item wheel: rocks in hand by default, the revolver takes drawSec to draw, and rocks throw only in hand', () => {
+    const sim = aboardAt(config({ player: { ...COMBAT_ON.player, startHand: 'rock', drawTicks: 48 } }), 3, 1.5);
+    const gun = S(sim).run!.players[1]!.gun!;
+    expect(gun.hand).toBe('rock');
+    expect(ofType(step(sim, { type: 'fire', x: 10, y: 1.5 }), 'CommandRejected')[0]?.reason).toBe('not in hand');
+    expect(ofType(step(sim, { type: 'equip', item: 'revolver' }), 'ItemEquipped')[0]).toMatchObject({ item: 'revolver' });
+    expect(ofType(step(sim, { type: 'fire', x: 10, y: 1.5 }), 'CommandRejected')[0]?.reason).toBe('drawing');
+    expect(ofType(step(sim, { type: 'throw', x: 10, y: 1.5 }), 'CommandRejected')[0]?.reason).toBe('not in hand');
+    steps(sim, 48);
+    expect(ofType(step(sim, { type: 'fire', x: 10, y: 1.5 }), 'ShotFired')).toHaveLength(1);
+    step(sim, { type: 'equip', item: 'hands' });
+    expect(gun.hand).toBe('hands');
+    expect(ofType(step(sim, { type: 'fire', x: 10, y: 1.5 }), 'CommandRejected')[0]?.reason).toBe('not in hand');
+  });
+
+  it('spare rounds run out: a reload takes what is left, then the revolver is empty', () => {
+    const sim = aboardAt(config({ player: { ...COMBAT_ON.player, spareRounds: 4, shotGapTicks: 0, reloadTicks: 10 } }), 3, 3.5);
+    const gun = S(sim).run!.players[1]!.gun!;
+    expect(gun.spare).toBe(4);
+    for (let i = 0; i < 6; i++) step(sim, { type: 'fire', x: 1, y: 3.5 });
+    const ev = steps(sim, 12);
+    expect(ofType(ev, 'GunReloaded')[0]).toMatchObject({ rounds: 4, spare: 0 });
+    for (let i = 0; i < 4; i++) step(sim, { type: 'fire', x: 1, y: 3.5 });
+    expect(gun.rounds).toBe(0);
+    expect(gun.reloadTicks).toBe(0);
+    expect(ofType(step(sim, { type: 'fire', x: 1, y: 3.5 }), 'CommandRejected')[0]?.reason).toBe('out of ammo');
+    expect(ofType(step(sim, { type: 'reload' }), 'CommandRejected')[0]?.reason).toBe('out of ammo');
+  });
+
+  it('a guard who sees the revolver in hand goes alert at once', () => {
+    const seen = (alertOnDrawnGun: boolean) => {
+      const sim = aboardAt(config({ guards: { ...COMBAT_ON.guards, alertOnDrawnGun } }), 10.5, 1.5, 12.5, 1.5);
+      Object.assign(S(sim).run!.guards[0]!, { fx: -1, fy: 0 });
+      steps(sim, 2);
+      return S(sim).run!.guards[0]!.state;
+    };
+    expect(seen(true)).toBe('alert');
+    expect(seen(false)).toBe('suspicious');
   });
 
   it('shoots through a window and knocks a guard out with two hits', () => {

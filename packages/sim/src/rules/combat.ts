@@ -4,7 +4,7 @@
 // move with the train; walls stop them, windows let them through, cover cells take their `cover`
 // share. Everything random uses the `combat` stream, so replays stay in sync.
 import { nextU32 } from '../rng';
-import type { GameState, GuardState, GunRejection, GunState, PlayerId, PlayerState, ShotState, SimConfig, SimEvent } from '../types';
+import type { GameState, GuardState, GunRejection, GunState, HandItem, PlayerId, PlayerState, ShotState, SimConfig, SimEvent } from '../types';
 import { parseCarFrame } from '../world/frames';
 import { fromTrain, gridCell, guardSees, hearShot, Space, toTrain, trainGrid, tuningFor, type SightTarget, type TrainGrid } from '../world/guards';
 import { heatBandIndex, raiseHeatFor } from './heat';
@@ -28,7 +28,35 @@ const unit = (state: GameState) => nextU32(state.rng, 'combat') / 4294967296;
 /** A full revolver at the start of a run, or null with combat off (so the default game's state is unchanged). */
 export function freshGun(config: SimConfig): GunState | null {
   const c = config.values.combat;
-  return c.enabled ? { rounds: c.player.rounds, gapTicks: 0, reloadTicks: 0, fired: 0, hits: 0 } : null;
+  if (!c.enabled) return null;
+  const p = c.player;
+  return {
+    hand: p.startHand, drawTicks: p.startHand === 'revolver' ? p.drawTicks : 0,
+    rounds: p.rounds, ...(p.spareRounds === null ? {} : { spare: p.spareRounds }), gapTicks: 0, reloadTicks: 0, fired: 0, hits: 0,
+  };
+}
+
+/** Whether the revolver is in hand (picked on the item wheel; drawn or still drawing). */
+export function gunInHand(gun: GunState | undefined): boolean {
+  return gun?.hand === 'revolver';
+}
+
+/**
+ * The item wheel (T aboard), `equip`: put `item` in hand. The revolver takes `combat.player.drawSec`
+ * to draw; rocks and empty hands are instant. Refused with combat off or off the train.
+ */
+export function equipItem(ctx: CombatCtx, p: PlayerState, item: HandItem, reject: (why: 'disabled' | 'not aboard' | 'busy') => void): void {
+  const { state, config } = ctx;
+  const c = config.values.combat;
+  if (!c.enabled) return reject('disabled');
+  const rp = state.run?.players[p.id];
+  if (!rp) return reject('not aboard');
+  if (item !== 'rock' && item !== 'hands' && item !== 'revolver') return reject('busy');
+  const gun = (rp.gun ??= freshGun(config)!);
+  if (gun.hand === item) return;
+  gun.hand = item;
+  gun.drawTicks = item === 'revolver' ? c.player.drawTicks : 0;
+  ctx.emit({ type: 'ItemEquipped', tick: state.tick, player: p.id, item });
 }
 
 /**
@@ -84,8 +112,9 @@ function launch(ctx: CombatCtx, grid: TrainGrid, from: { player?: PlayerId; guar
 }
 
 /**
- * A click (or T) aboard, `fire`: shoot at car-frame point (x, y) of the player's car. Refused with
- * combat off, off the train, mid-climb or jump, while reloading or between shots, or at your feet.
+ * A click aboard with the revolver in hand, `fire`: shoot at car-frame point (x, y) of the player's car.
+ * Refused with combat off, off the train, mid-climb or jump, with something else in hand or still
+ * drawing, while reloading or between shots, out of ammo, or at your feet.
  * Every guard within `combat.shot.hearTiles` hears it and goes alert, and it adds `shotFired` heat.
  */
 export function fireGun(ctx: CombatCtx, p: PlayerState, x: number, y: number, reject: (why: GunRejection | 'disabled' | 'not aboard' | 'busy' | 'standing still') => void): void {
@@ -97,6 +126,9 @@ export function fireGun(ctx: CombatCtx, p: PlayerState, x: number, y: number, re
   if (!at || !rp) return reject('not aboard');
   if (rp.climb || rp.air) return reject('busy');
   const gun = (rp.gun ??= freshGun(config)!);
+  if (gun.hand !== 'revolver') return reject('not in hand');
+  if (gun.drawTicks > 0) return reject('drawing');
+  if (gun.rounds <= 0 && gun.reloadTicks <= 0 && gun.spare === 0) return reject('out of ammo');
   if (gun.reloadTicks > 0 || gun.rounds <= 0) return reject('reloading');
   if (gun.gapTicks > 0) return reject('cocking');
   const tx = Number(x) - p.placement.x, ty = Number(y) - p.placement.y, d = Math.sqrt(tx * tx + ty * ty);
@@ -122,13 +154,24 @@ export function reloadGun(ctx: CombatCtx, p: PlayerState, reject: (why: GunRejec
   const gun = (rp.gun ??= freshGun(config)!);
   if (gun.reloadTicks > 0) return reject('reloading');
   if (gun.rounds >= config.values.combat.player.rounds) return reject('full');
+  if (gun.spare === 0) return reject('out of ammo');
   startReload(ctx, p, gun);
 }
 
+/** Start a reload (none with no spare rounds left); at once with `reloadSec` 0. */
 function startReload(ctx: CombatCtx, p: PlayerState, gun: GunState): void {
-  const c = ctx.config.values.combat.player;
-  gun.reloadTicks = c.reloadTicks;
-  if (gun.reloadTicks <= 0) { gun.rounds = c.rounds; ctx.emit({ type: 'GunReloaded', tick: ctx.state.tick, player: p.id, rounds: gun.rounds }); }
+  if (gun.spare === 0) return;
+  gun.reloadTicks = ctx.config.values.combat.player.reloadTicks;
+  if (gun.reloadTicks <= 0) finishReload(ctx, p, gun);
+}
+
+/** Fill the cylinder from the spare rounds (all of it with unlimited spares). */
+function finishReload(ctx: CombatCtx, p: PlayerState, gun: GunState): void {
+  const need = ctx.config.values.combat.player.rounds - gun.rounds;
+  const take = gun.spare === undefined ? need : Math.min(need, gun.spare);
+  gun.rounds += take;
+  if (gun.spare !== undefined) gun.spare -= take;
+  ctx.emit({ type: 'GunReloaded', tick: ctx.state.tick, player: p.id, rounds: gun.rounds, ...(gun.spare === undefined ? {} : { spare: gun.spare }) });
 }
 
 /**
@@ -145,10 +188,8 @@ export function combatSystem(ctx: CombatCtx): void {
     const gun = run.players[p.id]?.gun;
     if (!gun) continue;
     if (gun.gapTicks > 0) gun.gapTicks -= 1;
-    if (gun.reloadTicks > 0 && --gun.reloadTicks === 0) {
-      gun.rounds = c.player.rounds;
-      ctx.emit({ type: 'GunReloaded', tick: state.tick, player: p.id, rounds: gun.rounds });
-    }
+    if (gun.drawTicks > 0) gun.drawTicks -= 1;
+    if (gun.reloadTicks > 0 && --gun.reloadTicks === 0) finishReload(ctx, p, gun);
   }
   guardGuns(ctx);
   moveShots(ctx);

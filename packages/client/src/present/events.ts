@@ -171,7 +171,10 @@ export function presentationEvents(event: SimEvent, context: PresentationContext
   if (event.type === 'CommandRejected' && event.reason === 'nightfall') return [notice('Night has fallen: no more trains today. Make camp', 'warn', 2000)];
   // Clicking faster than the hammer comes back, or reloading a full gun, needs no notice.
   if (event.type === 'CommandRejected' && (event.command === 'fire' || event.command === 'reload')) {
-    return event.reason === 'reloading' ? [notice('Reloading...', 'info', 800)] : event.reason === 'not aboard' ? [notice('The revolver is for aboard the train', 'info', 1500)] : [];
+    if (event.reason === 'reloading') return [notice('Reloading...', 'info', 800)];
+    if (event.reason === 'drawing') return [notice('Drawing...', 'info', 600)];
+    if (event.reason === 'out of ammo') return [notice('Out of ammo', 'warn', 1500)];
+    return event.reason === 'not aboard' ? [notice('The revolver is for aboard the train', 'info', 1500)] : [];
   }
   if (event.type === 'CommandRejected' && event.command !== 'camp' && event.command !== 'buyTicket') {
     return [notice(`${event.command}: ${event.reason}`, 'bad', 1500)];

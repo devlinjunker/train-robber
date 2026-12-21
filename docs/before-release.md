@@ -96,7 +96,7 @@ All of these go away in release with one switch: the release build ignores the q
 | #99 renderer step 7 | splits the debug readout into game, view and renderer lines | Makes the readout easy to strip |
 | #109 combat test | preset `combat-test` and experiment `combat-test` (setups off/on) | Dev flag |
 | #109 combat test | `combat.enabled` config switch (off in base, `?set=combat.enabled=true`) | Merge: combat becomes a real mechanic or is dropped after the test |
-| #109 combat test | with combat on: T aboard fires (instead of tickets), right click throws the rock | Decide after the test (fire key is open question C5) |
+| #109 combat test | with combat on: hold T aboard for the item wheel (instead of tickets); a click uses what is in hand | Decide after the test (the wheel likely stays, on its own key) |
 
 ## The release build
 

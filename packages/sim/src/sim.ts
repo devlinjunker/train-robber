@@ -16,7 +16,7 @@ import { climb, roofJump, roofSystem } from './world/roof';
 import { campCommand, campSystem, emptySaddlebag } from './rules/bank';
 import { dayClockSystem, nightLoss } from './rules/day';
 import { throwRock } from './world/distract';
-import { combatSystem, fireGun, reloadGun } from './rules/combat';
+import { combatSystem, equipItem, fireGun, reloadGun } from './rules/combat';
 
 export interface SimOptions {
   config: SimConfig;
@@ -132,8 +132,13 @@ function wrap(state: GameState, config: SimConfig, map: WorldMap): Sim {
             // On a roof, Space is the gap jump; anywhere else the boarding or mount jump.
             if (state.run && (state.run.phase === 'aboard' || state.run.phase === 'extracting') && p.placement.layer === 'roof') roofJump(ctx, p, (why) => reject(ctx, p.id, 'jump', why));
             else jumps.add(p.id);
+          } else if (c.type === 'equip') {
+            equipItem(ctx, p, c.item, (why) => reject(ctx, p.id, 'equip', why));
           } else if (c.type === 'throw') {
-            throwRock(ctx, p, (why) => reject(ctx, p.id, 'throw', why), c.x !== undefined && c.y !== undefined ? { x: c.x, y: c.y } : undefined);
+            // With combat on, a rock throws only when the item wheel has rocks in hand.
+            const hand = state.run?.players[p.id]?.gun?.hand;
+            if (hand && hand !== 'rock') reject(ctx, p.id, 'throw', 'not in hand');
+            else throwRock(ctx, p, (why) => reject(ctx, p.id, 'throw', why), c.x !== undefined && c.y !== undefined ? { x: c.x, y: c.y } : undefined);
           } else if (c.type === 'fire') {
             fireGun(ctx, p, c.x, c.y, (why) => reject(ctx, p.id, 'fire', why));
           } else if (c.type === 'reload') {

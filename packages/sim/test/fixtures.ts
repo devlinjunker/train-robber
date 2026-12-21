@@ -102,11 +102,11 @@ export const OUTSIDE: Values['outside'] = { ...NO_OUTSIDE, ledges: true, platfor
 /** The combat test's shipped numbers, switched off as base config ships them. */
 export const COMBAT_OFF: Values['combat'] = {
   enabled: false,
-  player: { rounds: 6, shotGapTicks: 21, reloadTicks: 90, spreadDeg: 0, runSpreadDeg: 0 },
+  player: { startHand: 'revolver' as const, rounds: 6, spareRounds: null, drawTicks: 0, shotGapTicks: 21, reloadTicks: 90, spreadDeg: 0, runSpreadDeg: 0 },
   shot: { speedTilesPerTick: 30 / 60, rangeTiles: 12, hearTiles: 15, restOfTrain: { remember: true, respond: 'none' as const }, hitRadiusTiles: 0.4 },
-  guards: { hitPoints: 2, atHeatBand: 2, afterPlayerFires: true, rangeTiles: 9, aimTicks: 36, cooldownTicks: 96, damage: 15, spreadDeg: 0 },
+  guards: { alertOnDrawnGun: false, hitPoints: 2, atHeatBand: 2, afterPlayerFires: true, rangeTiles: 9, aimTicks: 36, cooldownTicks: 96, damage: 15, spreadDeg: 0 },
 };
-/** The combat test on, with no spread so tests aim exactly. */
+/** The combat test on, with no spread so tests aim exactly (revolver already in hand, unlimited spares, no draw time, no alert on sight of it). */
 export const COMBAT_ON: Values['combat'] = { ...COMBAT_OFF, enabled: true };
 
 /** The G8 day clock off, with the shipped numbers, as base config ships it. */

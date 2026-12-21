@@ -137,6 +137,9 @@ describe('the combat test in the log', () => {
     const play = (commands: InputFrame['commands']) => { const f = [{ player: 1, commands }]; log.step(t, f); events.push(...sim.step(f).events); t++; log.checkpoint(t, () => sim.hash()); };
     while (t < 600 && !(sim.state.run?.phase === 'aboard')) play([]);
     expect(sim.state.run?.phase).toBe('aboard');
+    // Take the revolver from the item wheel and wait out the draw.
+    play([{ type: 'equip', item: 'revolver' }]);
+    for (let i = 0; i < config.values.combat.player.drawTicks; i++) play([]);
     // Fire along the car every 20 ticks (first at a guard if there is one in this car), reload once, then wait.
     for (let i = 0; i < 400 && sim.state.run; i++) {
       const p = sim.state.players[0]!.placement;

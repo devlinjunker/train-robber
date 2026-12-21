@@ -1260,6 +1260,8 @@ export function guardSystem(ctx: GuardCtx): { guard: GuardState; player: PlayerS
       ctx.emit({ type: 'PlayerSpotted', tick: state.tick, player: target.p.id, guard: g.id, car: g.car });
       raiseHeatFor(ctx, 'playerSpotted');
     }
+    // Combat test: seeing the revolver in your hand (`combat.guards.alertOnDrawnGun`) alerts it at once.
+    if (sees && target && g.state !== 'alert' && config.values.combat.enabled && config.values.combat.guards.alertOnDrawnGun && run.players[target.p.id]?.gun?.hand === 'revolver') setState(ctx, g, 'alert', 'sight');
     if (g.state === 'unaware') {
       if (sees) setState(ctx, g, 'suspicious', 'sight');
       else if (hears) setState(ctx, g, 'suspicious', 'noise');

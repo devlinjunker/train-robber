@@ -1358,8 +1358,14 @@ horse stay in Phase 3.
 - **Commands.** `fire` carries an aim point in the car frame of the player's car (the reserved `aim`
   command is not needed: the client sends the point with the shot); `reload` starts a reload early.
   Both replay like any other command.
+- **Item wheel** (Devlin, PR #109: guns should not be the go-to): holding T aboard opens a wheel of
+  rocks, revolver and empty hands; the `equip` command puts one in hand (`GunState.hand`, starting
+  with `combat.player.startHand`, rocks). A click uses what is in hand: rocks throw, the revolver
+  fires once drawn (`drawSec` 0.8), hands do nothing. A guard who sees the revolver in hand goes
+  alert at once (`combat.guards.alertOnDrawnGun`). More guns and tools join the wheel later.
 - **Player gun** (`combat.player`, `PlayerRunState.gun`, only when combat is on): 6 rounds, a gap
-  between shots, an automatic reload when empty, Y reloads early, unlimited reloads (C6). Standing
+  between shots, a 3 s reload that starts on its own when empty, Y reloads early, and 12 spare
+  rounds per robbery (`spareRounds`, null for unlimited; this replaces pick C6). Standing
   still aims at `spreadDeg`, moving at `runSpreadDeg`; spread rolls on the `combat` RNG stream with no
   trig (the sim bans `Math.cos/sin`).
 - **Shots** (`combat.shot`, `RunState.shots`) are entities in train coordinates that step 0.1 tiles a
@@ -1374,9 +1380,10 @@ horse stay in Phase 3.
   (C1): at heat band `atHeatBand` or above, or once the player has fired (`afterPlayerFires`). A guard
   aims for `aimSec` (a red line in the client, standing still), then fires with `spreadDeg`; a hit
   takes `damage` from the day's health, spaced like other damage. No last stand (C3).
-- **Heat:** `heat.sources.shotFired` per shot, `actorKilled` per knock-out.
-- **Client:** left click fires (T aboard too, since touchpads click poorly; C5) and right click throws
-  the rock; aim line and crosshair, tracers, muzzle flashes, hit markers, ROUNDS on the HUD, gunshot
+- **Heat:** `heat.sources.shotFired` per shot, `actorKilled` per knock-out. When the bounty lands,
+  each knock-out should raise the bounty more steeply too (Devlin, PR #109).
+- **Client:** the item wheel (hold T, point, let go; a quick tap takes the next item; this replaces
+  pick C5), a click uses the item in hand; aim line and crosshair, tracers, muzzle flashes, hit markers, ROUNDS on the HUD, gunshot
   and reload sounds. On a roof the aim point is the ground point under the mouse, not corrected for
   roof height.
 - **Playtests:** experiment `combat-test` (setups off and on); run records carry shots, hits,

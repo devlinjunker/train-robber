@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "combat-test",
   "title": "Combat test",
-  "question": "A revolver aboard (click or T fires, Y reloads, right click throws a rock) and guards who shoot back once you fire or heat is high. Is shooting fun in this camera, does it sit beside sneaking or replace it, and is a gunfight a real risk to the day's health without being an instant loss?",
+  "question": "A revolver aboard, picked on the item wheel (hold T: rocks, revolver, hands), 0.8 s to draw, 6 rounds + 12 spare, 3 s reloads; guards who see it drawn go alert, and guards shoot back once you fire or heat is high. Does the gun stay a last resort rather than the go-to, is a gunfight a real risk without being an instant loss, and should a shot bring the whole train?",
   "pr": 109,
   "base": {
     "preset": "combat-test"
@@ -18,6 +18,13 @@
     {
       "id": "on",
       "name": "Revolver, guards shoot back"
+    },
+    {
+      "id": "train-comes",
+      "name": "A shot brings the whole train",
+      "set": {
+        "combat.shot.restOfTrain.respond": "alert"
+      }
     }
   ],
   "numbers": [

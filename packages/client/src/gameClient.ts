@@ -6,7 +6,7 @@ import {
   boardingCheck, boardingResistanceActive, doorsClosed, carCatalog, carToWorld, guardTuning, carriedValue, carriedWeight, carryRefusal, carriedSpeedScale, commitTarget, switchTarget, distanceToTrain, nearingTown, nearestLoot, trainInTownLimits, lawTownOf, burstNoiseTiles, searchTicksForLoot,
   HORSE_RADIUS, carBoardingTargets, trainSideLadders, guardsInCone, guardsNearOpenings, sideDoorOpenings, sideOf, sideLadderInReach, targetZoneWidths, aimLanding, fromTrain, hatchInReach, hatchSpot, rocksLeft, worldToCar, ladderInReach, trainLadders, trainSpeedNow, meterPosition, meterZones, mountCheck, noiseRadius, isSearching, lineOfSight, parseCarFrame, playerSpace, runPhase, spaceAt, Space, terrainAt, Terrain, toTrain, trainGrid, gridCell,
   isPractice, runWantedLevel, lawmenWaitingFor, campCheck, campView, dayClock, dayClockOn,
-  type CarOpening, type CarPose, type Command, type Sim, type SimEvent, type TrainState,
+  type CarOpening, type CarPose, type Command, type HandItem, type Sim, type SimEvent, type TrainState,
   lineTime,
 } from '@train-robber/sim';
 import type { MapDef, ResolvedConfig, SceneryDef } from '@train-robber/config';
@@ -143,6 +143,17 @@ export interface GameClientOptions {
 
 /** The graphics level's frame cap applies at this zoom and farther out (Devlin, PR #83). */
 const FAR_FPS_ZOOM = 0.7;
+
+/** The combat test's item in hand beside health: the revolver's rounds and spares (or drawing, reloading, empty), rocks left, or empty hands. */
+function handText(g: { hand: HandItem; rounds: number; spare?: number; drawTicks: number; reloadTicks: number }, rocks: number): string {
+  if (g.hand === 'rock') return `ROCKS ${rocks}`;
+  if (g.hand === 'hands') return 'HANDS';
+  const spare = g.spare === undefined ? '' : ` +${g.spare}`;
+  if (g.drawTicks > 0) return `REVOLVER drawing...${spare}`;
+  if (g.reloadTicks > 0) return `REVOLVER reloading${spare}`;
+  if (g.rounds <= 0 && g.spare === 0) return 'REVOLVER empty';
+  return `REVOLVER ${g.rounds}${spare}`;
+}
 
 export function createGameClient(view: RenderView, opts: GameClientOptions): GameClient {
   const { sim, map, config } = opts;
@@ -330,9 +341,9 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     else if (a === 'toggleMinimap') minimapOn = !minimapOn;
     else if (a === 'toggleInventory') inventoryOpen = !inventoryOpen;
     else if (a === 'toggleMute') audio.muted = !audio.muted;
-    // Aboard in the combat test, T fires at the mouse (a touchpad without a good click); elsewhere it opens the tickets.
-    // dev-only: decide after the combat test (T aboard fires instead of tickets when combat is on)
-    else if (a === 'tickets') { if (combatOn && carOf(sim.state.players[0]!.placement.frame)) fireKey = true; else openTickets(); }
+    // Aboard in the combat test, holding T opens the item wheel (rocks, revolver, empty hands); elsewhere T opens the tickets.
+    // dev-only: decide after the combat test (T aboard opens the item wheel instead of tickets when combat is on)
+    else if (a === 'tickets') { if (combatOn && carOf(sim.state.players[0]!.placement.frame)) openWheel(); else openTickets(); }
     else if (a === 'cycleGraphics') {
       graphics = nextGraphicsLevel(graphics);
       saveGraphicsLevel(graphics);
@@ -464,17 +475,48 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   let queued: Command[] = [];
   // The mouse on the canvas, and a click waiting to throw a rock there (core loop PR, Devlin's
   // PR #68 playtest: point and click, ahead of combat).
-  // The combat test (`combat.enabled`): a left click (or T aboard) fires the revolver at the mouse,
-  // and a right click throws the rock instead.
-  let mouse: { x: number; y: number } | null = null, clicked = false, rightClicked = false, fireKey = false;
+  let mouse: { x: number; y: number } | null = null, clicked = false;
   const combatOn = config.values.combat.enabled;
+  // The item wheel (Devlin, PR #109: pick between rocks and guns, more guns and tools later). Hold T
+  // aboard: it opens round the mouse; point at an item (or click it) and let go of T to take it in hand.
+  // A quick tap with no item pointed at takes the next one round.
+  const WHEEL: readonly { id: HandItem; label: string; dx: number; dy: number }[] = [
+    { id: 'revolver', label: 'Revolver', dx: 0, dy: -78 },
+    { id: 'rock', label: 'Rocks', dx: -72, dy: 44 },
+    { id: 'hands', label: 'Hands', dx: 72, dy: 44 },
+  ];
+  let wheel: { x: number; y: number; at: number } | null = null;
+  const handNow = (): HandItem | null => sim.state.run?.players[sim.state.players[0]!.id]?.gun?.hand ?? null;
+  const wheelPick = (): HandItem | null => {
+    if (!wheel || !mouse) return null;
+    const dx = mouse.x - wheel.x, dy = mouse.y - wheel.y;
+    if (dx * dx + dy * dy < 30 * 30) return null;
+    let best: HandItem | null = null, bestDot = -Infinity;
+    for (const w of WHEEL) { const dot = (dx * w.dx + dy * w.dy) / Math.hypot(w.dx, w.dy); if (dot > bestDot) { bestDot = dot; best = w.id; } }
+    return best;
+  };
+  function openWheel(): void {
+    if (wheel || replay) return;
+    wheel = { x: mouse?.x ?? window.innerWidth / 2, y: mouse?.y ?? window.innerHeight / 2, at: performance.now() };
+  }
+  function closeWheel(): void {
+    if (!wheel) return;
+    const hand = handNow();
+    let pick = wheelPick();
+    if (!pick && performance.now() - wheel.at < 250 && hand) pick = WHEEL[(WHEEL.findIndex((w) => w.id === hand) + 1) % WHEEL.length]!.id;
+    wheel = null;
+    if (pick && pick !== hand) queued.push({ type: 'equip', item: pick });
+  }
   if (!replay) {
     renderer.onPointer((input) => {
       if (input.type === 'leave') mouse = null;
       else {
         mouse = { x: input.x, y: input.y };
-        if (input.type === 'down' && input.button === 0) clicked = true;
-        if (input.type === 'down' && input.button === 2) rightClicked = true;
+        if (input.type === 'down' && input.button === 0) {
+          // A click on the open wheel takes the item it points at.
+          if (wheel) { const pick = wheelPick(); if (pick) { wheel = { ...wheel, at: -Infinity }; closeWheel(); } }
+          else clicked = true;
+        }
       }
     });
   }
@@ -494,7 +536,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     } else if (e.type === 'GuardDowned') {
       const last = shotHits.at(-1);
       if (last) last.down = true;
-    } else if (e.type === 'GunReloaded') audio.play('reload', audioCfg.volume);
+    } else if (e.type === 'GunReloaded' || (e.type === 'ItemEquipped' && e.item === 'revolver')) audio.play('reload', audioCfg.volume);
   };
   // Stretches of an open line (G10a): the banner on the way in, the zoom limit, and where a run went.
   const stretchList = map.stretches ?? [];
@@ -651,7 +693,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
   const controls = replay ? `replay  ·  ${opts.replayControls}  ·  Q/Z zoom  ·  V view  ·  O map  ·  M minimap  ·  B zones  ·  \` debug` : [
     horseCfg.steering === 'screen' ? 'arrows steer, W/S throttle' : 'A/D steer, W/S throttle',
     ...(horseCfg.boost.enabled ? ['Shift boost'] : []), crouchMode === 'hold' ? 'C hold to crouch aboard' : 'C crouch aboard',
-    'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.combat.enabled ? ['Click or T: shoot where you point', 'Y reload'] : []), ...(config.values.verbs.throw.perRun > 0 ? [config.values.combat.enabled ? 'Right click: throw a rock' : 'Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), ...(config.values.bank.atCamp ? ['C hold on horse: make camp'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
+    'E commit', 'E hold to search', ...(roofCfg.enabled ? ['E climb at ladders and hatches', 'Space jump on roofs'] : []), ...(config.values.combat.enabled ? ['Hold T: item wheel (rocks, revolver, hands)', 'Click: use what is in hand', 'Y reload'] : config.values.verbs.throw.perRun > 0 ? ['Click: throw a rock where you point'] : []), 'X drop', 'I inventory', 'Tab switch train', 'Space jump', 'F whistle', ...(config.values.cashOut.enabled ? ['F cash out (thrown off)'] : []), ...(config.values.bank.atCamp ? ['C hold on horse: make camp'] : []), 'Esc cancel', ...(config.values.playtest.quickRetry ? ['R quick retry'] : []),
     ...(config.values.playtest.debugHeatStep > 0 ? ['H heat, Shift+H alarm (debug)'] : []),
     ...(config.values.playtest.endDayKey ? ['K end day (debug, off a run)'] : []),
     'Q/Z zoom', 'V view', 'O map', 'M minimap', 'B zones', '` debug', 'N note', 'L logs', 'U mute', 'G graphics', 'J frame cap',
@@ -671,6 +713,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
     poll: () => {
       const snap = keyboard.poll();
       if (replay) return [];
+      if (wheel && !snap.held.has('KeyT')) closeWheel();
       const out = [...queued, ...mapper.commands(snap, ctx)];
       queued = [];
       return out;
@@ -951,7 +994,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
       let aim: { x: number; y: number; atMouse: boolean } | null = null;
       const throwCfg = config.values.verbs.throw;
       const myCar = frame && runTrain && frame.trainId === runTrain.id ? cars.find((c) => c.trainId === runTrain.id && c.index === frame.car) : undefined;
-      if (mouse && myCar && run && (phase === 'aboard' || phase === 'extracting') && !onRoofNow && !climbing && !run.air && throwCfg.perRun > 0 && rocksLeft(config, run.throwsUsed ?? 0) > 0) {
+      if (mouse && myCar && run && (phase === 'aboard' || phase === 'extracting') && !onRoofNow && !climbing && !run.air && throwCfg.perRun > 0 && rocksLeft(config, run.throwsUsed ?? 0) > 0 && (!combatOn || run.gun?.hand === 'rock') && !wheel) {
         const m = mouse as { x: number; y: number };
         const ground = renderer.screenToWorld(m.x, m.y, camera, mode);
         if (ground) {
@@ -961,7 +1004,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
             const g = trainGrid(config, runTrain!.cars), at = fromTrain(g, land.lx);
             const pose = cars.find((c) => c.trainId === runTrain!.id && c.index === at.car);
             if (pose) aim = { ...carToWorld(pose, at.x, land.y), atMouse: Math.hypot(target.x - placement.x, target.y - placement.y) <= throwCfg.rangeTiles + 1e-6 };
-            if (combatOn ? rightClicked : clicked) queued.push({ type: 'throw', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 });
+            if (clicked && (!combatOn || run.gun?.hand === 'rock')) queued.push({ type: 'throw', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 });
           }
         }
       }
@@ -974,7 +1017,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
         const chest = (roof: boolean) => (roof ? CAR_HEIGHT : 0) + 1;
         const gun = run?.gun;
         let aimLine: CombatView['aim'] = null;
-        if (mouse && myCar && gun && aboardAt && (phase === 'aboard' || phase === 'extracting') && !climbing && !run!.air) {
+        if (mouse && myCar && gun && gun.hand === 'revolver' && !wheel && aboardAt && (phase === 'aboard' || phase === 'extracting') && !climbing && !run!.air) {
           const m = mouse as { x: number; y: number };
           const ground = renderer.screenToWorld(m.x, m.y, camera, mode);
           if (ground) {
@@ -986,10 +1029,10 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
               let reach = Math.min(d, config.values.combat.shot.rangeTiles);
               if (!onRoofNow) for (let t = 0.1; t < reach; t += 0.1) { const c = gridCell(grid, lx0 + ux * t, placement.y + uy * t); if (c < 0 || grid.blocksSight[c] === 1) { reach = t; break; } }
               const end = atTrain(lx0 + ux * reach, placement.y + uy * reach);
-              const ready = gun.reloadTicks === 0 && gun.gapTicks === 0 && gun.rounds > 0;
+              const ready = gun.reloadTicks === 0 && gun.gapTicks === 0 && gun.drawTicks === 0 && gun.rounds > 0;
               // On the floor (or roof) from your feet, so the crosshair sits under the mouse.
               if (end) aimLine = { x0: aboardAt.x, y0: aboardAt.y, x1: end.x, y1: end.y, z: onRoofNow ? CAR_HEIGHT + 0.05 : 0.05, ready };
-              if (clicked || fireKey) queued.push({ type: 'fire', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 });
+              if (clicked) queued.push({ type: 'fire', x: Math.round(target.x * 100) / 100, y: Math.round(target.y * 100) / 100 });
             }
           }
         }
@@ -1011,7 +1054,7 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
           }) : [],
         };
       }
-      clicked = false; rightClicked = false; fireKey = false;
+      clicked = false;
       // Lawmen on the platform of each town with a train in it, until each steps on (PR #92).
       const lawmenWaiting = new Map<string, number>();
       for (const t of s.world.trains) {
@@ -1323,7 +1366,12 @@ export function createGameClient(view: RenderView, opts: GameClientOptions): Gam
           : { title: 'Inventory: 1-9 drops that item  (I closes)', items: [...carried.slice(0, 9).map((id, i) => `${i + 1}  ${itemName(id)}  $${config.values.items[id]?.value ?? 0}  wt ${config.values.items[id]?.weight ?? 0}`),
             ...(carried.length > 9 ? [`+${carried.length - 9} more (X drops the last)`] : [])] },
         hit: hitAge !== null,
-        ammo: combatOn && run?.gun && (phase === 'aboard' || phase === 'extracting') ? (run.gun.reloadTicks > 0 ? 'reloading' : `${run.gun.rounds}/${config.values.combat.player.rounds}`) : null,
+        ammo: combatOn && run?.gun && (phase === 'aboard' || phase === 'extracting') ? handText(run.gun, rocksLeft(config, run.throwsUsed ?? 0)) : null,
+        wheel: wheel && run?.gun ? { x: wheel.x, y: wheel.y, pick: wheelPick(), items: WHEEL.map((w) => {
+          const rocks = rocksLeft(config, run.throwsUsed ?? 0), g = run.gun!;
+          const sub = w.id === 'revolver' ? `${g.rounds}/${config.values.combat.player.rounds}${g.spare === undefined ? '' : ` +${g.spare}`}` : w.id === 'rock' ? `${rocks} left` : 'sneak';
+          return { ...w, sub, held: g.hand === w.id, empty: (w.id === 'rock' && rocks <= 0) || (w.id === 'revolver' && g.rounds <= 0 && g.spare === 0) };
+        }) } : null,
         prompt,
         commitAsk,
         notice: now < noticeUntil ? notice : '',

@@ -89,6 +89,8 @@ export type Command =
   | { type: 'fire'; x: number; y: number }
   /** Combat test: Y aboard reloads the revolver early (`combat.player.reloadSec`). */
   | { type: 'reload' }
+  /** Combat test: the item wheel (T aboard) puts `item` in hand; the revolver then takes `combat.player.drawSec` to draw. */
+  | { type: 'equip'; item: HandItem }
   /**
    * K, off a run, while `playtest.endDayKey` is on (phase 2 M6b, G56): end the day as death does,
    * without the death: full health, day + 1, and the `wanted.decay` rule runs.
@@ -139,7 +141,9 @@ export type SwitchRejection = 'no run' | 'aboard' | 'already committed' | 'no su
 export type ClimbRejection = 'no ladder' | 'busy';
 /** `on the roof`: a drop up on a roof, mid-jump or on a ladder. */
 /** Why a `fire` or `reload` was refused (combat test). */
-export type GunRejection = 'reloading' | 'cocking' | 'full';
+export type GunRejection = 'reloading' | 'cocking' | 'full' | 'not in hand' | 'drawing' | 'out of ammo';
+/** What the player holds with combat on (combat test item wheel); more guns and tools later. */
+export type HandItem = 'rock' | 'hands' | 'revolver';
 export type RejectReason = 'no rocks left' | 'busy' | GunRejection | JumpRejection | MountRejection | WhistleRejection | CommitRejection | SwitchRejection | ClimbRejection | 'standing still' | 'on the roof' | 'disabled' | 'nothing to interact with' | 'nothing to drop' | 'not aboard' | 'not mounted' | 'cooling down' | 'nothing to cash out' | CampRejection | TicketRejection;
 /** Why a rider cannot make camp (stakes PR); `run active` and `not mounted` are shared with other commands. */
 export type CampRejection = 'moving' | 'already camped' | 'bad ground' | 'too close to the line' | 'train sees you';
@@ -326,7 +330,9 @@ export type SimEvent =
   /** Combat test: guard `guard` stopped to aim at the player (its red aim line shows for `combat.guards.aimSec`). */
   | { type: 'GuardAiming'; tick: number; guard: number; player: PlayerId }
   /** Combat test: the revolver is loaded again (`rounds` in it). */
-  | { type: 'GunReloaded'; tick: number; player: PlayerId; rounds: number };
+  | { type: 'GunReloaded'; tick: number; player: PlayerId; rounds: number; spare?: number }
+  /** Combat test: the player put `item` in hand on the item wheel. */
+  | { type: 'ItemEquipped'; tick: number; player: PlayerId; item: HandItem };
 
 /** A run end's heat roll: `hit` when `roll` < `chance`. */
 /** The run end's heat roll (M6b). `skipped`: the run already gained wanted, so with `wanted.heatRollStacks` off it doesn't roll (hit stays false). */
@@ -497,8 +503,14 @@ export interface PlayerRunState {
 
 /** The player's revolver (combat test). */
 export interface GunState {
+  /** What is in hand (item wheel): a click throws with `rock`, fires with `revolver`, does nothing with `hands`. */
+  hand: HandItem;
+  /** Ticks left of drawing the revolver before it can fire. */
+  drawTicks: number;
   /** Rounds in the cylinder. */
   rounds: number;
+  /** Spare rounds left for reloads; absent when spare ammo is unlimited. */
+  spare?: number;
   /** Ticks before the next shot (`combat.player.shotGapSec`). */
   gapTicks: number;
   /** Ticks left of a reload, or 0 when not reloading. */
@@ -1003,9 +1015,9 @@ export interface SimConfig {
     /** The combat test (`combat.enabled`): the player's revolver aboard and guards who shoot back; see rules/combat.ts. */
     combat: {
       enabled: boolean;
-      player: { rounds: number; shotGapTicks: number; reloadTicks: number; spreadDeg: number; runSpreadDeg: number };
+      player: { startHand: HandItem; rounds: number; spareRounds: number | null; drawTicks: number; shotGapTicks: number; reloadTicks: number; spreadDeg: number; runSpreadDeg: number };
       shot: { speedTilesPerTick: number; rangeTiles: number; hearTiles: number; restOfTrain: ShotHeardFar; hitRadiusTiles: number };
-      guards: { hitPoints: number; atHeatBand: number | null; afterPlayerFires: boolean; rangeTiles: number; aimTicks: number; cooldownTicks: number; damage: number; spreadDeg: number };
+      guards: { alertOnDrawnGun: boolean; hitPoints: number; atHeatBand: number | null; afterPlayerFires: boolean; rangeTiles: number; aimTicks: number; cooldownTicks: number; damage: number; spreadDeg: number };
     };
     /** Scales every train's loot density (a balance knob, like countdown.scale). */
     loot: { densityScale: number; prizePlacement: 'any' | 'guarded'; prize: { searchTimeScale: number; searchNoiseTiles: number } };

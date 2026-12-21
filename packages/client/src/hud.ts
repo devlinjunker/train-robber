@@ -13,6 +13,9 @@ export type NoticeKind = 'bad' | 'good' | 'warn' | 'info';
 /** `label`: what the clock counts down to, in place of "to <town>" (town law: "law boards at <town>", when the engine reaches its platform). */
 export interface ClockView { sec: number; total: number; to?: string; law?: string; label?: string }
 
+/** One slot of the item wheel: where it sits from the centre (px), its name and a detail line (rounds, rocks left). */
+export interface WheelItem { id: string; label: string; sub: string; dx: number; dy: number; held: boolean; empty: boolean }
+
 export interface HudState {
   phase: string;
   /** Health: always with `health.scope: day` (with the day number), else while a run is active, else null. */
@@ -29,8 +32,10 @@ export interface HudState {
   inventory?: { title: string; items: readonly string[] } | null;
   /** True for a moment after a crash costs health: a red icon and the health bar flash. */
   hit: boolean;
-  /** The combat test's revolver beside health aboard: rounds left (`6/6`) or `reloading`; null without it. */
+  /** The combat test's item in hand beside health aboard (`REVOLVER 5/6 +12`, `ROCKS 3`); null without combat. */
   ammo?: string | null;
+  /** The combat test's item wheel (hold T aboard), centred at screen point (x, y): the items and the one the mouse points at. */
+  wheel?: { x: number; y: number; items: readonly WheelItem[]; pick: string | null } | null;
   /** The main prompt line: what to do next. */
   prompt: string;
   /**
@@ -122,6 +127,14 @@ const CSS = `
 .tr-hud .boost.active { color: #ffe066; }
 .tr-hud .boost.active .boost-bar > div { background: #ffe066; }
 .tr-hud .ammo { margin-left: 10px; font-weight: bold; color: #ffe6a0; }
+.tr-hud .wheel { position: absolute; width: 0; height: 0; }
+.tr-hud .wheel .hub { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; background: rgba(0,0,0,.6); border: 2px solid #fff8; }
+.tr-hud .wheel .slot { position: absolute; width: 96px; margin-left: -48px; margin-top: -26px; padding: 6px 0; text-align: center; border-radius: 10px;
+  background: rgba(0,0,0,.7); border: 2px solid #fff4; font-weight: 700; }
+.tr-hud .wheel .slot .sub { display: block; font-size: 11px; font-weight: 400; color: #ddd; }
+.tr-hud .wheel .slot.held { border-color: #ffe6a0; }
+.tr-hud .wheel .slot.empty { color: #999; }
+.tr-hud .wheel .slot.pick { background: rgba(70,50,10,.9); border-color: #ffe066; box-shadow: 0 0 14px #ffe06688; }
 .tr-hud .health { width: 180px; height: 14px; background: #3a1d1d; border: 1px solid #fff8; border-radius: 3px; overflow: hidden; }
 .tr-hud .health > div { height: 100%; background: linear-gradient(#ff7a6b, #d63c2f); transition: width .2s; }
 .tr-hud .bottom { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); text-align: center; }
@@ -194,7 +207,7 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
     <div class="clock calm"><div class="clock-head"><span class="phase"></span><span class="wanted"></span><span class="bank"></span></div><div class="clock-row"><span class="clock-time"></span><div class="clock-bar"><div></div></div><span class="clock-rate"></span></div><span class="eta"></span>
       <div class="heat-row cool"><span class="heat-label"></span><div class="heat-bar"><div></div><span class="tick"></span><span class="tick"></span></div></div>
       <div class="heat-notices"></div></div>
-    <div class="top"><span class="hit">!</span><span class="hp-label heart" title="health" aria-label="health">♥</span><div class="health"><div></div></div><span class="hp-text"></span><span class="ammo"></span></div>
+    <div class="top"><span class="hit">!</span><span class="hp-label heart" title="health" aria-label="health">♥</span><div class="health"><div></div></div><span class="hp-text"></span><span class="ammo"></span></div><div class="wheel"><div class="hub"></div></div>
     <div class="side"><div class="sun"><span class="sun-icon">☀</span><span class="sun-time"></span><span class="sun-text"></span><div class="sun-bar"><div></div></div></div><div class="loot-total"><div class="lt-title"></div><div class="lt-detail"></div></div><div class="boost"><span class="boost-text"></span><div class="boost-bar"><div></div></div></div><div class="carry"></div><div class="saddlebag"></div><div class="horse-call"></div></div>
     <div class="bottom"><div class="inv"></div><div class="ask"><div class="ask-title"></div><div class="ask-bar"><div></div></div><div class="ask-hint"></div></div><div class="prompt"></div><div class="notice"></div><div class="controls"></div></div>`;
   parent.appendChild(root);
@@ -204,6 +217,7 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
     lootEl = q('.loot-total'), lootTitle = q('.lt-title'), lootDetail = q('.lt-detail'),
     hpText = q('.hp-text'), ammoEl = q('.ammo'), carryEl = q('.carry'), horseEl = q('.horse-call'), invEl = q('.inv'), prompt = q('.prompt'), notice = q('.notice'), controls = q('.controls');
   const eta = q('.eta');
+  const wheelEl = q('.wheel'), wheelSlots: HTMLDivElement[] = [];
   const wantedEl = q('.wanted'), bankEl = q('.bank'), bagEl = q('.saddlebag');
   const clock = q('.clock'), clockTime = q('.clock-time'), clockFill = q<HTMLDivElement>('.clock-bar > div'), clockRate = q('.clock-rate');
   const sunEl = q('.sun'), sunIcon = q('.sun-icon'), sunTime = q('.sun-time'), sunText = q('.sun-text'), sunFill = q<HTMLDivElement>('.sun-bar > div'), daylight = q<HTMLDivElement>('.daylight');
@@ -237,7 +251,21 @@ export function createHud(parent: HTMLElement = document.body): { update(s: HudS
         set(hpText, `${s.health.now}/${s.health.max}${s.health.label ? `  ${s.health.label}` : s.health.day !== undefined ? `  day ${s.health.day}` : ''}`);
       }
       ammoEl.style.display = s.ammo ? '' : 'none';
-      if (s.ammo) set(ammoEl, `ROUNDS ${s.ammo}`);
+      if (s.ammo) set(ammoEl, s.ammo);
+      wheelEl.style.display = s.wheel ? '' : 'none';
+      if (s.wheel) {
+        wheelEl.style.left = `${s.wheel.x}px`;
+        wheelEl.style.top = `${s.wheel.y}px`;
+        s.wheel.items.forEach((it, i) => {
+          let el = wheelSlots[i];
+          if (!el) { el = document.createElement('div'); wheelEl.appendChild(el); wheelSlots[i] = el; }
+          el.style.left = `${it.dx}px`;
+          el.style.top = `${it.dy}px`;
+          setClass(el, `slot${it.held ? ' held' : ''}${it.empty ? ' empty' : ''}${s.wheel!.pick === it.id ? ' pick' : ''}`);
+          const html = `${it.label}<span class="sub">${it.sub}</span>`;
+          if (el.innerHTML !== html) el.innerHTML = html;
+        });
+      }
       sunEl.style.display = s.sun ? '' : 'none';
       daylight.style.display = s.sun ? '' : 'none';
       if (s.sun) {

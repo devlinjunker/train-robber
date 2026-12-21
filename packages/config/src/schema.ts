@@ -630,10 +630,16 @@ export const GameSchema = z.object({
   combat: z.object({
     /** The whole feature: the revolver aboard and guards who shoot back. Off, a click throws a rock as before. */
     enabled: z.boolean(),
-    /** The player's revolver (click or T aboard fires at the mouse; Y reloads early). */
+    /** The player's revolver: picked on the item wheel (T aboard), a click fires at the mouse, Y reloads early. */
     player: z.object({
-      /** Rounds in the cylinder; spare ammo is unlimited. */
+      /** What is in hand at the start of a robbery: the rocks (a click throws, as with combat off), empty hands or the revolver. */
+      startHand: z.enum(['rock', 'hands', 'revolver']),
+      /** Rounds in the cylinder. */
       rounds: z.number().int().positive(),
+      /** Spare rounds carried into each robbery for reloads; null is unlimited (Devlin, PR #109: limited ammo). */
+      spareRounds: z.number().int().min(0).nullable(),
+      /** How long drawing the revolver takes (picking it on the wheel) before it can fire; putting it away is instant. */
+      drawSec: z.number().min(0),
       /** The least time between two shots. */
       shotGapSec: z.number().min(0),
       /** How long a reload takes; it starts on its own when the cylinder is empty. */
@@ -663,6 +669,8 @@ export const GameSchema = z.object({
     }).strict(),
     /** Guards: when they draw, how they shoot, and what a hit on them does. */
     guards: z.object({
+      /** A guard who sees you with the revolver in hand goes alert at once (no suspicious step). */
+      alertOnDrawnGun: z.boolean(),
       /** Hits that knock a guard out for the rest of the robbery. */
       hitPoints: z.number().int().positive(),
       /** Guards draw once heat reaches this band (0 low, 1 mid, 2 high); null: never because of heat. */
